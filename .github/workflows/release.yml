@@ -1,0 +1,63 @@
+name: Publicar versao para Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'panel/**', 'helper/**', 'release/**', 'tests/**', 'latest.json', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Testes
+        shell: pwsh
+        run: node tests/run.js
+
+      - name: Montar o ForeverDeck
+        shell: pwsh
+        run: ./release/build-release.ps1
+
+      - name: Montar o instalador (.exe)
+        shell: pwsh
+        run: ./release/build-setup.ps1
+
+      - name: Testar o instalador (instalar, conferir, desinstalar)
+        shell: pwsh
+        run: ./release/test-setup.ps1
+
+      - name: Publicar a versao (Releases)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
+          $info = Get-Content latest.json -Raw | ConvertFrom-Json
+          $tag = "v$ver"
+          $setup = "out/ForeverDeck-Setup-v$ver.exe"
+          $notes = @"
+          $($info.notes)
+
+          ### Como instalar
+          1. Feche o Premiere.
+          2. Baixe o **ForeverDeck-Setup-v$ver.exe** aqui embaixo, em *Assets*, e dê dois cliques.
+             Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** > **Executar assim mesmo**.
+          3. No Premiere: **Janela > Extensões > ForeverDeck** (pode deixar pequeno, num canto).
+
+          by revmpt
+          "@
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $setup --clobber
+          } else {
+            gh release create $tag $setup --title "ForeverDeck $tag" --notes $notes --latest --prerelease
+          }

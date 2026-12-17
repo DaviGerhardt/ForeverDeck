@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>ForeverDeck</title>
+<style>
+html,body{margin:0;height:100%;background:#1d1e22;color:#c9ced8;font:12px "Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
+.b{height:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.d{width:8px;height:8px;border-radius:50%;background:#6e7480;transition:background .3s}
+.on .d{background:#4cc38a;animation:p 2.4s ease-in-out infinite}
+@keyframes p{0%,100%{box-shadow:0 0 0 0 rgba(76,195,138,.45)}50%{box-shadow:0 0 0 5px rgba(76,195,138,0)}}
+</style></head>
+<body><div class="b" id="b"><span class="d"></span><span id="t">ForeverDeck: procurando o app…</span></div>
+<script src="js/bridge.js"></script></body></html>

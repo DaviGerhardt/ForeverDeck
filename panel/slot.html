@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>ForeverDeck</title>
+<style>html,body{margin:0;background:#0f1115}</style></head>
+<body><script>
+// Atalho-ponte: avisa o app qual tecla foi apertada e fecha na hora.
+(function () {
+  var cep = window.__adobe_cep__, id = "";
+  try { id = cep.getExtensionId(); } catch (e) {}
+  var slot = String(id).split(".").pop().replace(/^slot0?/, "");
+  var done = false;
+  function close() { if (done) return; done = true; try { cep.closeExtension(); } catch (e) {} }
+  try {
+    var x = new XMLHttpRequest();
+    x.open("POST", "http://127.0.0.1:47860/slot/" + slot, true);
+    x.onloadend = close; x.timeout = 800; x.ontimeout = close;
+    x.send("");
+  } catch (e) { close(); }
+  setTimeout(close, 900);
+})();
+</script></body></html>

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PremiereData Version="3">
+	<BinTreeItem ObjectID="2" ClassID="x" Version="4">
+		<Items Version="1">
+			<Item Index="0" ObjectRef="3"/>
+		</Items>
+		<TreeItemBase Version="4">
+			<Name>Root</Name>
+		</TreeItemBase>
+	</BinTreeItem>
+	<BinTreeItem ObjectID="3" ClassID="x" Version="4">
+		<Items Version="1">
+			<Item Index="0" ObjectRef="10"/>
+			<Item Index="1" ObjectRef="20"/>
+			<Item Index="2" ObjectRef="30"/>
+		</Items>
+		<TreeItemBase Version="4">
+			<Name>Presets</Name>
+		</TreeItemBase>
+	</BinTreeItem>
+	<TreeItem ObjectID="10" ClassID="x" Version="3">
+		<TreeItemBase Version="4">
+			<Node Version="1">
+				<Properties Version="1">
+					<MZ.EffectPresets.PresetUID>uid-a</MZ.EffectPresets.PresetUID>
+				</Properties>
+			</Node>
+			<Name>Zoom Teste 120</Name>
+			<Data ObjectRef="11"/>
+		</TreeItemBase>
+	</TreeItem>
+	<FilterPresetItem ObjectID="11" ClassID="x" Version="2">
+		<FilterPresets Version="1">
+			<FilterPreset Index="0" ObjectRef="12"/>
+		</FilterPresets>
+	</FilterPresetItem>
+	<FilterPreset ObjectID="12" ClassID="x" Version="3">
+		<FilterMatchName>AE.ADBE Geometry2</FilterMatchName>
+		<Component ObjectRef="13"/>
+	</FilterPreset>
+	<VideoFilterComponent ObjectID="13" ClassID="x" Version="9">
+		<Component Version="7">
+			<DisplayName>Transform</DisplayName>
+			<Params Version="1">
+				<Param Index="0" ObjectRef="14"/>
+				<Param Index="1" ObjectRef="15"/>
+			</Params>
+		</Component>
+	</VideoFilterComponent>
+	<VideoComponentParam ObjectID="14" ClassID="x" Version="10">
+		<Keyframes>1,2,0;3,4,0;5,6,0</Keyframes>
+	</VideoComponentParam>
+	<VideoComponentParam ObjectID="15" ClassID="x" Version="10">
+		<Keyframes></Keyframes>
+	</VideoComponentParam>
+	<TreeItem ObjectID="20" ClassID="x" Version="3">
+		<TreeItemBase Version="4">
+			<Node Version="1">
+				<Properties Version="1">
+					<MZ.EffectPresets.PresetUID>uid-b</MZ.EffectPresets.PresetUID>
+				</Properties>
+			</Node>
+			<Name>Tremor Teste</Name>
+			<Data ObjectRef="21"/>
+		</TreeItemBase>
+	</TreeItem>
+	<FilterPresetItem ObjectID="21" ClassID="x" Version="2">
+		<FilterPresets Version="1">
+			<FilterPreset Index="0" ObjectRef="22"/>
+		</FilterPresets>
+	</FilterPresetItem>
+	<FilterPreset ObjectID="22" ClassID="x" Version="3">
+		<FilterMatchName>AE.S_Shake</FilterMatchName>
+		<Component ObjectRef="23"/>
+	</FilterPreset>
+	<VideoFilterComponent ObjectID="23" ClassID="x" Version="9">
+		<Component Version="7">
+			<DisplayName>S_Shake</DisplayName>
+			<Params Version="1">
+				<Param Index="0" ObjectRef="24"/>
+			</Params>
+		</Component>
+	</VideoFilterComponent>
+	<VideoComponentParam ObjectID="24" ClassID="x" Version="10">
+		<Keyframes>1,2,0;3,4,0</Keyframes>
+	</VideoComponentParam>
+	<BinTreeItem ObjectID="30" ClassID="x" Version="4">
+		<Items Version="1">
+			<Item Index="0" ObjectRef="40"/>
+		</Items>
+		<TreeItemBase Version="4">
+			<Name>Textos</Name>
+		</TreeItemBase>
+	</BinTreeItem>
+	<TreeItem ObjectID="40" ClassID="x" Version="3">
+		<TreeItemBase Version="4">
+			<Node Version="1">
+				<Properties Version="1">
+					<MZ.EffectPresets.PresetUID>uid-c</MZ.EffectPresets.PresetUID>
+				</Properties>
+			</Node>
+			<Name>Zoom Texto</Name>
+			<Data ObjectRef="41"/>
+		</TreeItemBase>
+	</TreeItem>
+	<FilterPresetItem ObjectID="41" ClassID="x" Version="2">
+		<FilterPresets Version="1">
+			<FilterPreset Index="0" ObjectRef="42"/>
+		</FilterPresets>
+	</FilterPresetItem>
+	<FilterPreset ObjectID="42" ClassID="x" Version="3">
+		<FilterMatchName>AE.ADBE Motion</FilterMatchName>
+		<Component ObjectRef="43"/>
+	</FilterPreset>
+	<VideoFilterComponent ObjectID="43" ClassID="x" Version="9">
+		<Component Version="7">
+			<DisplayName>Motion</DisplayName>
+			<Params Version="1">
+				<Param Index="0" ObjectRef="44"/>
+			</Params>
+		</Component>
+	</VideoFilterComponent>
+	<VideoComponentParam ObjectID="44" ClassID="x" Version="10">
+		<Keyframes></Keyframes>
+	</VideoComponentParam>
+</PremiereData>

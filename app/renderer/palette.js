@@ -1,0 +1,99 @@
+// ForeverDeck - by revmpt. A barra de pesquisa (Shift + Espaço no Premiere).
+let S = null;
+const st = { q: "", f: "all", act: 0, list: [] };
+const $ = (id) => document.getElementById(id);
+const E = FD.esc;
+const ORDER = ["all", "preset", "som", "efeito"];
+const LABEL = { all: "Tudo", preset: "Presets", som: "Sons", efeito: "Efeitos" };
+const TARGET = { cut: "Aplica no clipe que começa na agulha", sel: "Aplica no clipe selecionado", mouse: "Aplica no clipe sob o mouse" };
+
+function items() {
+  const out = [];
+  for (const p of S.lib.presets) if (!S.hidden[p.id]) {
+    const it = S.items[p.id], snd = it && it.sounds && it.sounds.length ? it.sounds[0].path.split(/[\\/]/).pop() : "";
+    out.push({ id: p.id, t: "preset", n: p.name, meta: "Preset · " + FD.fxLine(p) + (snd ? " · + " + snd : ""), slot: Object.keys(S.slots).find((k) => S.slots[k] === p.id) || "" });
+  }
+  for (const s of S.sounds) if (!S.hidden[s.id]) out.push({ id: s.id, t: "som", n: s.name, meta: "Som · " + (s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + (s.status === "trim" && !s.noTrim && S.prefs.trimSilence ? " · começa no som" : ""), slot: "" });
+  for (const e of S.effects) if (!S.hidden[e.id]) out.push({ id: e.id, t: "efeito", n: e.name, meta: "Efeito instalado · valores padrão", slot: "" });
+  return out;
+}
+// pontuação do texto: começo do nome > começo de palavra > no meio > letras em ordem (erros de digitação leves)
+function score(name, q) {
+  if (!q) return 1;
+  const k = FD.norm(name), i = k.indexOf(q);
+  if (i === 0) return 4;
+  if (i > 0) return /[\s_(\-.]/.test(k[i - 1]) ? 3 : 2;
+  let j = 0; for (const ch of k) { if (ch === q[j]) j++; if (j === q.length) return 0.6; }
+  return 0;
+}
+function compute() {
+  const q = FD.norm(st.q.trim());
+  const learned = S.learned[q.slice(0, 12)] || {};
+  let L = items().filter((x) => st.f === "all" || x.t === st.f).map((x) => {
+    const u = S.uses[x.id] || { n: 0, last: 0 };
+    const days = u.last ? (Date.now() - u.last) / 864e5 : 999;
+    return Object.assign(x, { sc: score(x.n, q), fav: S.favorites[x.id] != null, favOrder: S.favorites[x.id] || 0, freq: u.n ? u.n * Math.pow(0.5, days / 14) : 0, uses: u.n, learn: learned[x.id] || 0 });
+  }).filter((x) => x.sc > 0);
+  if (!q) L = L.filter((x) => x.fav || x.uses > 0);
+  const grp = (x) => (x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2);
+  L.sort((a, b) => grp(a) - grp(b) || b.learn - a.learn || (a.fav && b.fav ? a.favOrder - b.favOrder : 0) || b.freq - a.freq || b.sc - a.sc || FD.cmp(a.n, b.n));
+  st.list = L.slice(0, 40);
+  st.act = Math.min(st.act, Math.max(0, st.list.length - 1));
+}
+function render(anim) {
+  if (!S) return;
+  compute();
+  $("filters").innerHTML = ORDER.map((f) => '<button class="f' + (st.f === f ? " on" : "") + '" data-f="' + f + '">' + LABEL[f] + "</button>").join("");
+  const q = FD.norm(st.q.trim());
+  let last = -1, html = "", i = 0;
+  const heads = ["Favoritos", "Mais usados", "Outros resultados"];
+  for (const x of st.list) {
+    const g = x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2;
+    if (g !== last) { html += '<div class="h' + (g === 2 ? " o" : "") + '">' + heads[g] + "</div>"; last = g; }
+    const at = q ? FD.norm(x.n).indexOf(q) : -1;
+    const name = at >= 0 ? E(x.n.slice(0, at)) + "<b>" + E(x.n.slice(at, at + q.length)) + "</b>" + E(x.n.slice(at + q.length)) : E(x.n);
+    html += '<button class="it' + (i === st.act ? " on" : "") + '" data-i="' + i + '" style="animation-delay:' + (anim ? Math.min(i, 10) * 18 : 0) + "ms;" + (anim ? "" : "animation:none") + '">' +
+      '<span class="ic ' + x.t + '">' + FD.svg(x.t === "preset" ? FD.icon.lib : x.t === "som" ? FD.icon.sons : FD.icon.efeito, 17) + "</span>" +
+      '<span class="tx"><span>' + name + "</span><small>" + E(x.meta) + "</small></span>" +
+      (x.fav ? '<span class="bd fav">★</span>' : x.uses ? '<span class="bd">' + x.uses + "×</span>" : "") +
+      (x.slot ? "<kbd>" + String(x.slot).padStart(2, "0") + "</kbd>" : "") + '<span class="en">↵</span></button>';
+    i++;
+  }
+  $("res").innerHTML = html || '<div class="none">' + (q ? "Nada encontrado para “" + E(st.q) + "”" : "Favorite presets ou use alguns: eles aparecem aqui sem digitar nada.") + "</div>";
+  $("where").textContent = TARGET[S.prefs.target] || "";
+  const on = $("res").querySelector(".it.on"); if (on) on.scrollIntoView({ block: "nearest" });
+}
+function choose(i, noSound) {
+  const x = st.list[i]; if (!x) return;
+  if (x.t === "som") { const s = S.sounds.find((y) => y.id === x.id); if (s && FD.player) FD.player.pause(); }
+  close(() => window.fd.paletteRun(x.id, { noSound: !!noSound, query: FD.norm(st.q.trim()) }));
+}
+function close(after) {
+  if (FD.player) { FD.player.pause(); FD.player = null; }
+  $("pal").className = "pal out";
+  setTimeout(() => { if (after) after(); else window.fd.paletteClose(); }, 110);
+}
+function previewActive() {
+  const x = st.list[st.act];
+  if (!x || x.t !== "som") { if (FD.player) { FD.player.pause(); FD.player = null; } return; }
+  const s = S.sounds.find((y) => y.id === x.id); if (!s) return;
+  const start = S.prefs.trimSilence && s.status === "trim" && !s.noTrim ? s.startMs : 0;
+  FD.preview(s.path, start, (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb);
+}
+$("q").addEventListener("input", (e) => { st.q = e.target.value; st.act = 0; render(true); });
+$("q").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { e.preventDefault(); st.act = Math.min(st.act + 1, st.list.length - 1); render(false); previewActive(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); st.act = Math.max(st.act - 1, 0); render(false); previewActive(); }
+  else if (e.key === "Enter") { e.preventDefault(); choose(st.act, e.shiftKey); }
+  else if (e.key === "Tab") { e.preventDefault(); st.f = ORDER[(ORDER.indexOf(st.f) + (e.shiftKey ? 3 : 1)) % 4]; st.act = 0; render(true); }
+  else if (e.key === "Escape") { e.preventDefault(); if (st.q) { st.q = ""; e.target.value = ""; st.act = 0; render(true); } else close(); }
+});
+$("res").addEventListener("click", (e) => { const b = e.target.closest(".it"); if (b) choose(+b.dataset.i, e.shiftKey); });
+$("res").addEventListener("mousemove", (e) => { const b = e.target.closest(".it"); if (b && +b.dataset.i !== st.act) { st.act = +b.dataset.i; document.querySelectorAll(".it.on").forEach((x) => x.classList.remove("on")); b.classList.add("on"); } });
+$("filters").addEventListener("click", (e) => { const b = e.target.closest(".f"); if (b) { st.f = b.dataset.f; st.act = 0; render(true); $("q").focus(); } });
+window.fd.onState((s) => { S = s; render(false); });
+window.fd.onPalette((what) => {
+  if (what === "show") { st.q = ""; st.act = 0; $("q").value = ""; $("pal").className = "pal"; render(true); requestAnimationFrame(() => { $("pal").className = "pal show"; $("q").focus(); }); }
+  else $("pal").className = "pal out";
+});
+window.fd.state().then((s) => { S = s; render(true); });

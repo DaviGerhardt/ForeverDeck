@@ -1,0 +1,4 @@
+{
+  "version": "0.1.0",
+  "notes": "Primeira versão de teste. Lê seus presets e sons, tem a dashboard e a busca (Shift + Espaço), insere sons com volume e corte de silêncio, e aplica presets pelo próprio Premiere. O objetivo desta versão é testar a aplicação nativa e os atalhos dentro do Premiere."
+}

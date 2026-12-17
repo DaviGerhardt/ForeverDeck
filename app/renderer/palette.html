@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>ForeverDeck Busca</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' file:">
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="palette.css"></head>
+<body>
+<div class="pal" id="pal">
+  <label class="bar">
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7d9bff" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="q" placeholder="Buscar presets, efeitos e sons…" aria-label="Buscar presets, efeitos e sons" autocomplete="off" spellcheck="false">
+    <span class="tip">Tab filtra</span>
+  </label>
+  <div class="filters" id="filters"></div>
+  <div class="res scroll" id="res"></div>
+  <div class="foot"><span><b>↑ ↓</b> navegar</span><span><b>↵</b> aplicar</span><span><b>Shift ↵</b> sem o som</span><span><b>Esc</b> fechar</span><span class="grow"></span><span id="where"></span></div>
+</div>
+<script src="common.js"></script>
+<script src="palette.js"></script>
+</body></html>

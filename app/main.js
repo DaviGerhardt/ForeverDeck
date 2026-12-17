@@ -1,0 +1,282 @@
+"use strict";
+// ForeverDeck - by revmpt
+// App da bandeja: lê os presets e os sons, mostra a dashboard e a busca, e conversa com o painel do Premiere.
+const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, screen, globalShortcut } = require("electron");
+const path = require("path");
+const fs = require("fs");
+const presets = require("./lib/presets");
+const sounds = require("./lib/sounds");
+const Config = require("./lib/config");
+const { Bridge } = require("./lib/bridge");
+const { Helper } = require("./lib/helper");
+const { Applier } = require("./lib/apply");
+
+app.setName("ForeverDeck");
+app.setAppUserModelId("com.revmpt.foreverdeck");
+const DATA = path.join(app.getPath("appData"), "ForeverDeck");
+app.setPath("userData", DATA);
+app.setPath("sessionData", path.join(DATA, "sessao"));
+// leve: sem cache de navegador crescendo com o tempo
+app.commandLine.appendSwitch("disable-http-cache");
+app.commandLine.appendSwitch("disk-cache-size", "1");
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+
+const ICON = path.join(__dirname, "build", "icon.ico");
+const ICON_PNG = path.join(__dirname, "build", "icon.png");
+const HELPER = app.isPackaged ? path.join(process.resourcesPath, "helper", "ForeverDeck Helper.exe") : path.join(__dirname, "..", "out", "helper", "ForeverDeck Helper.exe");
+
+const config = Config.create(DATA);
+const C = config.data;
+const bridge = new Bridge();
+const helper = new Helper(HELPER);
+let applier = null;
+let tray = null, dash = null, palette = null, analyzer = null;
+let lib = { presets: [], folders: [], file: "", error: "" };
+let sfx = [];
+let lastLog = [];
+
+// ---------- biblioteca ----------
+function effectList() {
+  const m = new Map();
+  for (const p of lib.presets) for (const e of p.effects) if (!m.has(e.name)) m.set(e.name, { id: "e:" + e.name, name: e.name, audio: p.audio });
+  return [...m.values()];
+}
+function loadPresets() {
+  const found = presets.findPresetFiles();
+  if (!found.length) { lib = { presets: [], folders: [], file: "", error: "Não achei o arquivo de presets do Premiere em Documentos\\Adobe\\Premiere Pro." }; return; }
+  const f = found[0];
+  try { const r = presets.load(f.file); lib = { presets: r.presets, folders: r.folders, file: f.file, version: f.version, error: "", at: Date.now() }; }
+  catch (e) { lib = { presets: [], folders: [], file: f.file, error: "Não consegui ler os presets: " + e.message }; }
+  if (lib.file && !loadPresets.watching) {
+    loadPresets.watching = lib.file;
+    fs.watchFile(lib.file, { interval: 3000 }, () => { loadPresets(); push(); });
+  }
+}
+function loadSounds() {
+  sfx = sounds.scan(C.prefs.soundFolders);
+  const { fresh, pending } = sounds.merge(sfx, C.analysis);
+  C.analysis = fresh;
+  for (const s of sfx) { const a = C.analysis[s.path]; if (a) Object.assign(s, a); }
+  config.save();
+  if (pending.length) analyze(pending);
+}
+function analyze(files) {
+  if (analyzer) { analyzer.queue = (analyzer.queue || []).concat(files); return; }
+  analyzer = new BrowserWindow({ show: false, webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: false, backgroundThrottling: false } });
+  analyzer.queue = files.slice();
+  analyzer.loadFile(path.join(__dirname, "renderer", "analyze.html"));
+  analyzer.webContents.once("did-finish-load", nextBatch);
+}
+function nextBatch() {
+  if (!analyzer) return;
+  const batch = analyzer.queue.splice(0, 40);
+  if (!batch.length) { const w = analyzer; analyzer = null; w.destroy(); push(); return; }
+  analyzer.webContents.send("analyze", { files: batch });
+}
+function knownSound(f) { return sfx.some((s) => s.path === f) || Object.values(C.items).some((it) => (it.sounds || []).some((s) => s.path === f)); }
+ipcMain.handle("fs:read", (e, f) => { if (!knownSound(f)) throw new Error("arquivo fora das pastas de sons"); return fs.readFileSync(f); });
+ipcMain.on("analyzed", (e, results) => {
+  for (const f of Object.keys(results)) {
+    let st; try { st = fs.statSync(f); } catch (x) { continue; }
+    C.analysis[f] = Object.assign({ size: st.size, mtime: Math.round(st.mtimeMs) }, results[f]);
+    const s = sfx.find((x) => x.path === f); if (s) Object.assign(s, results[f]);
+  }
+  config.save(); push(); nextBatch();
+});
+
+// ---------- estado para as janelas ----------
+function state() {
+  return {
+    version: app.getVersion(), premiere: bridge.connected, premiereInfo: bridge.info, helper: helper.available,
+    lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, error: lib.error },
+    sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
+    effects: effectList(),
+    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, items: C.items, soundMeta: C.soundMeta,
+    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog
+  };
+}
+function push() { for (const w of [dash, palette]) if (w && !w.isDestroyed()) w.webContents.send("state", state()); }
+ipcMain.handle("state", () => state());
+
+// ---------- executar um item (preset, som ou efeito) ----------
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+function soundOf(p) { return sfx.find((s) => s.path === p) || null; }
+async function insertSound(file, at, volumeDb) {
+  const s = soundOf(file) || { path: file, startMs: 0, durMs: 0 };
+  const meta = C.soundMeta[file] || {};
+  const start = C.prefs.trimSilence && !meta.noTrim && s.status === "trim" ? s.startMs : 0;
+  const db = volumeDb != null ? volumeDb : (meta.volumeDb != null ? meta.volumeDb : C.prefs.volumeDb);
+  const r = await bridge.call("fd_sound", [file, at == null ? -1 : at, start || 0, s.durMs || 0, C.prefs.audioTrack, db]);
+  if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
+  return r;
+}
+function note(entry) { lastLog = [entry].concat(lastLog).slice(0, 30); push(); }
+async function run(id, opts) {
+  opts = opts || {};
+  const t0 = Date.now();
+  try {
+    let msg = "";
+    if (id.startsWith("p:")) {
+      const p = lib.presets.find((x) => x.id === id);
+      if (!p) throw new Error("Preset não encontrado (ele ainda existe no Premiere?).");
+      const it = C.items[id] || {};
+      const res = await applier.apply(p, lib, { target: it.target, method: opts.method });
+      msg = p.name + " aplicado em " + (res.target ? res.target.name : "clipe sob o mouse");
+      if (!opts.noSound && it.sounds && it.sounds.length) {
+        const s = pick(it.sounds);
+        const r = await insertSound(s.path, res.start, s.volumeDb);
+        msg += " + som na " + r.track;
+      }
+      note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0, steps: res.steps });
+    } else if (id.startsWith("s:")) {
+      const file = id.slice(2);
+      const pos = await bridge.call("fd_playhead", []);
+      const r = await insertSound(file, pos && pos.ok ? pos.t : -1);
+      msg = "Som inserido na " + r.track;
+      note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
+    } else if (id.startsWith("e:")) {
+      const name = id.slice(2);
+      const e = effectList().find((x) => x.id === id);
+      const tg = await bridge.call("fd_target", [C.prefs.target === "mouse" ? "sel" : C.prefs.target, String(C.prefs.videoTrack), e && e.audio ? "audio" : "video"]);
+      if (!tg.ok) throw new Error(tg.err);
+      const r = await bridge.call("fd_effect", [name, e && e.audio ? "audio" : "video"]);
+      if (!r.ok) throw new Error(r.err);
+      msg = name + " aplicado em " + tg.name;
+      note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
+    }
+    const u = C.uses[id] || { n: 0 }; u.n++; u.last = Date.now(); C.uses[id] = u;
+    if (opts.query) { const k = opts.query.toLowerCase().slice(0, 12); C.learned[k] = C.learned[k] || {}; C.learned[k][id] = (C.learned[k][id] || 0) + 1; }
+    C.last = id; config.save();
+    return { ok: true, msg };
+  } catch (e) {
+    note({ ok: false, at: Date.now(), msg: e.message, ms: Date.now() - t0, steps: e.steps, dir: e.dir });
+    if (tray) try { tray.displayBalloon({ title: "ForeverDeck", content: e.message, iconType: "warning" }); } catch (x) {}
+    return { ok: false, error: e.message };
+  }
+}
+ipcMain.handle("run", (e, id, opts) => run(id, opts));
+
+bridge.on("slot", (n) => {
+  if (n === "busca") { showPalette(); return; }
+  if (n === "repetir") { if (C.last) run(C.last); return; }
+  const id = C.slots[String(parseInt(n, 10))];
+  if (id) run(id);
+  else note({ ok: false, at: Date.now(), msg: "A tecla do ForeverDeck " + n + " ainda não tem nada. Escolha um preset para ela na dashboard." });
+});
+bridge.on("status", () => { updateTray(); push(); });
+
+// ---------- configurações vindas das janelas ----------
+ipcMain.handle("set", (e, what, a, b) => {
+  switch (what) {
+    case "fav": if (b) C.favorites[a] = Date.now(); else delete C.favorites[a]; break;
+    case "favOrder": (a || []).forEach((id, i) => { if (C.favorites[id] != null) C.favorites[id] = i + 1; }); break;
+    case "hidden": if (b) C.hidden[a] = true; else delete C.hidden[a]; break;
+    case "slot": for (const k of Object.keys(C.slots)) if (C.slots[k] === a) delete C.slots[k]; if (b) C.slots[String(b)] = a; break;
+    case "item": C.items[a] = Object.assign(C.items[a] || {}, b); break;
+    case "soundMeta": C.soundMeta[a] = Object.assign(C.soundMeta[a] || {}, b); break;
+    case "pref":
+      C.prefs[a] = b;
+      if (a === "startWithWindows") app.setLoginItemSettings({ openAtLogin: !!b, args: ["--hidden"] });
+      if (a === "globalPalette") setupGlobal();
+      if (a === "soundFolders") loadSounds();
+      break;
+  }
+  config.save(); push(); return true;
+});
+ipcMain.handle("pickSounds", async () => {
+  const r = await dialog.showOpenDialog(dash, { title: "Escolha o som", properties: ["openFile", "multiSelections"], filters: [{ name: "Áudio", extensions: [...sounds.EXT].map((x) => x.slice(1)) }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle("pickFolder", async () => {
+  const r = await dialog.showOpenDialog(dash, { title: "Pasta de efeitos sonoros", properties: ["openDirectory"] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle("reveal", (e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); });
+ipcMain.handle("reload", () => { loadPresets(); loadSounds(); push(); return true; });
+ipcMain.on("drag", (e, file) => { if (sfx.some((s) => s.path === file)) e.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON_PNG).resize({ width: 32 }) }); });
+ipcMain.on("win", (e, what) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w) return; if (what === "min") w.minimize(); if (what === "close") w.close(); if (what === "hide") w.hide(); });
+
+// ---------- janelas ----------
+function winOpts(extra) {
+  return Object.assign({ backgroundColor: "#0f1115", icon: fs.existsSync(ICON) ? ICON : ICON_PNG, autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, spellcheck: false, devTools: !app.isPackaged } }, extra);
+}
+function showDash() {
+  if (dash && !dash.isDestroyed()) { if (dash.isMinimized()) dash.restore(); dash.show(); dash.focus(); return; }
+  dash = new BrowserWindow(winOpts({ width: 1280, height: 800, minWidth: 980, minHeight: 620, frame: false, show: false, title: "ForeverDeck" }));
+  dash.loadFile(path.join(__dirname, "renderer", "dashboard.html"));
+  dash.once("ready-to-show", () => dash.show());
+  dash.on("closed", () => { dash = null; }); // fechou = sai da memória; o app continua na bandeja
+}
+function premiereRectDip(pm) {
+  try { return screen.screenToDipRect(null, { x: pm.x, y: pm.y, width: pm.w, height: pm.h }); } catch (e) { return null; }
+}
+async function showPalette() {
+  if (!palette || palette.isDestroyed()) {
+    palette = new BrowserWindow(winOpts({ width: 700, height: 600, frame: false, transparent: true, backgroundColor: "#00000000", resizable: false, show: false, skipTaskbar: true, alwaysOnTop: true, title: "ForeverDeck Busca" }));
+    palette.loadFile(path.join(__dirname, "renderer", "palette.html"));
+    palette.on("blur", () => { if (palette && palette.isVisible()) { palette.webContents.send("palette:hide"); setTimeout(() => palette && palette.hide(), 140); } });
+    await new Promise((r) => palette.webContents.once("did-finish-load", r));
+  }
+  let rect = null;
+  try { const pm = await helper.cmd("premiere"); if (pm.found) rect = premiereRectDip(pm); } catch (e) {}
+  const d = rect ? screen.getDisplayMatching(rect) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const area = rect || d.workArea;
+  const [w] = palette.getSize();
+  palette.setPosition(Math.round(area.x + (area.width - w) / 2), Math.round(area.y + Math.max(60, area.height * 0.14)));
+  palette.show(); palette.focus();
+  palette.webContents.send("state", state());
+  palette.webContents.send("palette:show");
+}
+ipcMain.handle("palette:run", async (e, id, opts) => {
+  if (palette) palette.hide();
+  try { const pm = await helper.cmd("premiere"); if (pm.found) await helper.cmd("focus", { hwnd: pm.hwnd }); } catch (x) {}
+  return run(id, opts);
+});
+ipcMain.on("palette:close", () => { if (palette) palette.hide(); });
+
+// atalho global só para testes (o normal é a tecla registrada dentro do Premiere)
+let fgTimer = null, globalOn = false;
+function setupGlobal() {
+  clearInterval(fgTimer); if (globalOn) { globalShortcut.unregister("Shift+Space"); globalOn = false; }
+  if (!C.prefs.globalPalette) return;
+  fgTimer = setInterval(async () => {
+    let on = false; try { const f = await helper.cmd("fg"); on = /^Adobe Premiere Pro/i.test(f.exe || ""); } catch (e) {}
+    if (on && !globalOn) globalOn = globalShortcut.register("Shift+Space", () => showPalette());
+    if (!on && globalOn) { globalShortcut.unregister("Shift+Space"); globalOn = false; }
+  }, 350);
+}
+
+// ---------- bandeja ----------
+function updateTray() {
+  if (!tray) return;
+  tray.setToolTip("ForeverDeck · " + (bridge.connected ? "Premiere conectado" : "abra o painel no Premiere"));
+}
+function createTray() {
+  try { tray = new Tray(nativeImage.createFromPath(fs.existsSync(ICON) ? ICON : ICON_PNG)); } catch (e) { tray = null; return; }
+  const menu = Menu.buildFromTemplate([
+    { label: "Abrir o ForeverDeck", click: () => showDash() },
+    { label: "Busca rápida", click: () => showPalette() },
+    { type: "separator" },
+    { label: "Sair", click: () => { app.isQuitting = true; app.quit(); } }
+  ]);
+  tray.on("click", () => showDash());
+  tray.on("right-click", () => tray.popUpContextMenu(menu));
+  updateTray();
+}
+
+app.on("second-instance", () => showDash());
+app.on("window-all-closed", (e) => { /* fica na bandeja */ });
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  applier = new Applier({ helper, bridge, config, screen, shotsDir: path.join(DATA, "diagnostico"), log: () => {} });
+  bridge.on("error", (e) => note({ ok: false, at: Date.now(), msg: "A porta do ForeverDeck está ocupada (" + e.code + "). Outro ForeverDeck aberto?" }));
+  bridge.start();
+  loadPresets(); loadSounds();
+  createTray(); setupGlobal();
+  const hidden = process.argv.includes("--hidden") || (C.prefs.startHidden && app.getLoginItemSettings().wasOpenedAtLogin);
+  if (!hidden) showDash();
+});
+app.on("will-quit", () => { try { globalShortcut.unregisterAll(); } catch (e) {} helper.stop(); config.save(true); });

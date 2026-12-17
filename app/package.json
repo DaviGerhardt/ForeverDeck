@@ -1,0 +1,9 @@
+{
+  "name": "foreverdeck",
+  "productName": "ForeverDeck",
+  "version": "0.1.0",
+  "description": "Presets, efeitos e sons do Premiere Pro na ponta dos dedos.",
+  "main": "main.js",
+  "author": "revmpt",
+  "license": "UNLICENSED"
+}
