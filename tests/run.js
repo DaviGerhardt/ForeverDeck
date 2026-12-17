@@ -62,4 +62,67 @@ t("acha os presets em qualquer pasta Documentos (OneDrive, Beta, várias versõe
   const deep = presets.deepSearch(path.join(root, "D"));
   assert.deepStrictEqual(deep.map((d) => d.file), [longe]);
 });
-console.log(n + " testes passaram");
+// ---------- simulação do Premiere: nenhuma tecla que apaga, nunca ----------
+const { Applier } = require(path.join(app, "apply"));
+function fakeRun(scn) {
+  const sent = [];
+  let focused = false, typedOk = false;
+  const helper = { cmd: async (c, a) => {
+    a = a || {}; sent.push({ c, a });
+    if (c === "cursor") return { x: 5, y: 5 };
+    if (c === "premiere") return { found: true, hwnd: "1", x: 0, y: 0, w: 1920, h: 1080 };
+    if (c === "locate") return a.before === a.after ? { panel: [100, 100, 500, 700] } : { panel: [100, 100, 500, 700], bands: [{ y0: 160, y1: 170, y: 165, x0: 110, x1: 300 }, { y0: 180, y1: 190, y: 185, x0: 120, x1: 300 }] };
+    if (c === "click") { if (a.count === 1) focused = scn.focus(a); return {}; }
+    if (c === "cmp") {
+      if (a.key === "pre") return { n: focused ? 12 : 0, box: focused ? [0, 0, 30, 3] : null };
+      if (a.key === "blink") return { n: 0 };
+      if (a.key === "field") return { n: scn.textShows ? 80 : 0 };
+      if (a.key === "clr") return { n: 40 };
+    }
+    return {};
+  } };
+  const bridge = { call: async (fn) => fn === "fd_target" ? { ok: true, name: "c", track: "V1", comps: 2, keys: 0, sig: "a", start: 1 } : { ok: true, comps: 2, keys: scn.changes ? 3 : 0, sig: scn.changes ? "b" : "a" } };
+  const config = { data: { prefs: JSON.parse(JSON.stringify(Config.DEFAULTS.prefs)) }, save() {} };
+  const ap = new Applier({ helper, bridge, config, screen: { getDisplayNearestPoint: () => ({ scaleFactor: 1 }), screenToDipPoint: (p) => p }, shotsDir: fs.mkdtempSync(path.join(os.tmpdir(), "fd-shots-")) });
+  return { ap, sent, config };
+}
+function noDanger(sent) {
+  for (const x of sent) if (x.c === "keys" && /backspace|delete|del\b/i.test(x.a.combo)) throw new Error("tecla perigosa mandada: " + x.a.combo);
+}
+// só depois de conferir o foco: o índice do último "foco conferido" tem que vir antes de cada ctrl+a/texto/backspace de texto
+function orderOk(sent) {
+  let lastFocus = -1;
+  sent.forEach((x, i) => {
+    if (x.c === "cmp" && (x.a.key === "pre")) lastFocus = i;
+    if ((x.c === "keys" && /ctrl\+a/.test(x.a.combo)) || x.c === "text" || x.c === "textBackspace") assert.ok(lastFocus >= 0 && lastFocus < i, x.c + " antes de conferir o foco");
+  });
+}
+const preset = lib.presets.find((p) => p.name === "Zoom Teste 120");
+const pr = [];
+pr.push((async () => {
+  // 1) a busca nunca ganha foco: para sem digitar nada
+  const r = fakeRun({ focus: () => false, textShows: false, changes: true });
+  await assert.rejects(r.ap.apply(preset, lib, {}), /parei sem digitar/);
+  noDanger(r.sent);
+  assert.ok(!r.sent.some((x) => x.c === "text" || x.c === "textBackspace" || (x.c === "keys" && /ctrl/.test(x.a.combo))), "digitou sem foco");
+  // 2) foco conferido, mas o texto não aparece na busca: para e não apaga
+  const r2 = fakeRun({ focus: () => true, textShows: false, changes: true });
+  await assert.rejects(r2.ap.apply(preset, lib, {}), /parei por segurança/);
+  noDanger(r2.sent); orderOk(r2.sent);
+  // 3) caminho feliz, preset que só mexe no Movimento: o "clipe mudou" vale como sucesso
+  const r3 = fakeRun({ focus: () => true, textShows: true, changes: true });
+  const ok3 = await r3.ap.apply(preset, lib, {});
+  assert.ok(ok3.ok && !ok3.warn, "deveria aplicar sem aviso: " + ok3.warn);
+  noDanger(r3.sent); orderOk(r3.sent);
+  // 4) posição da busca diferente: acha sozinho e guarda
+  const r4 = fakeRun({ focus: (a) => a.y === 100 + 40, textShows: true, changes: true });
+  await r4.ap.apply(preset, lib, {});
+  assert.deepStrictEqual(r4.config.data.prefs.searchClick, { x: 60, y: 40 });
+  // 5) clipe não mudou: aviso, não erro
+  const r5 = fakeRun({ focus: () => true, textShows: true, changes: false });
+  const ok5 = await r5.ap.apply(preset, lib, {});
+  assert.ok(ok5.ok && /confirmar/.test(ok5.warn));
+  console.log("ok - simulação: nenhuma tecla que apaga, foco sempre conferido, posição da busca automática");
+  n++;
+})());
+Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.message); process.exit(1); });

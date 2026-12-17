@@ -61,12 +61,37 @@ function fd_target(mode, track, kind) {
         fd_deselectAll(seq);
         clip.setSelected(true, true);
         FD_TARGET = clip;
-        return fd_ok({ name: clip.name, track: (kind === "audio" ? "A" : "V") + (ti >= 0 ? ti + 1 : "?"), how: how, start: clip.start.seconds, comps: clip.components.numItems });
+        var sg = fd_sig(clip);
+        return fd_ok({ name: clip.name, track: (kind === "audio" ? "A" : "V") + (ti >= 0 ? ti + 1 : "?"), how: how, start: clip.start.seconds, comps: sg.comps, keys: sg.keys, sig: sg.sig });
     } catch (e) { return fd_fail(e); }
 }
 
+// "Impressão digital" do clipe: efeitos, valores e keyframes. Muda quando um preset entra,
+// mesmo que ele só mexa no Movimento ou no Texto (que já existem em todo clipe).
+function fd_hash(s) { var h = 5381; for (var i = 0; i < s.length; i++) { h = ((h * 33) ^ s.charCodeAt(i)) % 2147483647; } return String(h); }
+function fd_val(v) {
+    if (v === null || v === undefined) return "";
+    if (typeof v === "number" || typeof v === "boolean") return String(Math.round(Number(v) * 10000) / 10000);
+    if (typeof v === "string") return v.length > 200 ? v.length + ":" + v.slice(0, 200) : v;
+    if (v instanceof Array) { var a = []; for (var i = 0; i < v.length; i++) a.push(fd_val(v[i])); return "[" + a.join(",") + "]"; }
+    return "o";
+}
+function fd_sig(clip) {
+    var out = [], keys = 0;
+    for (var i = 0; i < clip.components.numItems; i++) {
+        var c = clip.components[i]; if (!c) continue;
+        out.push("#" + c.matchName);
+        for (var j = 0; j < c.properties.numItems; j++) {
+            var p = c.properties[j], t = "";
+            try { if (p.isTimeVarying()) { var k = p.getKeys(); var n = k ? k.length : 0; keys += n; t = "k" + n; if (n) t += "@" + Math.round(Number(k[0].seconds) * 1000) + "-" + Math.round(Number(k[n - 1].seconds) * 1000); } } catch (e) {}
+            try { t += "=" + fd_val(p.getValue()); } catch (e2) {}
+            out.push(t);
+        }
+    }
+    return { comps: clip.components.numItems, keys: keys, sig: fd_hash(out.join("|")) };
+}
 function fd_comps() {
-    try { if (!FD_TARGET) return fd_fail("sem alvo"); return fd_ok({ comps: FD_TARGET.components.numItems }); } catch (e) { return fd_fail(e); }
+    try { if (!FD_TARGET) return fd_fail("sem alvo"); return fd_ok(fd_sig(FD_TARGET)); } catch (e) { return fd_fail(e); }
 }
 
 function fd_playhead() { try { return fd_ok({ t: fd_seq().getPlayerPosition().seconds }); } catch (e) { return fd_fail(e); } }
@@ -85,7 +110,9 @@ function fd_item(path) {
     app.project.importFiles([path], true, bin, false);
     return find();
 }
+function fd_locked(track) { try { return !!track.isLocked(); } catch (e) { return false; } }
 function fd_busy(track, a, b) {
+    if (fd_locked(track)) return true; // faixa com cadeado: pula
     for (var i = 0; i < track.clips.numItems; i++) { var c = track.clips[i]; if (c.start.seconds < b - 0.0001 && c.end.seconds > a + 0.0001) return true; }
     return false;
 }

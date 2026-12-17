@@ -67,7 +67,39 @@ function watchPresets(file) {
   loadPresets.watching = file;
   if (file) fs.watchFile(file, { interval: 3000 }, () => { loadPresets(); push(); });
 }
+// Rede de segurança: guarda as últimas versões do arquivo de presets (compactadas, ~300 KB cada, no máximo 10)
+// e avisa se algum preset sumir de uma leitura para a outra.
+const BACKUP = path.join(DATA, "backup-presets");
+function backupPresets(file) {
+  try {
+    const raw = fs.readFileSync(file);
+    const hash = require("crypto").createHash("sha1").update(raw).digest("hex").slice(0, 12);
+    fs.mkdirSync(BACKUP, { recursive: true });
+    const list = fs.readdirSync(BACKUP).filter((f) => f.endsWith(".prfpset.gz")).sort();
+    if (list.some((f) => f.includes(hash))) return;
+    const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
+    fs.writeFileSync(path.join(BACKUP, stamp + "_" + hash + ".prfpset.gz"), require("zlib").gzipSync(raw));
+    list.push("novo");
+    while (list.length > 10) { const old = list.shift(); try { fs.unlinkSync(path.join(BACKUP, old)); } catch (e) {} }
+  } catch (e) {}
+}
+function latestBackup(skipNewest) {
+  try { const l = fs.readdirSync(BACKUP).filter((f) => f.endsWith(".prfpset.gz")).sort(); return l.length ? path.join(BACKUP, l[l.length - 1 - (skipNewest && l.length > 1 ? 1 : 0)]) : ""; } catch (e) { return ""; }
+}
+function checkMissing(prev, now) {
+  if (!prev || prev.file !== now.file || !prev.presets.length || now.error) return;
+  const ids = new Set(now.presets.map((p) => p.id));
+  const gone = prev.presets.filter((p) => !ids.has(p.id));
+  if (!gone.length) return;
+  const names = gone.slice(0, 5).map((p) => p.name).join(", ") + (gone.length > 5 ? " e mais " + (gone.length - 5) : "");
+  const m = (gone.length === 1 ? "Um preset sumiu do Premiere: " : gone.length + " presets sumiram do Premiere: ") + names + ". Se não foi você, recupere em Configurações › Presets › Recuperar backup.";
+  missingAlert = { at: Date.now(), names: gone.map((p) => p.name) };
+  note({ ok: false, at: Date.now(), msg: m });
+  if (tray) try { tray.displayBalloon({ title: "ForeverDeck", content: m, iconType: "warning" }); } catch (x) {}
+}
+let missingAlert = null;
 function loadPresets(force) {
+  const prev = lib;
   const src = presetSource(force);
   if (!src) {
     lib = { presets: [], folders: [], file: "", how: "", error: "Não achei os presets do Premiere neste PC. Salve um preset no Premiere (botão direito num efeito › Salvar predefinição) ou escolha o arquivo à mão em Configurações." };
@@ -76,6 +108,8 @@ function loadPresets(force) {
   const version = src.version && /\d/.test(src.version) ? src.version : (src.file.match(/Premiere Pro[^\\/]*[\\/]([\d.]+)/i) || [])[1] || "";
   try { const r = presets.load(src.file); lib = { presets: r.presets, folders: r.folders, file: src.file, version, how: src.how, error: "", at: Date.now() }; }
   catch (e) { lib = { presets: [], folders: [], file: src.file, version, how: src.how, error: "Não consegui ler os presets: " + e.message }; }
+  checkMissing(prev, lib);
+  if (!lib.error) backupPresets(src.file);
   watchPresets(src.file);
 }
 function loadSounds() {
@@ -148,6 +182,7 @@ async function run(id, opts) {
       const it = C.items[id] || {};
       const res = await applier.apply(p, lib, { target: it.target, method: opts.method });
       msg = p.name + " aplicado em " + (res.target ? res.target.name : "clipe sob o mouse");
+      if (res.warn) msg += " · " + res.warn;
       if (!opts.noSound && it.sounds && it.sounds.length) {
         const s = pick(it.sounds);
         const r = await insertSound(s.path, res.start, s.volumeDb);
@@ -223,6 +258,18 @@ ipcMain.handle("pickPresets", async () => {
   const r = await dialog.showOpenDialog(dash, { title: "Arquivo de presets do Premiere", defaultPath: start, properties: ["openFile"], filters: [{ name: "Presets do Premiere", extensions: ["prfpset"] }] });
   return r.canceled ? null : r.filePaths[0];
 });
+// Recupera: salva na Área de Trabalho a cópia de antes do sumiço, pronta para Importar predefinições no Premiere.
+ipcMain.handle("restoreBackup", async () => {
+  const list = (() => { try { return fs.readdirSync(BACKUP).filter((f) => f.endsWith(".prfpset.gz")).sort().reverse(); } catch (e) { return []; } })();
+  if (!list.length) return { ok: false, error: "Ainda não há backup." };
+  const labels = list.map((f) => f.slice(0, 16).replace(/^(\d{4})-(\d\d)-(\d\d)-(\d\d)-(\d\d)/, "$3/$2/$1 $4:$5"));
+  const pick = await dialog.showMessageBox(dash, { type: "question", title: "Recuperar presets", message: "Qual cópia você quer recuperar?", detail: "A mais nova é a de cima. Se um preset sumiu, escolha uma de antes do sumiço.", buttons: labels.slice(0, 8).concat(["Cancelar"]), cancelId: Math.min(8, labels.length), noLink: true });
+  if (pick.response >= Math.min(8, labels.length)) return { ok: false, cancel: true };
+  const out = path.join(app.getPath("desktop"), "Presets ForeverDeck " + labels[pick.response].replace(/[/:]/g, "-") + ".prfpset");
+  fs.writeFileSync(out, require("zlib").gunzipSync(fs.readFileSync(path.join(BACKUP, list[pick.response]))));
+  shell.showItemInFolder(out);
+  return { ok: true, file: out };
+});
 ipcMain.handle("reveal", (e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); });
 ipcMain.handle("reload", () => { loadPresets(true); loadSounds(); push(); return true; });
 ipcMain.on("drag", (e, file) => { if (sfx.some((s) => s.path === file)) e.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON_PNG).resize({ width: 32 }) }); });
@@ -259,6 +306,22 @@ async function showPalette() {
   palette.show(); palette.focus();
   palette.webContents.send("state", state());
   palette.webContents.send("palette:show");
+  await focusPalette();
+}
+// O Windows não deixa um app em segundo plano pegar o teclado do Premiere sozinho: o ajudante passa o foco
+// e o app confere se a barra ficou mesmo com o teclado (senão o que você digita iria para o Premiere).
+function hwndOf(w) { const b = w.getNativeWindowHandle(); return (b.length >= 8 ? b.readBigUInt64LE(0) : BigInt(b.readUInt32LE(0))).toString(); }
+async function focusPalette() {
+  if (!palette || palette.isDestroyed()) return;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const fg = await helper.cmd("fg");
+      if (fg.hwnd === hwndOf(palette)) { palette.webContents.focus(); return; }
+      await helper.cmd("focus", { hwnd: hwndOf(palette) });
+    } catch (e) { return; }
+    palette.focus(); palette.webContents.focus();
+    await new Promise((r) => setTimeout(r, 40));
+  }
 }
 ipcMain.handle("palette:run", async (e, id, opts) => {
   if (palette) palette.hide();

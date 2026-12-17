@@ -17,6 +17,16 @@ function frame(text) {
   return Buffer.concat([h, p]);
 }
 
+// Só o Premiere fala com o app: sites abertos no navegador chegam com Origin http(s) e são recusados,
+// e o endereço tem que ser este PC (protege contra sites que se passam por "localhost").
+function trusted(req) {
+  const host = String(req.headers.host || "").toLowerCase();
+  if (host && host !== "127.0.0.1:" + PORT && host !== "localhost:" + PORT) return false;
+  const origin = String(req.headers.origin || "").toLowerCase();
+  if (/^(https?|wss?):/.test(origin) && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return false;
+  return true;
+}
+
 class Bridge extends EventEmitter {
   constructor() {
     super();
@@ -25,8 +35,8 @@ class Bridge extends EventEmitter {
   get connected() { return !!this.sock; }
   start() {
     this.server = http.createServer((req, res) => {
+      if (!trusted(req)) { res.statusCode = 403; res.end(); return; }
       const m = req.url.match(/^\/slot\/([a-z0-9]+)/i);
-      res.setHeader("Access-Control-Allow-Origin", "*");
       if (m) { this.emit("slot", m[1].toLowerCase(), Date.now()); res.end("ok"); return; }
       if (req.url === "/ping") { res.end("foreverdeck"); return; }
       res.statusCode = 404; res.end();
@@ -36,6 +46,7 @@ class Bridge extends EventEmitter {
     this.server.listen(PORT, "127.0.0.1");
   }
   upgrade(req, socket) {
+    if (!trusted(req)) { socket.destroy(); return; }
     const key = req.headers["sec-websocket-key"];
     if (!key || !/^\/panel/.test(req.url)) { socket.destroy(); return; }
     const accept = crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");

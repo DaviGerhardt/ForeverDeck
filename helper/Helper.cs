@@ -79,6 +79,7 @@ static class Program {
             case "focus": o["ok"] = Focus(new IntPtr(Convert.ToInt64(S(r, "hwnd", "0")))); break;
             case "keys": Keys(S(r, "combo")); break;
             case "text": TypeText(S(r, "s")); break;
+            case "textBackspace": TextBackspace(); break;
             case "cursor": { W.POINT p; W.GetCursorPos(out p); o["x"] = p.X; o["y"] = p.Y; break; }
             case "move": W.SetCursorPos(I(r, "x"), I(r, "y")); break;
             case "click": Click(I(r, "x"), I(r, "y"), I(r, "count", 1)); break;
@@ -87,6 +88,8 @@ static class Program {
             case "caret": Caret(o); break;
             case "shot": Shot(I(r, "x"), I(r, "y"), I(r, "w"), I(r, "h"), S(r, "file")); break;
             case "locate": Locate(r, o); break;
+            case "snap": Snap(r); break;
+            case "cmp": Cmp(r, o); break;
             default: throw new Exception("comando desconhecido");
         }
         return o;
@@ -145,6 +148,13 @@ static class Program {
         throw new Exception("tecla desconhecida: " + k);
     }
     static void Keys(string combo) {
+        // confere a combinação inteira antes de mandar qualquer tecla
+        foreach (var step in combo.Split(' ')) foreach (var k in step.Split('+')) {
+            if (k.Length == 0) continue;
+            string kk = k.ToLowerInvariant();
+            if (kk == "shift" || kk == "ctrl" || kk == "alt") continue;
+            ushort v = Vk(kk); if (v == 0x08 || v == 0x2E) throw new Exception("tecla bloqueada por segurança: " + k);
+        }
         foreach (var step in combo.Split(' ')) {
             if (step.Length == 0) continue;
             var parts = step.Split('+'); var mods = new List<ushort>(); var list = new List<W.INPUT>();
@@ -153,6 +163,8 @@ static class Program {
                 mods.Add((ushort)(m == "shift" ? VK_SHIFT : m == "ctrl" ? VK_CONTROL : m == "alt" ? VK_MENU : Vk(m)));
             }
             ushort main = Vk(parts[parts.Length - 1]);
+            // trava de segurança: Backspace e Delete apagam itens no Premiere (presets no painel Effects). Nunca.
+            if (main == 0x08 || main == 0x2E) throw new Exception("tecla bloqueada por segurança: " + parts[parts.Length - 1]);
             foreach (var m in mods) list.Add(Key(m, false));
             list.Add(Key(main, false)); list.Add(Key(main, true));
             for (int i = mods.Count - 1; i >= 0; i--) list.Add(Key(mods[i], true));
@@ -168,6 +180,12 @@ static class Program {
             list.Add(d); list.Add(u);
         }
         if (list.Count > 0) W.SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(W.INPUT)));
+    }
+    // Backspace "de texto": chega só como caractere (sem a tecla Backspace de verdade), então só mexe em campo de texto.
+    static void TextBackspace() {
+        var d = new W.INPUT { type = 1 }; d.u.ki = new W.KEYBDINPUT { wScan = 8, dwFlags = 4 };
+        var u = new W.INPUT { type = 1 }; u.u.ki = new W.KEYBDINPUT { wScan = 8, dwFlags = 4 | 2 };
+        W.SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(W.INPUT)));
     }
     static void WaitKeysUp(int ms) {
         var sw = Stopwatch.StartNew();
@@ -202,6 +220,29 @@ static class Program {
     static byte[] Pixels(Bitmap b, out int stride) {
         var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
         stride = d.Stride; var buf = new byte[stride * b.Height]; Marshal.Copy(d.Scan0, buf, 0, buf.Length); b.UnlockBits(d); return buf;
+    }
+
+    // Guarda um pedaço da tela na memória e depois diz quantos pixels mudaram (para conferir foco e texto).
+    static readonly Dictionary<string, byte[]> Snaps = new Dictionary<string, byte[]>();
+    static byte[] GrabPixels(Dictionary<string, object> r, out int stride, out int w, out int h) {
+        w = Math.Max(1, I(r, "w")); h = Math.Max(1, I(r, "h"));
+        using (var b = Grab(I(r, "x"), I(r, "y"), w, h)) return Pixels(b, out stride);
+    }
+    static void Snap(Dictionary<string, object> r) {
+        int st, w, h; Snaps[S(r, "key")] = GrabPixels(r, out st, out w, out h);
+    }
+    static void Cmp(Dictionary<string, object> r, Dictionary<string, object> o) {
+        byte[] old; if (!Snaps.TryGetValue(S(r, "key"), out old)) throw new Exception("sem captura guardada");
+        int st, w, h; var now = GrabPixels(r, out st, out w, out h);
+        if (old.Length != now.Length) throw new Exception("tamanho diferente");
+        int thr = I(r, "thr", 40), n = 0, minX = int.MaxValue, maxX = -1, minY = int.MaxValue, maxY = -1;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = y * st + x * 3;
+            int a = (old[i] + old[i + 1] + old[i + 2]) / 3, b = (now[i] + now[i + 1] + now[i + 2]) / 3;
+            if (Math.Abs(a - b) > thr) { n++; if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+        }
+        o["n"] = n; o["box"] = n > 0 ? new[] { minX, minY, maxX, maxY } : null;
+        if (I(r, "update", 0) == 1) Snaps[S(r, "key")] = now;
     }
 
     // Acha o painel em foco (borda azul do Premiere) e as linhas de texto dentro dele.

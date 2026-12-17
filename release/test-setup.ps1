@@ -10,7 +10,7 @@ $cep = Join-Path $env:APPDATA 'Adobe/CEP/extensions/ForeverDeck'
 foreach ($f in @("$app/ForeverDeck.exe", "$app/resources/helper/ForeverDeck Helper.exe", "$app/resources/app/main.js", "$cep/CSXS/manifest.xml", "$cep/jsx/host.jsx", "$cep/slot.html")) {
   if (-not (Test-Path $f)) { throw "Faltando depois de instalar: $f" }
 }
-foreach ($v in 9..12) {
+foreach ($v in 9..16) {
   $val = (Get-ItemProperty "HKCU:\Software\Adobe\CSXS.$v" -ErrorAction SilentlyContinue).PlayerDebugMode
   if ($val -ne '1') { throw "PlayerDebugMode nao ligado em CSXS.$v" }
 }

@@ -121,7 +121,8 @@ function viewCfg() {
     ["Geral", tgl("startWithWindows", "Iniciar com o Windows", "Desligado por padrão", S.startWithWindows) + tgl("startHidden", "Iniciar escondido na bandeja", "Fica só o ícone perto do relógio", P.startHidden)],
     ["Presets", '<div class="opt"><span><b>Arquivo de presets</b><small style="word-break:break-all">' + (S.lib.file ? (P.presetFile ? "Escolhido à mão · " : "Achado sozinho · ") + E(S.lib.file) : "Nenhum encontrado") + '</small></span>' +
       (S.lib.file ? '<button class="btn" data-act="showpresets">Mostrar</button>' : "") + '<button class="btn" data-act="pickpresets">Escolher</button>' +
-      (P.presetFile ? '<button class="btn" data-act="autopresets">Automático</button>' : "") + "</div>"],
+      (P.presetFile ? '<button class="btn" data-act="autopresets">Automático</button>' : "") + "</div>" +
+      '<div class="opt"><span><b>Recuperar backup</b><small>O ForeverDeck guarda as 10 últimas versões dos seus presets. A cópia vai para a Área de Trabalho; no Premiere: painel Effects › menu ≡ › Importar predefinições.</small></span><button class="btn" data-act="restore">Recuperar</button></div>'],
     ["Busca e aplicação", sel("target", "Onde aplicar por padrão", "Cada preset pode ter o seu", P.target, [["cut", "Clipe que começa na agulha"], ["sel", "Clipe selecionado"], ["mouse", "Clipe sob o mouse"]]) +
       sel("videoTrack", "Faixa de vídeo-alvo", "Usada no modo “começa na agulha”", P.videoTrack, vt) +
       sel("applyMethod", "Como aplicar no painel Effects", "Se um não funcionar no seu Premiere, teste o outro", P.applyMethod, [["dblclick", "Duplo clique no preset"], ["drag-ec", "Arrastar para o Effect Controls"]]) +
@@ -186,6 +187,7 @@ document.addEventListener("click", async (e) => {
     case "addfolder": { const f = await window.fd.pickFolder(); if (f && S.prefs.soundFolders.indexOf(f) < 0) await window.fd.set("pref", "soundFolders", S.prefs.soundFolders.concat([f])); break; }
     case "pickpresets": { const f = await window.fd.pickPresets(); if (f) { await window.fd.set("pref", "presetFile", f); const n = await window.fd.state(); toast(n.lib.error ? n.lib.error : n.lib.presets.length + " presets lidos", !!n.lib.error); } break; }
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
+    case "restore": { const r = await window.fd.restoreBackup(); if (r.ok) toast("Cópia salva na Área de Trabalho"); else if (!r.cancel) toast(r.error, true); break; }
     case "showpresets": window.fd.reveal(S.lib.file); break;
     case "test": { toast("Aplicando no Premiere…"); const r = await window.fd.run(ui.sel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "diag": window.fd.reveal(S.log && S.log.find((l) => l.dir) ? S.log.find((l) => l.dir).dir : ""); break;

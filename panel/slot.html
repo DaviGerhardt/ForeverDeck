@@ -9,12 +9,13 @@
   var slot = String(id).split(".").pop().replace(/^slot0?/, "");
   var done = false;
   function close() { if (done) return; done = true; try { cep.closeExtension(); } catch (e) {} }
+  // envio direto (o app está neste PC, leva poucos milissegundos) e fecha na hora:
+  // assim a janelinha não fica aberta e a próxima tecla, mesmo rápida, também conta
   try {
     var x = new XMLHttpRequest();
-    x.open("POST", "http://127.0.0.1:47860/slot/" + slot, true);
-    x.onloadend = close; x.timeout = 800; x.ontimeout = close;
+    x.open("POST", "http://127.0.0.1:47860/slot/" + slot, false);
     x.send("");
-  } catch (e) { close(); }
-  setTimeout(close, 900);
+  } catch (e) {}
+  close();
 })();
 </script></body></html>
