@@ -136,7 +136,8 @@ class Applier {
       if (mode !== "mouse") {
         tgt = await this.bridge.call("fd_target", ["auto", "auto", preset.audio ? "audio" : "video"]);
         if (!tgt || !tgt.ok) throw new Error((tgt && tgt.err) || "Nenhum clipe para aplicar.");
-        step("alvo", { clip: tgt.name, track: tgt.track, comps: tgt.comps, keys: tgt.keys });
+        step("alvo", { clip: tgt.name, track: tgt.track, comps: tgt.comps, keys: tgt.keys, count: tgt.count });
+        if (opts.prepare && !opts.retry) { await opts.prepare(tgt); step("som preparado"); }
       }
       const pm = await this.pm();
       await this.helper.cmd("focus", { hwnd: pm.hwnd });

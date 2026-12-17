@@ -118,3 +118,10 @@ select,.num{height:36px;border-radius:9px;background:#1b1e25;border:1px solid #2
 .btn[disabled]{opacity:.5;pointer-events:none}
 .hint a{color:var(--muted);text-decoration:underline;text-underline-offset:2px}
 .hint a:hover{color:var(--fg)}
+.srow{cursor:pointer}
+.srow.on{background:#1a1e27;box-shadow:inset 0 0 0 1px #2e3650}
+.srow .db{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.row2{display:flex;gap:8px;flex-wrap:wrap}
+.row2:empty{display:none}
+.krow .old{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex:none}
+.krow .old kbd{font-size:11.5px}

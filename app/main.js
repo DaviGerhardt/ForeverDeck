@@ -52,10 +52,22 @@ let sfx = [];
 let lastLog = [];
 
 // ---------- biblioteca ----------
+// Efeitos e transições instalados no Premiere (nativos e de terceiros), lidos pelo painel ao conectar.
+// Só na memória: sem o painel conectado não dá para aplicar mesmo; aí a busca mostra os que estão nos presets.
+let fxLib = null;
 function effectList() {
-  const m = new Map();
-  for (const p of lib.presets) for (const e of p.effects) if (!m.has(e.name)) m.set(e.name, { id: "e:" + e.name, name: e.name, audio: p.audio });
-  return [...m.values()];
+  const out = [], seen = new Set();
+  const add = (t, kind, name) => { const id = t + ":" + kind + ":" + name; if (seen.has(id)) return; seen.add(id); out.push({ id, t: t === "e" ? "efeito" : "transicao", kind, name }); };
+  if (fxLib) {
+    for (const n of fxLib.videoEffects || []) add("e", "v", n);
+    for (const n of fxLib.audioEffects || []) add("e", "a", n);
+    for (const n of fxLib.videoTransitions || []) add("t", "v", n);
+    for (const n of fxLib.audioTransitions || []) add("t", "a", n);
+  } else for (const p of lib.presets) for (const e of p.effects) if (!/^(Motion|Movimento|Text|Texto|Opacity|Opacidade|Volume)$/i.test(e.name)) add("e", p.audio ? "a" : "v", e.name);
+  return out;
+}
+async function loadFx() {
+  try { const r = await bridge.call("fd_fxList", [], 20000); if (r && r.ok && (r.videoEffects || []).length) { fxLib = r; push(); } } catch (e) {}
 }
 // Qual arquivo de presets usar: o escolhido à mão; senão o do Premiere mais novo nas pastas Documentos
 // (inclusive OneDrive); senão onde uma busca anterior achou; senão varre a pasta do usuário uma vez.
@@ -166,7 +178,7 @@ function state() {
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
     prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, items: C.items, soundMeta: C.soundMeta,
-    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state
+    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
   };
 }
 function push() { for (const w of [dash, palette]) if (w && !w.isDestroyed()) w.webContents.send("state", state()); }
@@ -175,16 +187,28 @@ ipcMain.handle("state", () => state());
 // ---------- executar um item (preset, som ou efeito) ----------
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 function soundOf(p) { return sfx.find((s) => s.path === p) || null; }
-async function insertSound(file, at, volumeDb) {
+function note(entry) { lastLog = [entry].concat(lastLog).slice(0, 30); push(); }
+function soundArgs(file, volumeDb) {
   const s = soundOf(file) || { path: file, startMs: 0, durMs: 0 };
   const meta = C.soundMeta[file] || {};
   const start = C.prefs.trimSilence && !meta.noTrim && s.status === "trim" ? s.startMs : 0;
   const db = volumeDb != null ? volumeDb : (meta.volumeDb != null ? meta.volumeDb : C.prefs.volumeDb);
-  const r = await bridge.call("fd_sound", [file, at == null ? -1 : at, start || 0, s.durMs || 0, String(C.prefs.audioTrack), db]);
-  if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
-  return r;
+  return { start: start || 0, dur: s.durMs || 0, db };
 }
-function note(entry) { lastLog = [entry].concat(lastLog).slice(0, 30); push(); }
+// Desfazer seguro: só quando o último passo no Premiere foi o preset que o app acabou de aplicar.
+// Foco na timeline (sai de qualquer campo de texto), Ctrl+Z, e confere que o clipe voltou a ser o de antes.
+async function safeUndo(tgt) {
+  try {
+    const pm = await helper.cmd("premiere"); if (!pm.found) return false;
+    await helper.cmd("focus", { hwnd: pm.hwnd });
+    await helper.cmd("keys", { combo: "shift+3" });
+    await new Promise((r) => setTimeout(r, 120));
+    await helper.cmd("keys", { combo: "ctrl+z" });
+    await new Promise((r) => setTimeout(r, 300));
+    const now = await bridge.call("fd_comps", []);
+    return !!(now && now.ok && now.sig === tgt.sig && now.comps === tgt.comps && now.keys === tgt.keys);
+  } catch (e) { return false; }
+}
 async function run(id, opts) {
   opts = opts || {};
   const t0 = Date.now();
@@ -194,31 +218,52 @@ async function run(id, opts) {
       const p = lib.presets.find((x) => x.id === id);
       if (!p) throw new Error("Preset não encontrado (ele ainda existe no Premiere?).");
       const it = C.items[id] || {};
-      const res = await applier.apply(p, lib, { target: it.target, method: opts.method });
-      msg = p.name + " aplicado em " + (res.target ? res.target.name : "clipe sob o mouse");
+      const snd = !opts.noSound && it.sounds && it.sounds.length ? pick(it.sounds) : null;
+      const sa = snd ? soundArgs(snd.path, snd.volumeDb) : null;
+      let prepared = false;
+      // o som é preparado antes do preset: se não der para pôr o som, nada é aplicado
+      const prepare = sa ? async (tgt) => {
+        const r = await bridge.call("fd_soundPrep", [snd.path, tgt.start, sa.start, sa.dur, String(C.prefs.audioTrack)]);
+        if (!r || !r.ok) throw new Error("Não apliquei nada: " + ((r && r.err) || "não consegui preparar o som."));
+        prepared = true;
+      } : null;
+      const res = await applier.apply(p, lib, { method: opts.method, prepare });
+      msg = p.name + " aplicado em " + (res.target ? res.target.name + (res.target.count > 1 ? " e mais " + (res.target.count - 1) : "") : "clipe sob o mouse");
       if (res.warn) msg += " · " + res.warn;
-      if (!opts.noSound && it.sounds && it.sounds.length) {
-        const s = pick(it.sounds);
-        const r = await insertSound(s.path, res.start, s.volumeDb);
+      if (snd) {
+        let r = null;
+        if (prepared) r = await bridge.call("fd_soundPut", [sa.db]);
+        else { const pos = await bridge.call("fd_playhead", []); r = await bridge.call("fd_sound", [snd.path, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db]); }
+        if (!r || !r.ok) {
+          const why = (r && r.err) || "o som não entrou";
+          if (res.target && !res.unchanged && await safeUndo(res.target)) throw new Error("O som falhou (" + why + "), então desfiz o preset para não deixar pela metade. Tente de novo.");
+          throw new Error(p.name + " foi aplicado, mas o som falhou (" + why + "). Confira a timeline.");
+        }
         msg += " + som na " + r.track;
       }
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0, steps: res.steps });
     } else if (id.startsWith("s:")) {
-      const file = id.slice(2);
+      const file = id.slice(2), sa = soundArgs(file);
       const pos = await bridge.call("fd_playhead", []);
-      const r = await insertSound(file, pos && pos.ok ? pos.t : -1);
+      const r = await bridge.call("fd_sound", [file, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db]);
+      if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
       msg = "Som inserido na " + r.track;
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
-    } else if (id.startsWith("e:")) {
-      const name = id.slice(2);
-      const e = effectList().find((x) => x.id === id);
-      const tg = await bridge.call("fd_target", ["auto", "auto", e && e.audio ? "audio" : "video"]);
-      if (!tg.ok) throw new Error(tg.err);
-      const r = await bridge.call("fd_effect", [name, e && e.audio ? "audio" : "video"]);
-      if (!r.ok) throw new Error(r.err);
-      msg = name + " aplicado em " + tg.name;
+    } else if (/^[et]:[va]:/.test(id)) {
+      const kind = id[2] === "a" ? "audio" : "video", name = id.slice(4);
+      if (id[0] === "e") {
+        const tg = await bridge.call("fd_target", ["auto", "auto", kind]);
+        if (!tg || !tg.ok) throw new Error((tg && tg.err) || "Nenhum clipe na agulha.");
+        const r = await bridge.call("fd_effect", [name, kind]);
+        if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar o efeito.");
+        msg = name + " aplicado em " + tg.name;
+      } else {
+        const r = await bridge.call("fd_transition", [name, kind]);
+        if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar a transição.");
+        msg = name + " no corte de " + r.clip;
+      }
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
-    }
+    } else throw new Error("Item desconhecido.");
     const u = C.uses[id] || { n: 0 }; u.n++; u.last = Date.now(); C.uses[id] = u;
     if (opts.query) { const k = opts.query.toLowerCase().slice(0, 12); C.learned[k] = C.learned[k] || {}; C.learned[k][id] = (C.learned[k][id] || 0) + 1; }
     C.last = id; config.save();
@@ -238,7 +283,7 @@ bridge.on("slot", (n) => {
   if (id) run(id);
   else note({ ok: false, at: Date.now(), msg: "A tecla do ForeverDeck " + n + " ainda não tem nada. Escolha um preset para ela na dashboard." });
 });
-bridge.on("status", () => { updateTray(); push(); });
+bridge.on("status", (on) => { updateTray(); push(); if (on) loadFx(); });
 
 // ---------- configurações vindas das janelas ----------
 ipcMain.handle("set", (e, what, a, b) => {
@@ -285,6 +330,92 @@ ipcMain.handle("restoreBackup", async () => {
   shell.showItemInFolder(out);
   return { ok: true, file: out };
 });
+// ---------- levar uma pasta de sons inteira para o Premiere (subpastas viram bins) ----------
+let importing = null;
+ipcMain.handle("importFolder", async () => {
+  if (importing) return { ok: false, error: "Já estou importando." };
+  if (!bridge.connected) return { ok: false, error: "Abra o painel do ForeverDeck no Premiere primeiro." };
+  const folders = C.prefs.soundFolders;
+  if (!folders.length) return { ok: false, error: "Escolha uma pasta de sons primeiro." };
+  let root = folders[0];
+  if (folders.length > 1) {
+    const r = await dialog.showMessageBox(dash, { type: "question", title: "Importar no Premiere", message: "Qual pasta você quer levar para o projeto?", detail: "As subpastas viram bins dentro de “ForeverDeck SFX”. O que já está lá não é importado de novo.", buttons: folders.map((f) => path.basename(f) || f).slice(0, 8).concat(["Cancelar"]), cancelId: Math.min(8, folders.length), noLink: true });
+    if (r.response >= Math.min(8, folders.length)) return { ok: false };
+    root = folders[r.response];
+  }
+  const groups = new Map();
+  for (const s of sfx) if (s.root === root) { const k = s.folder.join("/"); if (!groups.has(k)) groups.set(k, { bins: [path.basename(root)].concat(s.folder), files: [] }); groups.get(k).files.push(s.path); }
+  const total = [...groups.values()].reduce((a, g) => a + g.files.length, 0);
+  if (!total) return { ok: false, error: "Essa pasta não tem sons." };
+  importing = { done: 0, total }; push();
+  let imported = 0, skipped = 0;
+  try {
+    for (const g of groups.values()) {
+      for (let i = 0; i < g.files.length; i += 100) {
+        const part = g.files.slice(i, i + 100);
+        const r = await bridge.call("fd_importGroup", [JSON.stringify(g.bins), JSON.stringify(part)], 180000);
+        if (!r || !r.ok) throw new Error((r && r.err) || "o Premiere não importou");
+        imported += r.imported; skipped += r.skipped;
+        importing.done += part.length; push();
+      }
+    }
+    return { ok: true, msg: imported + " sons importados" + (skipped ? " · " + skipped + " já estavam no projeto" : "") };
+  } catch (e) { return { ok: false, error: "Parei a importação: " + e.message }; }
+  finally { importing = null; push(); }
+});
+
+// ---------- exportar e importar as configurações ----------
+// Vai: favoritos, atalhos, sons e volumes, o que a busca aprendeu e as preferências.
+// Fica de fora o que é só deste PC (arquivo de presets escolhido, posição da busca, método aprendido).
+const LOCAL_PREFS = ["presetFile", "searchClick", "applyMethod", "skipVersion", "keepShots"];
+ipcMain.handle("config:export", async () => {
+  const r = await dialog.showSaveDialog(dash, { title: "Exportar configurações", defaultPath: path.join(app.getPath("documents"), "ForeverDeck - configurações.json"), filters: [{ name: "Configurações do ForeverDeck", extensions: ["json"] }] });
+  if (r.canceled || !r.filePath) return { ok: false };
+  const prefs = Object.assign({}, C.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
+  const out = { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, items: C.items, soundMeta: C.soundMeta };
+  try { fs.writeFileSync(r.filePath, JSON.stringify(out, null, 1)); return { ok: true }; } catch (e) { return { ok: false, error: "Não consegui salvar: " + e.message }; }
+});
+ipcMain.handle("config:import", async () => {
+  const r = await dialog.showOpenDialog(dash, { title: "Importar configurações", defaultPath: app.getPath("documents"), properties: ["openFile"], filters: [{ name: "Configurações do ForeverDeck", extensions: ["json"] }] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false };
+  let d; try { d = JSON.parse(fs.readFileSync(r.filePaths[0], "utf8")); } catch (e) { return { ok: false, error: "Esse arquivo não é de configurações do ForeverDeck." }; }
+  if (!d || d.foreverdeck !== 1) return { ok: false, error: "Esse arquivo não é de configurações do ForeverDeck." };
+  const how = await dialog.showMessageBox(dash, { type: "question", title: "Importar configurações", message: "Como você quer importar?", detail: "Juntar: mantém o que você já tem e acrescenta o do arquivo.\nSubstituir: fica igual ao arquivo.\nAs configurações atuais ficam salvas antes, por segurança.", buttons: ["Juntar", "Substituir", "Cancelar"], cancelId: 2, noLink: true });
+  if (how.response === 2) return { ok: false };
+  try { fs.writeFileSync(path.join(DATA, "config-antes-de-importar.json"), JSON.stringify(C)); } catch (e) {}
+  const merge = how.response === 0, obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+  for (const k of ["favorites", "hidden", "uses", "learned", "slots", "items", "soundMeta"]) C[k] = merge ? Object.assign({}, C[k], obj(d[k])) : Object.assign({}, obj(d[k]));
+  const prefs = obj(d.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
+  for (const k of Object.keys(prefs)) if (k in Config.DEFAULTS.prefs && k !== "startWithWindows") C.prefs[k] = prefs[k];
+  if (Array.isArray(prefs.soundFolders)) C.prefs.soundFolders = (merge ? C.prefs.soundFolders.concat(prefs.soundFolders) : prefs.soundFolders).filter((f, i, a) => a.indexOf(f) === i && fs.existsSync(f));
+  config.save(true); loadSounds(); push();
+  const nFav = Object.keys(obj(d.favorites)).length, nSlot = Object.keys(obj(d.slots)).length;
+  return { ok: true, msg: "Importado: " + nFav + " favoritos e " + nSlot + " atalhos" };
+});
+// ---------- trazer favoritos e atalhos do Preset Pilot (só lê o arquivo dele, nunca altera) ----------
+const PP_FILE = path.join(app.getPath("appData"), "com.cygnusfx.presetpilot", "settings.json");
+function readPresetPilot() {
+  let d; try { d = JSON.parse(fs.readFileSync(PP_FILE, "utf8")); } catch (e) { return null; }
+  return require("./lib/presetpilot").match(d, lib.presets);
+}
+ipcMain.handle("pp:import", () => importPresetPilot());
+function importPresetPilot() {
+  const r = readPresetPilot();
+  if (!r) return { ok: false, error: "Não achei o Preset Pilot neste PC." };
+  let nf = 0, ns = 0;
+  for (const id of r.fav) if (C.favorites[id] == null) { C.favorites[id] = Object.keys(C.favorites).length + 1; nf++; }
+  // cada preset que tinha tecla no Preset Pilot ganha um ForeverDeck 01..20 livre (anota a tecla antiga para você repetir no Premiere)
+  const used = new Set(Object.values(C.slots));
+  const free = Array.from({ length: 20 }, (_, i) => String(i + 1)).filter((n) => !C.slots[n]);
+  for (const k of r.keys) {
+    C.items[k.id] = Object.assign(C.items[k.id] || {}, { oldKey: k.key });
+    if (used.has(k.id) || !free.length) continue;
+    C.slots[free.shift()] = k.id; used.add(k.id); ns++;
+  }
+  C.ppImported = Date.now();
+  config.save(true); push();
+  return { ok: true, msg: nf + " favoritos e " + ns + " atalhos trazidos do Preset Pilot" + (r.missing.length ? " · " + r.missing.length + " não existem mais no Premiere" : ""), missing: r.missing };
+}
 ipcMain.handle("reveal", (e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); });
 ipcMain.handle("reload", () => { loadPresets(true); loadSounds(); push(); return true; });
 ipcMain.on("drag", (e, file) => { if (sfx.some((s) => s.path === file)) e.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON_PNG).resize({ width: 32 }) }); });
@@ -373,6 +504,11 @@ app.whenReady().then(() => {
   bridge.on("error", (e) => note({ ok: false, at: Date.now(), msg: "A porta do ForeverDeck está ocupada (" + e.code + "). Outro ForeverDeck aberto?" }));
   bridge.start();
   loadPresets(); loadSounds();
+  // primeira vez: traz sozinho os favoritos e atalhos do Preset Pilot, se ele estiver neste PC
+  if (!C.ppImported && lib.presets.length && fs.existsSync(PP_FILE)) {
+    const r = importPresetPilot();
+    if (r.ok) note({ ok: true, at: Date.now(), msg: r.msg + ". Veja na aba Atalhos qual tecla colocar em cada um no Premiere." });
+  }
   createTray();
   updater.start();
   const hidden = process.argv.includes("--hidden") || (C.prefs.startHidden && app.getLoginItemSettings().wasOpenedAtLogin);

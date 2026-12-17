@@ -3,8 +3,8 @@ let S = null;
 const st = { q: "", f: "all", act: 0, list: [] };
 const $ = (id) => document.getElementById(id);
 const E = FD.esc;
-const ORDER = ["all", "preset", "som", "efeito"];
-const LABEL = { all: "Tudo", preset: "Presets", som: "Sons", efeito: "Efeitos" };
+const ORDER = ["all", "preset", "som", "efeito", "transicao"];
+const LABEL = { all: "Tudo", preset: "Presets", som: "Sons", efeito: "Efeitos", transicao: "Transições" };
 const TARGET = { auto: "Aplica no clipe selecionado na agulha ou no que começa no corte", mouse: "Aplica no clipe sob o mouse" };
 
 function items() {
@@ -14,7 +14,7 @@ function items() {
     out.push({ id: p.id, t: "preset", n: p.name, meta: "Preset · " + FD.fxLine(p) + (snd ? " · + " + snd : ""), slot: Object.keys(S.slots).find((k) => S.slots[k] === p.id) || "" });
   }
   for (const s of S.sounds) if (!S.hidden[s.id]) out.push({ id: s.id, t: "som", n: s.name, meta: "Som · " + (s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + (s.status === "trim" && !s.noTrim && S.prefs.trimSilence ? " · começa no som" : ""), slot: "" });
-  for (const e of S.effects) if (!S.hidden[e.id]) out.push({ id: e.id, t: "efeito", n: e.name, meta: "Efeito instalado · valores padrão", slot: "" });
+  for (const e of S.effects) if (!S.hidden[e.id]) out.push({ id: e.id, t: e.t, n: e.name, meta: (e.t === "transicao" ? "Transição de " + (e.kind === "a" ? "áudio · no corte" : "vídeo · no corte") : "Efeito de " + (e.kind === "a" ? "áudio" : "vídeo") + " · valores padrão"), slot: "" });
   return out;
 }
 // pontuação do texto: começo do nome > começo de palavra > no meio > letras em ordem (erros de digitação leves)
@@ -53,7 +53,7 @@ function render(anim) {
     const at = q ? FD.norm(x.n).indexOf(q) : -1;
     const name = at >= 0 ? E(x.n.slice(0, at)) + "<b>" + E(x.n.slice(at, at + q.length)) + "</b>" + E(x.n.slice(at + q.length)) : E(x.n);
     html += '<button class="it' + (i === st.act ? " on" : "") + '" data-i="' + i + '" style="animation-delay:' + (anim ? Math.min(i, 10) * 18 : 0) + "ms;" + (anim ? "" : "animation:none") + '">' +
-      '<span class="ic ' + x.t + '">' + FD.svg(x.t === "preset" ? FD.icon.lib : x.t === "som" ? FD.icon.sons : FD.icon.efeito, 17) + "</span>" +
+      '<span class="ic ' + x.t + '">' + FD.svg(x.t === "preset" ? FD.icon.lib : x.t === "som" ? FD.icon.sons : x.t === "transicao" ? FD.icon.trans : FD.icon.efeito, 17) + "</span>" +
       '<span class="tx"><span>' + name + "</span><small>" + E(x.meta) + "</small></span>" +
       (x.fav ? '<span class="bd fav">★</span>' : x.uses ? '<span class="bd">' + x.uses + "×</span>" : "") +
       (x.slot ? "<kbd>" + String(x.slot).padStart(2, "0") + "</kbd>" : "") + '<span class="en">↵</span></button>';
@@ -85,7 +85,7 @@ $("q").addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown") { e.preventDefault(); st.act = Math.min(st.act + 1, st.list.length - 1); render(false); previewActive(); }
   else if (e.key === "ArrowUp") { e.preventDefault(); st.act = Math.max(st.act - 1, 0); render(false); previewActive(); }
   else if (e.key === "Enter") { e.preventDefault(); choose(st.act, e.shiftKey); }
-  else if (e.key === "Tab") { e.preventDefault(); st.f = ORDER[(ORDER.indexOf(st.f) + (e.shiftKey ? 3 : 1)) % 4]; st.act = 0; render(true); }
+  else if (e.key === "Tab") { e.preventDefault(); st.f = ORDER[(ORDER.indexOf(st.f) + (e.shiftKey ? ORDER.length - 1 : 1)) % ORDER.length]; st.act = 0; render(true); }
   else if (e.key === "Escape") { e.preventDefault(); if (st.q) { st.q = ""; e.target.value = ""; st.act = 0; render(true); } else close(); }
 });
 $("res").addEventListener("click", (e) => { const b = e.target.closest(".it"); if (b) choose(+b.dataset.i, e.shiftKey); });

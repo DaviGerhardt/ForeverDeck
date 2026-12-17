@@ -69,6 +69,22 @@ t("acha os presets em qualquer pasta Documentos (OneDrive, Beta, várias versõe
   const deep = presets.deepSearch(path.join(root, "D"));
   assert.deepStrictEqual(deep.map((d) => d.file), [longe]);
 });
+t("Preset Pilot: traz favoritos e teclas pelo nome, mesmo tipo", () => {
+  const pp = require(path.join(app, "presetpilot"));
+  const d = { presets: [
+    { name: "zoom teste 120", kind: "preset", favorite: true, trigger: { alt: true, key: "1" } },
+    { name: "Tremor Teste", kind: "preset", favorite: false, trigger: { key: "5" } },
+    { name: "Cross Dissolve", kind: "transition", favorite: true },
+    { name: "Gaussian Blur", kind: "videoEffect", favorite: true },
+    { name: "Sumiu", kind: "preset", favorite: true },
+    { name: "Nada", kind: "preset", favorite: false, trigger: null }
+  ] };
+  const r = pp.match(d, lib.presets);
+  const z = lib.presets.find((p) => p.name === "Zoom Teste 120").id, tr = lib.presets.find((p) => p.name === "Tremor Teste").id;
+  assert.deepStrictEqual(r.fav, [z, "t:v:Cross Dissolve", "e:v:Gaussian Blur"]);
+  assert.deepStrictEqual(r.keys.map((k) => [k.id, k.key]), [[tr, "5"], [z, "Alt+1"]]);
+  assert.deepStrictEqual(r.missing, ["Sumiu"]);
+});
 t("atualizações: compara versões", () => {
   const { newer } = require(path.join(app, "updater"));
   assert.ok(newer("v0.1.3", "0.1.2") && newer("0.2.0", "0.1.9") && newer("1.0.0", "0.9.9"));
@@ -141,6 +157,14 @@ pr.push((async () => {
   const ok6 = await r6.ap.apply(preset, lib, {});
   assert.ok(ok6.ok && !ok6.unchanged); assert.strictEqual(r6.config.data.prefs.applyMethod, "drag-ec");
   assert.ok(r6.sent.some((x) => x.c === "drag")); noDanger(r6.sent); orderOk(r6.sent);
+  // 7) som não pode ser preparado: para antes de tocar no Premiere (nenhum clique, nenhuma tecla)
+  const r7 = fakeRun({ focus: () => true, textShows: true, changes: true });
+  await assert.rejects(r7.ap.apply(preset, lib, { prepare: async () => { throw new Error("Não apliquei nada: faixa"); } }), /Não apliquei nada/);
+  assert.ok(!r7.sent.some((x) => x.c === "click" || x.c === "keys" || x.c === "text" || x.c === "drag"), "mexeu no Premiere mesmo sem o som");
+  // 8) som preparado antes do primeiro clique
+  const r8 = fakeRun({ focus: () => true, textShows: true, changes: true }); let at = -1;
+  await r8.ap.apply(preset, lib, { prepare: async () => { at = r8.sent.length; } });
+  assert.ok(at >= 0 && !r8.sent.slice(0, at).some((x) => x.c === "click"));
   console.log("ok - simulação: nenhuma tecla que apaga, foco sempre conferido, posição da busca automática");
   n++;
 })());

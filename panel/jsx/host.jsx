@@ -143,9 +143,13 @@ function fd_sfxOnly(track, ids) {
     for (var i = 0; i < track.clips.numItems; i++) { var pi = null; try { pi = track.clips[i].projectItem; } catch (e) {} if (!pi || !ids[pi.nodeId]) return false; }
     return true;
 }
-// at: segundos (ou -1 = agulha) | startMs: onde o som realmente começa | prefTrack: "auto" ou 1..n | db: volume
-function fd_sound(path, at, startMs, durMs, prefTrack, db) {
+// O som é preparado ANTES de aplicar o preset (importa, escolhe a faixa, cria faixa se precisar) e só
+// depois entra na timeline num passo único. Assim, se algo der errado, o último passo do Premiere é o preset,
+// e o "desfazer seguro" desfaz exatamente ele.
+var FD_PREP = null;
+function fd_soundPrep(path, at, startMs, durMs, prefTrack) {
     try {
+        FD_PREP = null;
         var seq = fd_seq();
         var item = fd_item(path); if (!item) return fd_fail("Não consegui importar o som.");
         var t = Number(at); if (!(t >= 0)) t = seq.getPlayerPosition().seconds;
@@ -153,65 +157,144 @@ function fd_sound(path, at, startMs, durMs, prefTrack, db) {
         var len = (Number(durMs) / 1000 || 0) - inSec;
         if (!(len > 0)) { try { len = item.getOutPoint().seconds - item.getInPoint().seconds - inSec; } catch (e) { len = 1; } }
         if (!(len > 0)) len = 1;
-        var tracks = seq.audioTracks, idx = -1, i;
-        if (prefTrack === "auto" || !(Number(prefTrack) > 0)) {
-            var ids = fd_sfxIds(), last = -1;
-            for (i = 0; i < tracks.numTracks; i++) if (!fd_sfxOnly(tracks[i], ids)) last = i; // a última faixa com áudio "de verdade"
-            for (i = last + 1; i < tracks.numTracks && idx < 0; i++) if (!fd_busy(tracks[i], t, t + len)) idx = i;
-        } else {
-            for (i = Number(prefTrack) - 1; i < tracks.numTracks && idx < 0; i++) if (!fd_busy(tracks[i], t, t + len)) idx = i;
-        }
-        if (idx < 0) {
-            var before = tracks.numTracks;
-            if (!fd_addAudioTrack(seq)) return fd_fail("Todas as faixas de áudio estão ocupadas e não consegui criar outra.");
-            tracks = seq.audioTracks;
-            if (tracks.numTracks <= before) return fd_fail("Todas as faixas de áudio estão ocupadas e não consegui criar outra.");
-            idx = tracks.numTracks - 1;
-        }
-        if (inSec > 0) { try { item.setInPoint(inSec, 4); } catch (e1) {} }
-        tracks[idx].overwriteClip(item, t);
-        if (inSec > 0) { try { item.clearInPoint(); } catch (e2) {} }
-        var clip = fd_clipAt(tracks[idx], t, 0.02, true);
-        var vol = false; if (clip && db !== "" && db !== null && db !== undefined) vol = fd_volume(clip, db);
-        return fd_ok({ track: "A" + (idx + 1), at: t, volume: vol });
+        var idx = fd_pickTrack(seq, t, len, prefTrack);
+        if (idx < 0) return fd_fail("Todas as faixas de áudio estão ocupadas e não consegui criar outra.");
+        FD_PREP = { item: item, t: t, inSec: inSec, len: len, idx: idx, pref: prefTrack };
+        return fd_ok({ track: "A" + (idx + 1), at: t });
     } catch (e) { return fd_fail(e); }
 }
+function fd_pickTrack(seq, t, len, prefTrack) {
+    var tracks = seq.audioTracks, idx = -1, i;
+    if (prefTrack === "auto" || !(Number(prefTrack) > 0)) {
+        var ids = fd_sfxIds(), last = -1;
+        for (i = 0; i < tracks.numTracks; i++) if (!fd_sfxOnly(tracks[i], ids)) last = i; // a última faixa com áudio "de verdade"
+        for (i = last + 1; i < tracks.numTracks && idx < 0; i++) if (!fd_busy(tracks[i], t, t + len)) idx = i;
+    } else {
+        for (i = Number(prefTrack) - 1; i < tracks.numTracks && idx < 0; i++) if (!fd_busy(tracks[i], t, t + len)) idx = i;
+    }
+    if (idx < 0) {
+        var before = tracks.numTracks;
+        if (!fd_addAudioTrack(seq)) return -1;
+        if (seq.audioTracks.numTracks <= before) return -1;
+        idx = seq.audioTracks.numTracks - 1;
+    }
+    return idx;
+}
+function fd_soundPut(db) {
+    try {
+        var P = FD_PREP; FD_PREP = null;
+        if (!P) return fd_fail("Som não preparado.");
+        var seq = fd_seq(), tracks = seq.audioTracks;
+        if (P.idx >= tracks.numTracks || fd_busy(tracks[P.idx], P.t, P.t + P.len)) return fd_fail("A faixa do som ficou ocupada.");
+        if (P.inSec > 0) { try { P.item.setInPoint(P.inSec, 4); } catch (e1) {} }
+        try { tracks[P.idx].overwriteClip(P.item, P.t); }
+        finally { if (P.inSec > 0) { try { P.item.clearInPoint(); } catch (e2) {} } }
+        var clip = fd_clipAt(tracks[P.idx], P.t, 0.02, true);
+        if (!clip) return fd_fail("O som não entrou na timeline.");
+        var vol = false; if (db !== "" && db !== null && db !== undefined) vol = fd_volume(clip, db);
+        return fd_ok({ track: "A" + (P.idx + 1), at: P.t, volume: vol });
+    } catch (e) { return fd_fail(e); }
+}
+// som sozinho (pela busca ou pela aba Sons)
+function fd_sound(path, at, startMs, durMs, prefTrack, db) {
+    var r = fd_soundPrep(path, at, startMs, durMs, prefTrack);
+    if (r.indexOf('"ok":false') >= 0) return r;
+    return fd_soundPut(db);
+}
 
-// ---------- efeitos instalados (valores padrão, sem macro) ----------
+// ---------- efeitos e transições instalados ----------
+function fd_list(fn) { var out = []; try { var l = fn(); if (l) for (var i = 0; i < l.length; i++) if (l[i]) out.push(String(l[i])); } catch (e) {} return out; }
+function fd_fxList() {
+    try {
+        app.enableQE();
+        return fd_ok({
+            videoEffects: fd_list(function () { return qe.project.getVideoEffectList(); }),
+            audioEffects: fd_list(function () { return qe.project.getAudioEffectList(); }),
+            videoTransitions: fd_list(function () { return qe.project.getVideoTransitionList(); }),
+            audioTransitions: fd_list(function () { return qe.project.getAudioTransitionList(); })
+        });
+    } catch (e) { return fd_fail(e); }
+}
+// o item do QE (outra "visão" do Premiere) que corresponde ao clipe
+function fd_qeItem(clip, isA) {
+    var seq = fd_seq(), qs = qe.project.getActiveSequence(), tracks = isA ? seq.audioTracks : seq.videoTracks;
+    for (var ti = 0; ti < tracks.numTracks; ti++) {
+        var tr = tracks[ti];
+        for (var ci = 0; ci < tr.clips.numItems; ci++) {
+            if (tr.clips[ci].nodeId !== clip.nodeId) continue;
+            var qt = isA ? qs.getAudioTrackAt(ti) : qs.getVideoTrackAt(ti);
+            for (var k = 0; k < qt.numItems; k++) {
+                var qi = qt.getItemAt(k);
+                if (qi && qi.type !== "Empty" && Math.abs(Number(qi.start.secs) - clip.start.seconds) < 0.02) return { qi: qi, track: tr };
+            }
+        }
+    }
+    return null;
+}
 function fd_effect(name, kind) {
     try {
         if (!FD_TARGET) return fd_fail("Sem clipe alvo.");
         app.enableQE();
-        var seq = fd_seq(); var qs = qe.project.getActiveSequence();
         var isA = kind === "audio";
         var fx = isA ? qe.project.getAudioEffectByName(name) : qe.project.getVideoEffectByName(name);
         if (!fx) return fd_fail("Efeito não encontrado: " + name);
-        var tracks = isA ? seq.audioTracks : seq.videoTracks;
-        for (var ti = 0; ti < tracks.numTracks; ti++) {
-            var tr = tracks[ti];
-            for (var ci = 0; ci < tr.clips.numItems; ci++) {
-                var c = tr.clips[ci];
-                if (c.nodeId === FD_TARGET.nodeId) {
-                    var qt = isA ? qs.getAudioTrackAt(ti) : qs.getVideoTrackAt(ti);
-                    for (var k = 0; k < qt.numItems; k++) {
-                        var qi = qt.getItemAt(k);
-                        if (qi && qi.type !== "Empty" && Math.abs(Number(qi.start.secs) - c.start.seconds) < 0.02) {
-                            if (isA) qi.addAudioEffect(fx); else qi.addVideoEffect(fx);
-                            return fd_ok({ comps: FD_TARGET.components.numItems });
-                        }
-                    }
-                }
-            }
+        var m = fd_qeItem(FD_TARGET, isA); if (!m) return fd_fail("Não achei o clipe para o efeito.");
+        var before = FD_TARGET.components.numItems;
+        if (isA) m.qi.addAudioEffect(fx); else m.qi.addVideoEffect(fx);
+        var after = FD_TARGET.components.numItems;
+        if (!(after > before)) return fd_fail("O Premiere não aplicou o efeito " + name + ".");
+        return fd_ok({ comps: after });
+    } catch (e) { return fd_fail(e); }
+}
+// Transição no corte da agulha: no começo do clipe que começa ali (fica centralizada no corte)
+function fd_transition(name, kind) {
+    try {
+        app.enableQE();
+        var seq = fd_seq(), isA = kind === "audio";
+        var tr = isA ? qe.project.getAudioTransitionByName(name) : qe.project.getVideoTransitionByName(name);
+        if (!tr) return fd_fail("Transição não encontrada: " + name);
+        var t = seq.getPlayerPosition().seconds, tol = fd_frameSec(seq) * 0.5;
+        var tracks = isA ? seq.audioTracks : seq.videoTracks, clip = null, atStart = true;
+        var sel = seq.getSelection();
+        for (var b = 0; b < sel.length && !clip; b++) { var c0 = sel[b]; if (c0 && c0.mediaType === (isA ? "Audio" : "Video")) { if (Math.abs(c0.start.seconds - t) <= tol) clip = c0; else if (Math.abs(c0.end.seconds - t) <= tol) { clip = c0; atStart = false; } } }
+        for (var i = tracks.numTracks - 1; i >= 0 && !clip; i--) { if (fd_locked(tracks[i])) continue; var c1 = fd_clipAt(tracks[i], t, tol, true); if (c1) clip = c1; }
+        if (!clip) return fd_fail("Pare a agulha num corte para pôr a transição.");
+        var m = fd_qeItem(clip, isA); if (!m) return fd_fail("Não achei o clipe para a transição.");
+        var count = function () { try { return m.track.transitions.numItems; } catch (e) { return -1; } };
+        var before = count();
+        var fps = Math.round(1 / fd_frameSec(seq)), dur = "00:00:01:00";
+        var tries = [
+            function () { m.qi.addTransition(tr, atStart, dur, "00:00:00:00", 0.5, false, true); },
+            function () { m.qi.addTransition(tr, atStart, dur); },
+            function () { m.qi.addTransition(tr, atStart); }
+        ];
+        for (var k = 0; k < tries.length; k++) {
+            try { tries[k](); } catch (e1) { continue; }
+            if (before < 0 || count() > before) return fd_ok({ clip: clip.name, fps: fps });
         }
-        return fd_fail("Não achei o clipe para o efeito.");
+        return fd_fail("O Premiere não aplicou a transição " + name + " (o clipe precisa de sobra de mídia no corte?).");
     } catch (e) { return fd_fail(e); }
 }
 
-// ---------- cortar na agulha (para "corta + aplica") ----------
-function fd_cut() {
+// ---------- importar uma pasta de sons, com as subpastas viram bins ----------
+// bins: ["Pasta", "Sub", ...] | files: caminhos (texto JSON gerado pelo app)
+function fd_binPath(names) {
+    var bin = fd_bin();
+    for (var i = 0; i < names.length; i++) {
+        var found = null;
+        for (var j = 0; j < bin.children.numItems; j++) { var c = bin.children[j]; if (c && c.type === ProjectItemType.BIN && c.name === names[i]) { found = c; break; } }
+        bin = found || bin.createBin(names[i]);
+    }
+    return bin;
+}
+function fd_importGroup(binsJson, filesJson) {
     try {
-        app.enableQE(); var qs = qe.project.getActiveSequence();
-        qs.razor(qs.CTI.timecode);
-        return fd_ok({});
+        var names = eval("(" + binsJson + ")"), files = eval("(" + filesJson + ")");
+        var bin = fd_binPath(names), have = {};
+        for (var i = 0; i < bin.children.numItems; i++) { try { var c = bin.children[i]; if (c && c.type === ProjectItemType.CLIP) have[fd_norm(c.getMediaPath())] = true; } catch (e) {} }
+        var todo = [];
+        for (var k = 0; k < files.length; k++) if (!have[fd_norm(files[k])]) todo.push(files[k]);
+        if (todo.length) app.project.importFiles(todo, true, bin, false);
+        return fd_ok({ imported: todo.length, skipped: files.length - todo.length });
     } catch (e) { return fd_fail(e); }
 }

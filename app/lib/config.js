@@ -27,7 +27,8 @@ const DEFAULTS = {
   analysis: {},               // caminho -> { size, mtime, startMs, durMs, status }
   last: null,                 // último item aplicado (para "repetir")
   presetFound: "",            // onde a busca funda achou os presets (para não varrer de novo)
-  presetSearchedAt: 0
+  presetSearchedAt: 0,
+  ppImported: 0               // quando os favoritos do Preset Pilot foram trazidos
 };
 
 function create(dir) {
