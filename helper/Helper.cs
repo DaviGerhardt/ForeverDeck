@@ -50,10 +50,11 @@ static class Program {
 
     static void Main() {
         try { W.SetProcessDPIAware(); } catch { }
-        Console.InputEncoding = Encoding.UTF8;
+        // sem janela de console: le e escreve direto nos canais que o app abriu
+        var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
         string line;
-        while ((line = Console.ReadLine()) != null) {
+        while ((line = stdin.ReadLine()) != null) {
             if (line.Trim().Length == 0) continue;
             Dictionary<string, object> req = null, res = new Dictionary<string, object>();
             try {
