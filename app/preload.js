@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("fd", {
   run: (id, opts) => ipcRenderer.invoke("run", id, opts),
   pickSounds: () => ipcRenderer.invoke("pickSounds"),
   pickFolder: () => ipcRenderer.invoke("pickFolder"),
+  pickPresets: () => ipcRenderer.invoke("pickPresets"),
   reveal: (p) => ipcRenderer.invoke("reveal", p),
   reload: () => ipcRenderer.invoke("reload"),
   drag: (file) => ipcRenderer.send("drag", file),

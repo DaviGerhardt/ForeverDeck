@@ -91,22 +91,69 @@ function parse(xml) {
 }
 
 // procura o arquivo de presets da versão mais nova do Premiere
-function findPresetFiles() {
-  const docs = path.join(os.homedir(), "Documents", "Adobe", "Premiere Pro");
-  const found = [];
-  let vers = [];
-  try { vers = fs.readdirSync(docs); } catch (e) { return found; }
-  for (const v of vers) {
-    let profs = [];
-    try { profs = fs.readdirSync(path.join(docs, v)).filter((p) => /^Profile-/.test(p)); } catch (e) { continue; }
-    for (const p of profs) {
-      const f = path.join(docs, v, p, "Effect Presets and Custom Items.prfpset");
-      try { const st = fs.statSync(f); found.push({ file: f, version: v, profile: p, mtime: st.mtimeMs }); } catch (e) {}
+const PRESET_FILE = "Effect Presets and Custom Items.prfpset";
+const verNum = (v) => (String(v).match(/\d+/g) || []).map(Number);
+function newestFirst(a, b) {
+  const x = verNum(b.version), y = verNum(a.version);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return b.mtime - a.mtime;
+}
+function ls(dir) { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return []; } }
+
+// Pastas "Documentos" possíveis: a real do Windows (vale com OneDrive e pasta movida), mais as comuns.
+function docRoots(extra) {
+  const home = os.homedir(), env = process.env, out = [];
+  const add = (d) => { if (d && !out.some((x) => x.toLowerCase() === d.toLowerCase())) out.push(d); };
+  (extra || []).forEach(add);
+  for (const n of ["Documents", "Documentos", "Meus Documentos", "My Documents"]) add(path.join(home, n));
+  const od = [env.OneDrive, env.OneDriveConsumer, env.OneDriveCommercial];
+  for (const e of ls(home)) if (e.isDirectory() && /^OneDrive/i.test(e.name)) od.push(path.join(home, e.name));
+  for (const d of od) if (d) for (const n of ["Documents", "Documentos"]) add(path.join(d, n));
+  return out;
+}
+
+// Procura em <Documentos>\Adobe\Premiere Pro*\<versão>\Profile-*\ (também a versão Beta).
+function inDocs(root, found) {
+  const adobe = path.join(root, "Adobe");
+  for (const app of ls(adobe)) {
+    if (!app.isDirectory() || !/^Premiere Pro/i.test(app.name)) continue;
+    for (const v of ls(path.join(adobe, app.name))) {
+      if (!v.isDirectory()) continue;
+      for (const pr of ls(path.join(adobe, app.name, v.name))) {
+        if (!pr.isDirectory() || !/^Profile-/i.test(pr.name)) continue;
+        add(found, path.join(adobe, app.name, v.name, pr.name, PRESET_FILE), v.name, pr.name);
+      }
     }
   }
-  const num = (v) => v.split(".").map((x) => parseInt(x, 10) || 0);
-  found.sort((a, b) => { const x = num(b.version), y = num(a.version); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return b.mtime - a.mtime; });
-  return found;
+}
+function add(found, f, version, profile) {
+  try {
+    const st = fs.statSync(f);
+    if (st.isFile() && !found.some((x) => x.file.toLowerCase() === f.toLowerCase())) found.push({ file: f, version: version || "", profile: profile || "", mtime: st.mtimeMs });
+  } catch (e) {}
+}
+
+// Último recurso: varre a pasta do usuário (com limite) atrás do arquivo, onde quer que esteja.
+const SKIP = /^(\.|appdata$|node_modules$|\$recycle|windows$|program files|programdata$|steam|epic games|riot games)/i;
+function deepSearch(start, limitDirs) {
+  const found = [], stack = [[start, 0]];
+  let seen = 0;
+  while (stack.length && seen < (limitDirs || 40000)) {
+    const [dir, depth] = stack.pop(); seen++;
+    for (const e of ls(dir)) {
+      if (e.isFile() && e.name.toLowerCase() === PRESET_FILE.toLowerCase()) {
+        const parts = dir.split(/[\\/]/);
+        add(found, path.join(dir, e.name), parts[parts.length - 2] || "", parts[parts.length - 1] || "");
+      } else if (e.isDirectory() && depth < 8 && !SKIP.test(e.name)) stack.push([path.join(dir, e.name), depth + 1]);
+    }
+  }
+  return found.sort(newestFirst);
+}
+
+function findPresetFiles(extraRoots) {
+  const found = [];
+  for (const r of docRoots(extraRoots)) inDocs(r, found);
+  return found.sort(newestFirst);
 }
 
 function load(file) {
@@ -114,4 +161,4 @@ function load(file) {
   return parse(xml);
 }
 
-module.exports = { parse, load, findPresetFiles };
+module.exports = { parse, load, findPresetFiles, deepSearch, docRoots, PRESET_FILE };

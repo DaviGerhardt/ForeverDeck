@@ -48,4 +48,18 @@ t("configurações: padrões seguros", () => {
   assert.strictEqual(c.data.prefs.volumeDb, -6);
   assert.strictEqual(c.data.prefs.trimSilence, true);
 });
+t("acha os presets em qualquer pasta Documentos (OneDrive, Beta, várias versões)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "fd-docs-"));
+  const mk = (rel) => { const f = path.join(root, rel, presets.PRESET_FILE); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "<x/>"); return f; };
+  mk("OneDrive/Documentos/Adobe/Premiere Pro/24.0/Profile-davi");
+  const novo = mk("OneDrive/Documentos/Adobe/Premiere Pro/25.0/Profile-davi");
+  mk("OneDrive/Documentos/Adobe/Premiere Pro (Beta)/9.0/Profile-davi");
+  const found = presets.findPresetFiles([path.join(root, "OneDrive", "Documentos")]);
+  assert.strictEqual(found.length, 3);
+  assert.strictEqual(found[0].file, novo);
+  const longe = mk("D/Edição/coisas/Premiere Pro/26.0/Profile-x");
+  mk("D/.escondido/Premiere Pro/1.0/Profile-y");
+  const deep = presets.deepSearch(path.join(root, "D"));
+  assert.deepStrictEqual(deep.map((d) => d.file), [longe]);
+});
 console.log(n + " testes passaram");

@@ -43,16 +43,40 @@ function effectList() {
   for (const p of lib.presets) for (const e of p.effects) if (!m.has(e.name)) m.set(e.name, { id: "e:" + e.name, name: e.name, audio: p.audio });
   return [...m.values()];
 }
-function loadPresets() {
-  const found = presets.findPresetFiles();
-  if (!found.length) { lib = { presets: [], folders: [], file: "", error: "Não achei o arquivo de presets do Premiere em Documentos\\Adobe\\Premiere Pro." }; return; }
-  const f = found[0];
-  try { const r = presets.load(f.file); lib = { presets: r.presets, folders: r.folders, file: f.file, version: f.version, error: "", at: Date.now() }; }
-  catch (e) { lib = { presets: [], folders: [], file: f.file, error: "Não consegui ler os presets: " + e.message }; }
-  if (lib.file && !loadPresets.watching) {
-    loadPresets.watching = lib.file;
-    fs.watchFile(lib.file, { interval: 3000 }, () => { loadPresets(); push(); });
+// Qual arquivo de presets usar: o escolhido à mão; senão o do Premiere mais novo nas pastas Documentos
+// (inclusive OneDrive); senão onde uma busca anterior achou; senão varre a pasta do usuário uma vez.
+function presetSource(force) {
+  const ok = (f) => { try { return !!f && fs.statSync(f).isFile(); } catch (e) { return false; } };
+  if (ok(C.prefs.presetFile)) return { file: C.prefs.presetFile, version: "", how: "manual" };
+  let docs = []; try { docs = [app.getPath("documents")]; } catch (e) {}
+  const found = presets.findPresetFiles(docs);
+  if (found.length) return Object.assign({ how: "auto", others: found.length - 1 }, found[0]);
+  if (ok(C.presetFound)) return { file: C.presetFound, version: "", how: "auto" };
+  // a varredura funda roda no máximo uma vez por dia (ou ao clicar em "Ler de novo")
+  if (!force && Date.now() - (C.presetSearchedAt || 0) < 864e5) return null;
+  const deep = presets.deepSearch(require("os").homedir());
+  C.presetSearchedAt = Date.now();
+  if (deep.length) C.presetFound = deep[0].file;
+  config.save();
+  if (deep.length) return Object.assign({ how: "auto" }, deep[0]);
+  return null;
+}
+function watchPresets(file) {
+  if (loadPresets.watching === file) return;
+  if (loadPresets.watching) fs.unwatchFile(loadPresets.watching);
+  loadPresets.watching = file;
+  if (file) fs.watchFile(file, { interval: 3000 }, () => { loadPresets(); push(); });
+}
+function loadPresets(force) {
+  const src = presetSource(force);
+  if (!src) {
+    lib = { presets: [], folders: [], file: "", how: "", error: "Não achei os presets do Premiere neste PC. Salve um preset no Premiere (botão direito num efeito › Salvar predefinição) ou escolha o arquivo à mão em Configurações." };
+    watchPresets(""); return;
   }
+  const version = src.version && /\d/.test(src.version) ? src.version : (src.file.match(/Premiere Pro[^\\/]*[\\/]([\d.]+)/i) || [])[1] || "";
+  try { const r = presets.load(src.file); lib = { presets: r.presets, folders: r.folders, file: src.file, version, how: src.how, error: "", at: Date.now() }; }
+  catch (e) { lib = { presets: [], folders: [], file: src.file, version, how: src.how, error: "Não consegui ler os presets: " + e.message }; }
+  watchPresets(src.file);
 }
 function loadSounds() {
   sfx = sounds.scan(C.prefs.soundFolders);
@@ -90,7 +114,7 @@ ipcMain.on("analyzed", (e, results) => {
 function state() {
   return {
     version: app.getVersion(), premiere: bridge.connected, premiereInfo: bridge.info, helper: helper.available,
-    lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, error: lib.error },
+    lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, how: lib.how, error: lib.error },
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
     prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, items: C.items, soundMeta: C.soundMeta,
@@ -181,6 +205,7 @@ ipcMain.handle("set", (e, what, a, b) => {
       if (a === "startWithWindows") app.setLoginItemSettings({ openAtLogin: !!b, args: ["--hidden"] });
       if (a === "globalPalette") setupGlobal();
       if (a === "soundFolders") loadSounds();
+      if (a === "presetFile") loadPresets();
       break;
   }
   config.save(); push(); return true;
@@ -193,8 +218,13 @@ ipcMain.handle("pickFolder", async () => {
   const r = await dialog.showOpenDialog(dash, { title: "Pasta de efeitos sonoros", properties: ["openDirectory"] });
   return r.canceled ? null : r.filePaths[0];
 });
+ipcMain.handle("pickPresets", async () => {
+  let start; try { start = path.dirname(lib.file || "") || app.getPath("documents"); } catch (e) {}
+  const r = await dialog.showOpenDialog(dash, { title: "Arquivo de presets do Premiere", defaultPath: start, properties: ["openFile"], filters: [{ name: "Presets do Premiere", extensions: ["prfpset"] }] });
+  return r.canceled ? null : r.filePaths[0];
+});
 ipcMain.handle("reveal", (e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); });
-ipcMain.handle("reload", () => { loadPresets(); loadSounds(); push(); return true; });
+ipcMain.handle("reload", () => { loadPresets(true); loadSounds(); push(); return true; });
 ipcMain.on("drag", (e, file) => { if (sfx.some((s) => s.path === file)) e.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON_PNG).resize({ width: 32 }) }); });
 ipcMain.on("win", (e, what) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w) return; if (what === "min") w.minimize(); if (what === "close") w.close(); if (what === "hide") w.hide(); });
 
