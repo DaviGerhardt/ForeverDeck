@@ -7,7 +7,7 @@ $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NO
 if ($p.ExitCode -ne 0) { throw "Instalacao falhou ($($p.ExitCode))" }
 $app = Join-Path $env:LOCALAPPDATA 'Programs/ForeverDeck'
 $cep = Join-Path $env:APPDATA 'Adobe/CEP/extensions/ForeverDeck'
-foreach ($f in @("$app/ForeverDeck.exe", "$app/resources/helper/ForeverDeck Helper.exe", "$app/resources/app/main.js", "$cep/CSXS/manifest.xml", "$cep/jsx/host.jsx", "$cep/slot.html")) {
+foreach ($f in @("$app/ForeverDeck.exe", "$app/resources/helper/ForeverDeck Helper.exe", "$app/resources/app/main.js", "$cep/CSXS/manifest.xml", "$cep/jsx/host.jsx")) {
   if (-not (Test-Path $f)) { throw "Faltando depois de instalar: $f" }
 }
 foreach ($v in 9..16) {

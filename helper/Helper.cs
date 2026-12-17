@@ -42,6 +42,170 @@ static class W {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScan(char c);
+    // teclas
+    [StructLayout(LayoutKind.Sequential)] public struct KBD { public uint vk, scan, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] public struct MSG { public IntPtr hwnd; public uint message; public IntPtr w, l; public uint time; public POINT pt; }
+    public delegate IntPtr LLProc(int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern IntPtr SetWindowsHookEx(int id, LLProc proc, IntPtr mod, uint tid);
+    [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+    [DllImport("kernel32.dll")] public static extern IntPtr GetModuleHandle(string name);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+}
+
+// Teclas dos presets, do jeito cuidadoso:
+//  - só reage com o Premiere na frente (nem diálogo aberto, nem menu aberto);
+//  - se você está digitando num campo (cursor de texto, campo em foco ou digitando números agora mesmo), a tecla vai pro Premiere normal;
+//  - enquanto decide (milissegundos), segura as próximas teclas e devolve tudo na mesma ordem, então nada se perde nem troca de lugar.
+static class HotKeys {
+    struct Ev { public int vk, scan, mods; public uint flags; public bool up, hot; }
+    static readonly object L = new object();
+    static readonly Queue<Ev> Q = new Queue<Ev>();
+    static readonly HashSet<int> Combos = new HashSet<int>();
+    static readonly HashSet<int> DropUp = new HashSet<int>();
+    static readonly Dictionary<uint, bool> IsPr = new Dictionary<uint, bool>();
+    static bool pending, on, started;
+    static long lastType = -100000;
+    static W.LLProc proc;
+    static IntPtr hook = IntPtr.Zero;
+    static readonly Stopwatch Clock = Stopwatch.StartNew();
+    public static Action<Dictionary<string, object>> Emit = (d) => { };
+    public const int CTRL = 1, ALT = 2, SHIFT = 4;
+
+    public static void Set(object list, bool enable) {
+        lock (L) {
+            Combos.Clear();
+            var arr = list as System.Collections.ArrayList;
+            if (arr != null) foreach (var x in arr) {
+                var p = x as System.Collections.ArrayList; if (p == null || p.Count < 2) continue;
+                Combos.Add(Convert.ToInt32(p[0]) | (Convert.ToInt32(p[1]) << 16));
+            }
+            on = enable && Combos.Count > 0;
+        }
+        if (on && !started) Start();
+    }
+    static void Start() {
+        started = true;
+        var t = new Thread(() => {
+            proc = Proc;
+            hook = W.SetWindowsHookEx(13, proc, W.GetModuleHandle(null), 0);
+            W.MSG m; while (W.GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
+        });
+        t.IsBackground = true; t.Start();
+        var wk = new Thread(Worker); wk.IsBackground = true; wk.Start();
+    }
+    static bool Down(int vk) { return (W.GetAsyncKeyState(vk) & 0x8000) != 0; }
+    static int Mods() { return (Down(0x11) ? CTRL : 0) | (Down(0x12) ? ALT : 0) | (Down(0x10) ? SHIFT : 0); }
+    static bool Typing(int vk) {
+        return (vk >= 0x30 && vk <= 0x39) || (vk >= 0x60 && vk <= 0x69) || vk == 0x6E || vk == 0xBC || vk == 0xBD || vk == 0xBE || vk == 0x08 || vk == 0x6D;
+    }
+
+    static IntPtr Proc(int code, IntPtr w, IntPtr l) {
+        if (code < 0) return W.CallNextHookEx(hook, code, w, l);
+        var k = (W.KBD)Marshal.PtrToStructure(l, typeof(W.KBD));
+        if ((k.flags & 0x10) != 0) return W.CallNextHookEx(hook, code, w, l); // tecla mandada por programa (inclusive o próprio ForeverDeck)
+        int msg = w.ToInt32(); bool up = msg == 0x101 || msg == 0x105; int vk = (int)k.vk;
+        var ev = new Ev { vk = vk, scan = (int)k.scan, flags = k.flags, up = up };
+        lock (L) {
+            if (pending) { Q.Enqueue(ev); Monitor.Pulse(L); return (IntPtr)1; }
+            if (DropUp.Contains(vk)) { if (up) DropUp.Remove(vk); return (IntPtr)1; } // o resto (e as repetições) de uma tecla que virou preset
+            if (!on || up || vk == 0x10 || vk == 0x11 || vk == 0x12 || (vk >= 0xA0 && vk <= 0xA5)) return W.CallNextHookEx(hook, code, w, l);
+            int mods = Mods();
+            if (Down(0x5B) || Down(0x5C) || !Combos.Contains(vk | (mods << 16))) {
+                if (Typing(vk)) lastType = Clock.ElapsedMilliseconds;
+                return W.CallNextHookEx(hook, code, w, l);
+            }
+            string why = Quick();
+            if (why != null) { Emit(new Dictionary<string, object> { { "ev", "pass" }, { "vk", vk }, { "mods", mods }, { "why", why } }); return W.CallNextHookEx(hook, code, w, l); }
+            ev.hot = true; ev.mods = mods; pending = true; Q.Enqueue(ev); Monitor.Pulse(L);
+            return (IntPtr)1;
+        }
+    }
+
+    // Checagens rápidas, dentro do hook: Premiere na frente, sem diálogo nem menu.
+    static string Quick() {
+        IntPtr fg = W.GetForegroundWindow(); if (fg == IntPtr.Zero) return "sem janela";
+        uint pid; uint tid = W.GetWindowThreadProcessId(fg, out pid);
+        bool pr;
+        if (!IsPr.TryGetValue(pid, out pr)) {
+            try { pr = Process.GetProcessById((int)pid).ProcessName.StartsWith("Adobe Premiere Pro", StringComparison.OrdinalIgnoreCase); } catch { pr = false; }
+            if (IsPr.Count > 200) IsPr.Clear(); IsPr[pid] = pr;
+        }
+        if (!pr) return "fora do Premiere";
+        IntPtr root = W.GetAncestor(fg, 3);
+        if (!W.IsWindowEnabled(fg) || (root != IntPtr.Zero && !W.IsWindowEnabled(root))) return "janela do Premiere ocupada (diálogo)";
+        var sb = new StringBuilder(64); W.GetClassName(fg, sb, 64); if (sb.ToString() == "#32770") return "diálogo do Premiere";
+        var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO));
+        if (W.GetGUIThreadInfo(tid, ref gi) && (gi.flags & (0x2 | 0x4 | 0x8 | 0x10)) != 0) return "menu aberto";
+        return null;
+    }
+
+    // Checagem de "estou digitando", fora do hook (pode levar alguns milissegundos).
+    static string Writing() {
+        if (Clock.ElapsedMilliseconds - lastType < 450) return "digitando agora";
+        IntPtr fg = W.GetForegroundWindow(); uint pid; uint tid = W.GetWindowThreadProcessId(fg, out pid);
+        var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO));
+        if (W.GetGUIThreadInfo(tid, ref gi) && (gi.hwndCaret != IntPtr.Zero || (gi.flags & 0x1) != 0)) return "cursor de texto";
+#if UIA
+        try {
+            string t = null;
+            var th = new Thread(() => {
+                try {
+                    var el = System.Windows.Automation.AutomationElement.FocusedElement;
+                    if (el != null) {
+                        var ct = el.Current.ControlType;
+                        if (ct == System.Windows.Automation.ControlType.Edit || ct == System.Windows.Automation.ControlType.Document || ct == System.Windows.Automation.ControlType.ComboBox) t = "campo de texto";
+                    }
+                } catch { }
+            });
+            th.IsBackground = true; th.Start();
+            if (th.Join(150) && t != null) return t;
+        } catch { }
+#endif
+        return null;
+    }
+
+    static void Inject(Ev e) {
+        var i = new W.INPUT { type = 1 };
+        i.u.ki = new W.KEYBDINPUT { wVk = (ushort)e.vk, wScan = (ushort)e.scan, dwFlags = ((e.flags & 1) != 0 ? 1u : 0u) | (e.up ? 2u : 0u) };
+        W.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(W.INPUT)));
+    }
+    // Alt (ou Win) sozinho abre o menu do Premiere ao soltar: uma tecla neutra no meio evita isso.
+    static void Mask() {
+        var d = new W.INPUT { type = 1 }; d.u.ki = new W.KEYBDINPUT { wVk = 0xE8 };
+        var u = new W.INPUT { type = 1 }; u.u.ki = new W.KEYBDINPUT { wVk = 0xE8, dwFlags = 2 };
+        W.SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(W.INPUT)));
+    }
+
+    static void Worker() {
+        var dropping = new HashSet<int>();
+        while (true) {
+            Ev e;
+            lock (L) {
+                while (Q.Count == 0) { pending = false; dropping.Clear(); Monitor.Wait(L); }
+                e = Q.Dequeue();
+            }
+            if (e.up && dropping.Contains(e.vk)) { dropping.Remove(e.vk); lock (L) DropUp.Remove(e.vk); continue; }
+            if (!e.up && dropping.Contains(e.vk)) continue; // repetição da tecla que virou preset
+            bool hot = e.hot;
+            if (!hot && !e.up) { int m = Mods(); lock (L) hot = on && Combos.Contains(e.vk | (m << 16)); if (hot) e.mods = m; }
+            if (hot) {
+                string why = Writing();
+                if (why == null) {
+                    int mods = e.hot ? e.mods : Mods();
+                    dropping.Add(e.vk); lock (L) DropUp.Add(e.vk);
+                    if ((mods & ALT) != 0) Mask();
+                    Emit(new Dictionary<string, object> { { "ev", "hotkey" }, { "vk", e.vk }, { "mods", mods } });
+                    continue;
+                }
+                lastType = Clock.ElapsedMilliseconds;
+                Emit(new Dictionary<string, object> { { "ev", "pass" }, { "vk", e.vk }, { "mods", e.mods }, { "why", why } });
+            } else if (!e.up && Typing(e.vk)) lastType = Clock.ElapsedMilliseconds;
+            Inject(e);
+        }
+    }
 }
 
 static class Program {
@@ -53,6 +217,8 @@ static class Program {
         // sem janela de console: le e escreve direto nos canais que o app abriu
         var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        // avisos das teclas saem por outra linha, sem segurar o teclado esperando o app ler
+        HotKeys.Emit = (d) => ThreadPool.QueueUserWorkItem((x) => { try { lock (OutLock) stdout.WriteLine(Json.Serialize(d)); } catch { } });
         string line;
         while ((line = stdin.ReadLine()) != null) {
             if (line.Trim().Length == 0) continue;
@@ -74,6 +240,8 @@ static class Program {
         var o = new Dictionary<string, object>();
         switch (S(r, "cmd")) {
             case "ping": o["pong"] = true; break;
+            case "running": { var f = new List<string>(); foreach (var n in S(r, "names").Split(',')) { if (n.Length == 0) continue; try { if (Process.GetProcessesByName(n).Length > 0) f.Add(n); } catch { } } o["found"] = f.ToArray(); break; }
+            case "hotkeys": { object l; r.TryGetValue("list", out l); HotKeys.Set(l, I(r, "on", 1) == 1); break; }
             case "fg": Fg(o); break;
             case "premiere": Premiere(o); break;
             case "focus": o["ok"] = Focus(new IntPtr(Convert.ToInt64(S(r, "hwnd", "0")))); break;

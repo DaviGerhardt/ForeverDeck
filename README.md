@@ -13,15 +13,15 @@ by revmpt · só Windows
 
 Sem Creative Cloud: o instalador copia o painel para `%APPDATA%\Adobe\CEP\extensions\ForeverDeck` e libera extensões não assinadas (`PlayerDebugMode`).
 
-## Atalhos (dentro do Premiere)
-As teclas ficam registradas no próprio Premiere, então **digitando num campo a tecla digita normalmente**.
-Em **Editar › Atalhos de teclado**, procure “ForeverDeck”:
+## Teclas
+Você escolhe a tecla de cada preset no próprio ForeverDeck (Biblioteca › “Escolher tecla”), sem configurar nada no Premiere.
+Quem usava o Preset Pilot já começa com as mesmas teclas. Para não aplicar duas vezes, feche o Preset Pilot.
 
-| Comando | O que faz |
-|---|---|
-| ForeverDeck 01 … 20 | Aplica o preset escolhido para aquele número na dashboard (com o som junto, se tiver) |
-| ForeverDeck Busca | Abre a barra de pesquisa (sugestão: Shift + Espaço) |
-| ForeverDeck Repetir | Reaplica o último |
+- Só funcionam com o **Premiere na frente** (sem diálogo nem menu aberto).
+- **Digitando num campo**, a tecla vai para o campo normalmente.
+- Teclas que você não escolheu continuam sendo do Premiere.
+- **Pausar atalhos** fica no ícone perto do relógio.
+- A busca rápida começa em Shift + Espaço (dá para trocar na aba Atalhos).
 
 ## Como funciona
 | Parte | Onde |
@@ -30,8 +30,8 @@ Em **Editar › Atalhos de teclado**, procure “ForeverDeck”:
 | Leitura do arquivo de presets do Premiere (pastas, efeitos, keyframes) | `app/lib/presets.js` |
 | Aplicação nativa: acha o painel Effects sozinho, busca o preset, aplica e confere | `app/lib/apply.js` |
 | Ponte com o painel (127.0.0.1:47860) | `app/lib/bridge.js` |
-| Ajudante do Windows (teclado, mouse, foco, captura de tela) | `helper/Helper.cs` |
-| Painel e atalhos-ponte do Premiere (CEP + ExtendScript) | `panel/` |
+| Ajudante do Windows (teclas dos presets, teclado, mouse, foco, captura de tela) | `helper/Helper.cs` |
+| Painel do Premiere (CEP + ExtendScript) | `panel/` |
 | Instalador (Inno Setup) e montagem no GitHub Actions | `release/`, `.github/workflows/release.yml` |
 
 Dados em `%APPDATA%\ForeverDeck`: só configurações e um índice minúsculo dos sons (onde cada som começa). Nenhum áudio é copiado.

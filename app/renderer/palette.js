@@ -11,7 +11,7 @@ function items() {
   const out = [];
   for (const p of S.lib.presets) if (!S.hidden[p.id]) {
     const it = S.items[p.id], snd = it && it.sounds && it.sounds.length ? it.sounds[0].path.split(/[\\/]/).pop() : "";
-    out.push({ id: p.id, t: "preset", n: p.name, meta: "Preset · " + FD.fxLine(p) + (snd ? " · + " + snd : ""), slot: Object.keys(S.slots).find((k) => S.slots[k] === p.id) || "" });
+    out.push({ id: p.id, t: "preset", n: p.name, meta: "Preset · " + FD.fxLine(p) + (snd ? " · + " + snd : ""), slot: Object.keys(S.keys || {}).find((k) => S.keys[k] === p.id) || "" });
   }
   for (const s of S.sounds) if (!S.hidden[s.id]) out.push({ id: s.id, t: "som", n: s.name, meta: "Som · " + (s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + (s.status === "trim" && !s.noTrim && S.prefs.trimSilence ? " · começa no som" : ""), slot: "" });
   for (const e of S.effects) if (!S.hidden[e.id]) out.push({ id: e.id, t: e.t, n: e.name, meta: (e.t === "transicao" ? "Transição de " + (e.kind === "a" ? "áudio · no corte" : "vídeo · no corte") : "Efeito de " + (e.kind === "a" ? "áudio" : "vídeo") + " · valores padrão"), slot: "" });
@@ -56,7 +56,7 @@ function render(anim) {
       '<span class="ic ' + x.t + '">' + FD.svg(x.t === "preset" ? FD.icon.lib : x.t === "som" ? FD.icon.sons : x.t === "transicao" ? FD.icon.trans : FD.icon.efeito, 17) + "</span>" +
       '<span class="tx"><span>' + name + "</span><small>" + E(x.meta) + "</small></span>" +
       (x.fav ? '<span class="bd fav">★</span>' : x.uses ? '<span class="bd">' + x.uses + "×</span>" : "") +
-      (x.slot ? "<kbd>" + String(x.slot).padStart(2, "0") + "</kbd>" : "") + '<span class="en">↵</span></button>';
+      (x.slot ? FD.kbd(x.slot) : "") + '<span class="en">↵</span></button>';
     i++;
   }
   $("res").innerHTML = html || '<div class="none">' + (q ? "Nada encontrado para “" + E(st.q) + "”" : "Favorite presets ou use alguns: eles aparecem aqui sem digitar nada.") + "</div>";

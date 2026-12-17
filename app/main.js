@@ -11,6 +11,8 @@ const { Bridge } = require("./lib/bridge");
 const { Helper } = require("./lib/helper");
 const { Applier } = require("./lib/apply");
 const { Updater } = require("./lib/updater");
+const K = require("./lib/keys");
+const kys = require("./lib/kys");
 
 app.setName("ForeverDeck");
 app.setAppUserModelId("com.revmpt.foreverdeck");
@@ -177,7 +179,7 @@ function state() {
     lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, how: lib.how, error: lib.error },
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
-    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, items: C.items, soundMeta: C.soundMeta,
+    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, ppRunning,
     startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
   };
 }
@@ -292,6 +294,16 @@ ipcMain.handle("set", (e, what, a, b) => {
     case "favOrder": (a || []).forEach((id, i) => { if (C.favorites[id] != null) C.favorites[id] = i + 1; }); break;
     case "hidden": if (b) C.hidden[a] = true; else delete C.hidden[a]; break;
     case "slot": for (const k of Object.keys(C.slots)) if (C.slots[k] === a) delete C.slots[k]; if (b) C.slots[String(b)] = a; break;
+    case "key": {
+      // uma tecla por item; a tecla nova sai de quem tinha ela antes
+      const k = b ? K.normalize(b) : "";
+      if (b && !k) return { ok: false, error: "Essa tecla não dá para usar." };
+      for (const x of Object.keys(C.keys)) if (C.keys[x] === a) delete C.keys[x];
+      const before = k && C.keys[k]; if (k) C.keys[k] = a;
+      config.save(); push(); armKeys();
+      // só lê os atalhos do Premiere, para avisar o que essa tecla deixa de fazer lá
+      return { ok: true, key: k, before: before || null, premiere: k ? kys.conflicts(lib.file, k) : [] };
+    }
     case "item": C.items[a] = Object.assign(C.items[a] || {}, b); break;
     case "soundMeta": C.soundMeta[a] = Object.assign(C.soundMeta[a] || {}, b); break;
     case "pref":
@@ -372,7 +384,7 @@ ipcMain.handle("config:export", async () => {
   const r = await dialog.showSaveDialog(dash, { title: "Exportar configurações", defaultPath: path.join(app.getPath("documents"), "ForeverDeck - configurações.json"), filters: [{ name: "Configurações do ForeverDeck", extensions: ["json"] }] });
   if (r.canceled || !r.filePath) return { ok: false };
   const prefs = Object.assign({}, C.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
-  const out = { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, items: C.items, soundMeta: C.soundMeta };
+  const out = { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta };
   try { fs.writeFileSync(r.filePath, JSON.stringify(out, null, 1)); return { ok: true }; } catch (e) { return { ok: false, error: "Não consegui salvar: " + e.message }; }
 });
 ipcMain.handle("config:import", async () => {
@@ -384,12 +396,12 @@ ipcMain.handle("config:import", async () => {
   if (how.response === 2) return { ok: false };
   try { fs.writeFileSync(path.join(DATA, "config-antes-de-importar.json"), JSON.stringify(C)); } catch (e) {}
   const merge = how.response === 0, obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
-  for (const k of ["favorites", "hidden", "uses", "learned", "slots", "items", "soundMeta"]) C[k] = merge ? Object.assign({}, C[k], obj(d[k])) : Object.assign({}, obj(d[k]));
+  for (const k of ["favorites", "hidden", "uses", "learned", "slots", "keys", "items", "soundMeta"]) if (k !== "keys" || d.keys) C[k] = merge ? Object.assign({}, C[k], obj(d[k])) : Object.assign({}, obj(d[k]));
   const prefs = obj(d.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
   for (const k of Object.keys(prefs)) if (k in Config.DEFAULTS.prefs && k !== "startWithWindows") C.prefs[k] = prefs[k];
   if (Array.isArray(prefs.soundFolders)) C.prefs.soundFolders = (merge ? C.prefs.soundFolders.concat(prefs.soundFolders) : prefs.soundFolders).filter((f, i, a) => a.indexOf(f) === i && fs.existsSync(f));
-  config.save(true); loadSounds(); push();
-  const nFav = Object.keys(obj(d.favorites)).length, nSlot = Object.keys(obj(d.slots)).length;
+  config.save(true); loadSounds(); push(); armKeys();
+  const nFav = Object.keys(obj(d.favorites)).length, nSlot = Object.keys(obj(d.keys || d.slots)).length;
   return { ok: true, msg: "Importado: " + nFav + " favoritos e " + nSlot + " atalhos" };
 });
 // ---------- trazer favoritos e atalhos do Preset Pilot (só lê o arquivo dele, nunca altera) ----------
@@ -404,14 +416,14 @@ function importPresetPilot() {
   if (!r) return { ok: false, error: "Não achei o Preset Pilot neste PC." };
   let nf = 0, ns = 0;
   for (const id of r.fav) if (C.favorites[id] == null) { C.favorites[id] = Object.keys(C.favorites).length + 1; nf++; }
-  // cada preset que tinha tecla no Preset Pilot ganha um ForeverDeck 01..20 livre (anota a tecla antiga para você repetir no Premiere)
-  const used = new Set(Object.values(C.slots));
-  const free = Array.from({ length: 20 }, (_, i) => String(i + 1)).filter((n) => !C.slots[n]);
+  // cada preset que tinha tecla no Preset Pilot ganha a mesma tecla no ForeverDeck (se ela estiver livre)
   for (const k of r.keys) {
     C.items[k.id] = Object.assign(C.items[k.id] || {}, { oldKey: k.key });
-    if (used.has(k.id) || !free.length) continue;
-    C.slots[free.shift()] = k.id; used.add(k.id); ns++;
+    const key = K.normalize(k.key);
+    if (!key || C.keys[key] || Object.values(C.keys).includes(k.id)) continue;
+    C.keys[key] = k.id; ns++;
   }
+  armKeys();
   C.ppImported = Date.now();
   config.save(true); push();
   return { ok: true, msg: nf + " favoritos e " + ns + " atalhos trazidos do Preset Pilot" + (r.missing.length ? " · " + r.missing.length + " não existem mais no Premiere" : ""), missing: r.missing };
@@ -478,16 +490,53 @@ ipcMain.handle("palette:run", async (e, id, opts) => {
 });
 ipcMain.on("palette:close", () => { if (palette) palette.hide(); });
 
+// ---------- teclas dos presets ----------
+// O ajudante vigia só as teclas escolhidas, só com o Premiere na frente e fora de campos de texto (ver Helper.cs).
+let ppRunning = false, ppWarned = false, keyBusy = false;
+const KEYLOG = () => path.join(DATA, "diagnostico", "teclas.log");
+function keyLog(line) {
+  try {
+    fs.mkdirSync(path.dirname(KEYLOG()), { recursive: true });
+    try { if (fs.statSync(KEYLOG()).size > 200000) fs.renameSync(KEYLOG(), KEYLOG() + ".old"); } catch (e) {}
+    fs.appendFileSync(KEYLOG(), new Date().toISOString() + " " + line + "\n");
+  } catch (e) {}
+}
+async function armKeys() {
+  if (!helper.available || helper.stopped) return;
+  const list = Object.keys(C.keys).filter((k) => C.keys[k]).map((k) => K.toVk(k)).filter(Boolean);
+  try { await helper.cmd("hotkeys", { list, on: C.prefs.keysPaused ? 0 : 1 }); } catch (e) {}
+}
+helper.on("spawn", () => armKeys());
+helper.on("dead", () => { if (!helper.stopped && Object.keys(C.keys).length) setTimeout(() => armKeys(), 1500); });
+helper.on("event", async (m) => {
+  const combo = K.fromVk(m.vk, m.mods);
+  if (m.ev === "pass") { keyLog(combo + " passou para o Premiere: " + m.why); return; }
+  if (m.ev !== "hotkey") return;
+  const id = C.keys[combo];
+  keyLog(combo + " -> " + (id || "nada"));
+  if (!id) return;
+  if (ppRunning && !ppWarned) { ppWarned = true; note({ ok: false, at: Date.now(), msg: "O Preset Pilot está aberto: feche ele para as teclas não aplicarem duas vezes." }); }
+  if (id === "busca") { showPalette(); return; }
+  if (keyBusy) return; // um de cada vez
+  keyBusy = true;
+  try { const target = id === "repetir" ? C.last : id; if (target) await run(target); } finally { keyBusy = false; }
+});
+async function checkPP() {
+  try { const r = await helper.cmd("running", { names: "preset-pilot" }); const on = !!(r.found && r.found.length); if (on !== ppRunning) { ppRunning = on; if (!on) ppWarned = false; push(); } } catch (e) {}
+}
+
 // ---------- bandeja ----------
 function updateTray() {
   if (!tray) return;
-  tray.setToolTip("ForeverDeck · " + (bridge.connected ? "Premiere conectado" : "abra o painel no Premiere"));
+  tray.setToolTip("ForeverDeck · " + (bridge.connected ? "Premiere conectado" : "abra o painel no Premiere") + (C.prefs.keysPaused ? " · atalhos pausados" : ""));
 }
 function createTray() {
   try { tray = new Tray(nativeImage.createFromPath(fs.existsSync(ICON) ? ICON : ICON_PNG)); } catch (e) { tray = null; return; }
   const menu = Menu.buildFromTemplate([
     { label: "Abrir o ForeverDeck", click: () => showDash() },
     { label: "Busca rápida", click: () => showPalette() },
+    { type: "separator" },
+    { label: "Pausar atalhos", type: "checkbox", checked: !!C.prefs.keysPaused, click: (mi) => { C.prefs.keysPaused = mi.checked; config.save(); armKeys(); push(); updateTray(); } },
     { type: "separator" },
     { label: "Sair", click: () => { app.isQuitting = true; app.quit(); } }
   ]);
@@ -507,9 +556,10 @@ app.whenReady().then(() => {
   // primeira vez: traz sozinho os favoritos e atalhos do Preset Pilot, se ele estiver neste PC
   if (!C.ppImported && lib.presets.length && fs.existsSync(PP_FILE)) {
     const r = importPresetPilot();
-    if (r.ok) note({ ok: true, at: Date.now(), msg: r.msg + ". Veja na aba Atalhos qual tecla colocar em cada um no Premiere." });
+    if (r.ok) note({ ok: true, at: Date.now(), msg: r.msg + ", com as mesmas teclas. Feche o Preset Pilot para os dois não aplicarem juntos." });
   }
   createTray();
+  armKeys(); checkPP(); setInterval(checkPP, 30000);
   updater.start();
   const hidden = process.argv.includes("--hidden") || (C.prefs.startHidden && app.getLoginItemSettings().wasOpenedAtLogin);
   if (!hidden) showDash();

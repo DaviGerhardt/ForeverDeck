@@ -2,6 +2,7 @@
 // Configurações e dados do usuário em %APPDATA%\ForeverDeck (tudo pequeno: nada de cópia de áudio).
 const fs = require("fs");
 const path = require("path");
+const K = require("./keys");
 
 const DEFAULTS = {
   prefs: {
@@ -15,13 +16,16 @@ const DEFAULTS = {
     applyMethod: "dblclick",  // dblclick | drag-ec: troca sozinho se o duplo clique não funcionar no Premiere da pessoa
     searchClick: { x: 60, y: 34 }, // onde fica a busca do painel Effects (achado e guardado sozinho)
     keepShots: false,
-    skipVersion: ""           // versão que a pessoa mandou pular
+    skipVersion: "",          // versão que a pessoa mandou pular
+    keysPaused: false,        // "Pausar atalhos" na bandeja
+    onboarded: false          // já viu os primeiros passos
   },
   favorites: {},              // id -> ordem
   hidden: {},                 // id -> true
   uses: {},                   // id -> { n, last }
   learned: {},                // prefixo -> { id: n }
-  slots: {},                  // "1".."20" -> id do item
+  slots: {},                  // (antigo) "1".."20" -> id do item; virou "keys"
+  keys: null,                 // tecla ("2", "Alt+1", "Shift+Espaço") -> id do item, "busca" ou "repetir"
   items: {},                  // id -> { sounds:[{path, volumeDb}], target, track }
   soundMeta: {},              // caminho -> { noTrim:true, volumeDb }
   analysis: {},               // caminho -> { size, mtime, startMs, durMs, status }
@@ -45,6 +49,16 @@ function create(dir) {
   if (P.audioTrack === 2 && !P.audioTrackSet) P.audioTrack = "auto";
   delete P.videoTrack; delete P.globalPalette;
   for (const id of Object.keys(data.items || {})) if (data.items[id]) delete data.items[id].target;
+  // teclas: antes eram os ForeverDeck 01..20 ligados no Premiere; agora a tecla fica no próprio app.
+  // Quem veio do Preset Pilot já ganha a tecla que usava; a busca ganha Shift+Espaço.
+  if (!data.keys || typeof data.keys !== "object") {
+    data.keys = {};
+    for (const n of Object.keys(data.slots || {})) {
+      const id = data.slots[n], it = data.items && data.items[id], k = it && K.normalize(it.oldKey);
+      if (id && k && !data.keys[k]) data.keys[k] = id;
+    }
+    if (!Object.values(data.keys).includes("busca") && !data.keys["Shift+Espaço"]) data.keys["Shift+Espaço"] = "busca";
+  }
   let timer = null;
   function save(now) {
     clearTimeout(timer);

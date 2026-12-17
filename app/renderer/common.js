@@ -56,3 +56,17 @@ FD.preview = (file, startMs, db) => {
   a.play().catch(() => {});
   FD.player = a;
 };
+// "Alt+2" -> <kbd>Alt</kbd>+<kbd>2</kbd>
+FD.kbd = (combo) => String(combo || "").split("+").map((k) => "<kbd>" + FD.esc(k) + "</kbd>").join("+");
+// tecla apertada (KeyboardEvent) -> "Alt+2", "Shift+Espaço"... ou "" se não dá para usar
+FD.comboOf = (e) => {
+  const c = e.code || "";
+  let k = "";
+  if (/^Digit[0-9]$/.test(c)) k = c.slice(5);
+  else if (/^Key[A-Z]$/.test(c)) k = c.slice(3);
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(c)) k = c;
+  else if (/^Numpad[0-9]$/.test(c)) k = "Num " + c.slice(6);
+  else if (c === "Space") k = "Espaço";
+  if (!k) return "";
+  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", k].filter(Boolean).join("+");
+};

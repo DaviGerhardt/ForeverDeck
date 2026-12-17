@@ -1,11 +1,18 @@
 // ForeverDeck - by revmpt. Dashboard: biblioteca, sons, atalhos e configurações.
 let S = null;
-const ui = { tab: "lib", sel: null, q: "", chip: "all", anim: true };
+const ui = { tab: "lib", sel: null, q: "", chip: "all", anim: true, capture: null };
 const $ = (id) => document.getElementById(id);
 const E = FD.esc;
 
 function toast(msg, bad) { const t = $("toast"); t.innerHTML = '<div class="' + (bad ? "bad" : "") + '">' + E(msg) + "</div>"; }
-function slotOf(id) { for (const k of Object.keys(S.slots)) if (S.slots[k] === id) return k; return ""; }
+function keyOf(id) { for (const k of Object.keys(S.keys || {})) if (S.keys[k] === id) return k; return ""; }
+function nameOf(id) { if (id === "busca") return "Busca rápida"; if (id === "repetir") return "Repetir o último"; const p = presetById(id); if (p) return p.name; if (/^[et]:/.test(id)) return id.slice(4); if (id.startsWith("s:")) return id.slice(2).split(/[\\/]/).pop(); return id; }
+// botão que grava a tecla: clica, aperta a tecla, pronto
+function keyBtn(id) {
+  const k = keyOf(id), cap = ui.capture === id;
+  return '<button class="keybtn' + (cap ? " cap" : "") + '" data-capture="' + E(id) + '" aria-label="Escolher tecla">' + (cap ? "Aperte a tecla…" : k ? FD.kbd(k) : "Escolher tecla") + "</button>" +
+    (k && !cap ? '<button class="mini" data-unkey="' + E(id) + '">Tirar</button>' : "");
+}
 function presetById(id) { return S.lib.presets.find((p) => p.id === id); }
 function soundByPath(p) { return S.sounds.find((s) => s.path === p); }
 function sndDb(s) { const m = S.soundMeta[s.path]; return m && m.volumeDb != null ? m.volumeDb : S.prefs.volumeDb; }
@@ -13,9 +20,9 @@ const pad = (n) => String(n).padStart(2, "0");
 
 // ---------- navegação ----------
 function nav() {
-  const tabs = [["lib", "Biblioteca", S.lib.presets.length], ["sons", "Sons", S.sounds.length], ["keys", "Atalhos", Object.keys(S.slots).length], ["cfg", "Configurações", ""]];
+  const tabs = [["lib", "Biblioteca", S.lib.presets.length], ["sons", "Sons", S.sounds.length], ["keys", "Atalhos", Object.keys(S.keys || {}).filter((k) => S.keys[k] !== "busca" && S.keys[k] !== "repetir").length], ["cfg", "Configurações", ""]];
   $("nav").innerHTML = tabs.map(([id, label, n]) => '<button class="nav' + (ui.tab === id ? " on" : "") + '" data-tab="' + id + '">' + FD.svg(FD.icon[id]) + "<span>" + label + '</span><span class="n">' + n + "</span></button>").join("") +
-    '<div class="quick">Busca rápida no Premiere<span><kbd>Shift</kbd>+<kbd>Espaço</kbd></span><small>A tecla é a que você escolher em Editar › Atalhos de teclado › “ForeverDeck Busca”.</small></div>';
+    '<div class="quick">Busca rápida no Premiere<span>' + (keyOf("busca") ? FD.kbd(keyOf("busca")) : "sem tecla") + "</span><small>" + (S.prefs.keysPaused ? "Atalhos pausados (bandeja)." : "Com o Premiere na frente. Digitando num campo, a tecla digita normal.") + "</small></div>";
 }
 
 // ---------- biblioteca ----------
@@ -27,7 +34,7 @@ function libRows() {
   if (ui.chip === "video") L = L.filter((p) => !p.audio);
   if (ui.chip === "audio") L = L.filter((p) => p.audio);
   if (ui.chip === "sfx") L = L.filter((p) => S.items[p.id] && S.items[p.id].sounds && S.items[p.id].sounds.length);
-  if (ui.chip === "key") L = L.filter((p) => slotOf(p.id));
+  if (ui.chip === "key") L = L.filter((p) => keyOf(p.id));
   const fav = (p) => (S.favorites[p.id] != null ? 1 : 0), use = (p) => (S.uses[p.id] ? S.uses[p.id].n : 0);
   L.sort((a, b) => fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
   return L;
@@ -37,12 +44,12 @@ function viewLib() {
   if (!ui.sel || !presetById(ui.sel)) ui.sel = L[0] ? L[0].id : null;
   const chips = [["all", "Todos"], ["fav", "Favoritos"], ["video", "Vídeo"], ["audio", "Áudio"], ["sfx", "Com som"], ["key", "Com atalho"]];
   const rows = L.map((p, i) => {
-    const f = S.favorites[p.id] != null, sl = slotOf(p.id), it = S.items[p.id], snd = it && it.sounds && it.sounds.length;
+    const f = S.favorites[p.id] != null, sl = keyOf(p.id), it = S.items[p.id], snd = it && it.sounds && it.sounds.length;
     return '<div class="row' + (ui.anim ? " in" : "") + (ui.sel === p.id ? " on" : "") + '" style="animation-delay:' + Math.min(i, 14) * 22 + 'ms">' +
       '<button class="star' + (f ? " on" : "") + '" data-fav="' + E(p.id) + '" aria-label="' + (f ? "Tirar dos favoritos" : "Favoritar") + '">' + FD.svg(FD.icon.star, 17, 'fill="' + (f ? "currentColor" : "none") + '"') + "</button>" +
       '<button class="pick" data-sel="' + E(p.id) + '"><span class="names"><b>' + E(p.name) + "</b><small>" + E((p.folder.length ? p.folder.join(" › ") + " · " : "") + FD.fxLine(p)) + "</small></span>" +
       (snd ? '<span style="color:var(--sfx)" title="Tem som junto">' + FD.svg(FD.icon.sons, 16) + "</span>" : "") +
-      '<span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + '</span><span class="keycell">' + (sl ? "<kbd>" + pad(sl) + "</kbd>" : "") + "</span></button></div>";
+      '<span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + '</span><span class="keycell">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
   }).join("");
   const err = S.lib.error ? '<div class="empty">' + E(S.lib.error) + '<br><br><button class="btn" data-act="pickpresets">Escolher arquivo de presets</button></div>' : "";
   return '<div class="view fade"><div class="head"><div class="title"><h1>Biblioteca</h1><span class="sub">' + S.lib.presets.length + " presets lidos do Premiere" + (S.lib.version ? " " + E(S.lib.version) : "") + '</span><span class="grow"></span><button class="mini" data-act="reload">Ler de novo</button></div>' +
@@ -69,10 +76,8 @@ function detail() {
   if (ui.tab === "sons") { const s = ui.ssel && soundByPath(ui.ssel); return s ? soundDetail(s) : ""; }
   const p = presetById(ui.sel);
   if (ui.tab !== "lib" || !p) return "";
-  const it = S.items[p.id] || {}, sl = slotOf(p.id), sounds = it.sounds || [];
+  const it = S.items[p.id] || {}, sounds = it.sounds || [];
   const fx = (p.effects.length ? p.effects : [{ name: "Sem efeitos", keyframes: 0 }]).map((e) => "<div><span>" + E(e.name) + "</span><span>" + (e.keyframes ? e.keyframes + " keyframes" : "estático") + "</span></div>").join("");
-  const taken = {}; for (const k of Object.keys(S.slots)) taken[k] = presetById(S.slots[k]);
-  const opts = ['<option value="">Sem atalho</option>'].concat(Array.from({ length: 20 }, (_, i) => { const n = String(i + 1), o = taken[n]; return '<option value="' + n + '"' + (sl === n ? " selected" : "") + ">ForeverDeck " + pad(n) + (o && o.id !== p.id ? " · " + E(o.name) : "") + "</option>"; })).join("");
   const snd = sounds.map((s, i) => {
     const meta = soundByPath(s.path) || {}, trim = S.prefs.trimSilence && meta.status === "trim" && !meta.noTrim ? meta.startMs : 0;
     const v = s.volumeDb != null ? s.volumeDb : S.prefs.volumeDb;
@@ -83,8 +88,8 @@ function detail() {
       '<div class="kv"><span>Faixa</span><span><b>' + (S.prefs.audioTrack === "auto" ? "Automática" : "A" + S.prefs.audioTrack) + '</b> <span style="color:var(--muted)">· ' + (S.prefs.audioTrack === "auto" ? "abaixo do áudio do vídeo" : "desce se ocupada") + "</span></span></div></div>";
   }).join("");
   return '<div class="dwrap fade"><div class="dh"><span style="display:flex;gap:6px"><span class="k">PRESET</span><span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + "</span></span><h2>" + E(p.name) + '</h2><span class="sub">Presets › ' + E(p.folder.concat(p.name).join(" › ")) + '</span></div><div class="fx">' + fx + "</div>" +
-    '<section class="sec"><h3>Atalho</h3><select id="slot" aria-label="Atalho">' + opts + "</select>" +
-    (sl ? '<p class="hint" style="margin:0">No Premiere, em <b>Editar › Atalhos de teclado</b>, procure <b>ForeverDeck ' + pad(sl) + "</b> e coloque a tecla que quiser. Digitando num campo, a tecla continua digitando normalmente.</p>" : "") +
+    '<section class="sec"><h3>Tecla</h3><div class="row2">' + keyBtn(p.id) + "</div>" +
+    '<p class="hint" style="margin:0">Funciona com o Premiere na frente. Digitando num campo, a tecla digita normal.</p>' +
     '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' +
     '<section class="sec"><h3>Som junto</h3>' + snd + '<button class="btn ghost" data-act="addsound">' + (sounds.length ? "Adicionar variação (sorteada a cada uso)" : "Anexar som") + "</button></section></div>";
 }
@@ -113,14 +118,16 @@ function viewSons() {
 
 // ---------- atalhos ----------
 function viewKeys() {
-  const rows = Array.from({ length: 20 }, (_, i) => {
-    const n = String(i + 1), p = presetById(S.slots[n]);
-    return '<div class="krow' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 25 + 'ms"><kbd>' + pad(n) + "</kbd><span><b>" + (p ? E(p.name) : '<span style="color:var(--faint)">livre</span>') + "</b><small>" + (p ? E(FD.fxLine(p)) + (S.items[p.id] && S.items[p.id].sounds && S.items[p.id].sounds.length ? " + som" : "") : "Escolha um preset para ele na Biblioteca") + "</small></span>" + (p && S.items[p.id] && S.items[p.id].oldKey ? '<span class="old" title="Tecla que você usava no Preset Pilot: coloque ela em ForeverDeck ' + pad(n) + ' no Premiere">era <kbd>' + E(S.items[p.id].oldKey) + "</kbd></span>" : "") + (p ? '<button class="mini" data-unslot="' + n + '">Liberar</button>' : "") + "</div>";
-  }).join("");
+  const order = (x, y) => (x.length - y.length) || FD.cmp(x, y);
+  const list = Object.keys(S.keys || {}).filter((k) => S.keys[k] && S.keys[k] !== "busca" && S.keys[k] !== "repetir").sort(order);
+  const row = (id, i, sub) => '<div class="krow' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 25 + 'ms"><span><b>' + E(nameOf(id)) + "</b><small>" + sub + "</small></span>" + keyBtn(id) + "</div>";
+  const rows = list.map((k, i) => { const id = S.keys[k], p = presetById(id), it = S.items[id] || {};
+    return row(id, i + 2, p ? E(FD.fxLine(p)) + (it.sounds && it.sounds.length ? " + som" : "") + (it.oldKey ? " · veio do Preset Pilot" : "") : "Não existe mais no Premiere"); }).join("");
   const log = (S.log || []).map((l) => '<div><b class="' + (l.ok ? "good" : "bad") + '">' + (l.ok ? "OK" : "Falhou") + "</b><span>" + E(l.msg) + "</span><small>" + (l.ms ? l.ms + " ms" : "") + "</small></div>").join("");
-  return '<div class="pane scroll fade"><div class="title"><h1>Atalhos</h1><span class="sub">Ficam dentro do Premiere: digitando num campo, a tecla digita</span></div>' +
-    '<p class="hint" style="margin:0">Cada preset com atalho usa um <b>ForeverDeck 01…20</b>. No Premiere, abra <b>Editar › Atalhos de teclado</b>, procure “ForeverDeck” e coloque a tecla em cada um. Também tem <b>ForeverDeck Busca</b> (sugestão: Shift + Espaço) e <b>ForeverDeck Repetir</b> (reaplica o último).</p>' +
-    '<div style="display:flex;flex-direction:column;gap:6px">' + rows + "</div>" +
+  const warn = S.ppRunning ? '<div class="note bad">O Preset Pilot está aberto. Feche ele (perto do relógio) para as teclas não aplicarem duas vezes.</div>' : S.prefs.keysPaused ? '<div class="note">Atalhos pausados. Para voltar, desmarque “Pausar atalhos” no ícone perto do relógio.</div>' : "";
+  return '<div class="pane scroll fade"><div class="title"><h1>Atalhos</h1><span class="sub">Com o Premiere na frente · digitando num campo, a tecla digita normal</span></div>' + warn +
+    '<div style="display:flex;flex-direction:column;gap:6px">' + row("busca", 0, "Abre a busca em cima do Premiere") + row("repetir", 1, "Aplica de novo o último") + rows + "</div>" +
+    (list.length ? "" : '<p class="hint" style="margin:0">Para dar uma tecla a um preset, escolha ele na Biblioteca e clique em “Escolher tecla”.</p>') +
     "<h3>Últimas aplicações</h3>" + (log ? '<div class="log">' + log + "</div>" : '<p class="hint" style="margin:0">Nada aplicado ainda.</p>') + "</div>";
 }
 
@@ -157,10 +164,26 @@ function viewCfg() {
     '<p class="hint">by revmpt · <a href="#" data-act="diag">pasta de diagnóstico</a></p></div>';
 }
 
+// ---------- primeiros passos ----------
+// Aparece na primeira vez (e ao clicar no aviso do topo). Cada passo fica verde sozinho quando está pronto.
+function onboarding() {
+  if (!ui.ob) return "";
+  const nk = Object.keys(S.keys || {}).filter((k) => S.keys[k] !== "busca" && S.keys[k] !== "repetir").length;
+  const step = (ok, t, h, extra) => '<li class="' + (ok ? "ok" : "") + '"><i>' + (ok ? FD.svg("M5 12.5l4.5 4.5L19 7.5", 14) : "") + "</i><span><b>" + t + "</b><small>" + h + "</small>" + (extra || "") + "</span></li>";
+  return '<div class="obk"><div class="obc fade" role="dialog" aria-label="Primeiros passos"><h2>Primeiros passos</h2><p class="sub">Uma vez só. Cada passo fica verde sozinho.</p><ol>' +
+    step(S.premiere, "Abra o painel no Premiere", S.premiere ? "Premiere conectado." : "No Premiere: <b>Janela › Extensões › ForeverDeck</b>. Encaixe o painel num canto, pequeno mesmo, e deixe ele lá. Ele volta sozinho nas próximas vezes.") +
+    step(S.lib.presets.length > 0, "Seus presets", S.lib.presets.length ? S.lib.presets.length + " presets achados sozinhos." : "Não achei o arquivo de presets do Premiere.", S.lib.presets.length ? "" : '<button class="mini" data-act="pickpresets">Escolher arquivo</button>') +
+    step(nk > 0 && !S.ppRunning, "Teclas", (nk ? nk + " presets com tecla" + (S.ppImported ? ", as mesmas do Preset Pilot" : "") + "." : "Dê uma tecla aos presets na Biblioteca (“Escolher tecla”).") + (S.ppRunning ? " <b>Feche o Preset Pilot</b> (perto do relógio) para os dois não aplicarem juntos." : "") + " Funcionam com o Premiere na frente; digitando num campo, a tecla digita normal.") +
+    step(S.prefs.soundFolders.length > 0, "Sons (se quiser)", S.prefs.soundFolders.length ? S.sounds.length + " sons." : "Escolha a pasta dos seus efeitos sonoros.", S.prefs.soundFolders.length ? "" : '<button class="mini" data-act="addfolder">Escolher pasta</button>') +
+    '</ol><div class="row2" style="justify-content:flex-end"><button class="btn primary" data-act="obdone">' + (S.premiere ? "Pronto" : "Fazer depois") + "</button></div></div></div>";
+}
+
 // ---------- desenhar ----------
 function render(keepFocus) {
   if (!S) return;
-  const st = $("status"); st.className = "status" + (S.premiere ? " on" : "");
+  const st = $("status"); st.className = "status click" + (S.premiere ? " on" : ""); st.title = S.premiere ? "" : "Como abrir o painel";
+  if (ui.ob == null) ui.ob = !S.prefs.onboarded;
+  $("ob").innerHTML = onboarding();
   $("statusText").textContent = S.premiere ? "Premiere conectado" : "Abra o painel no Premiere";
   nav();
   const v = { lib: viewLib, sons: viewSons, keys: viewKeys, cfg: viewCfg }[ui.tab]();
@@ -188,6 +211,8 @@ document.addEventListener("click", async (e) => {
   const link = e.target.closest("a[data-act]"); if (link) { e.preventDefault(); if (link.dataset.act === "diag") window.fd.reveal(S.log && S.log.find((l) => l.dir) ? S.log.find((l) => l.dir).dir : ""); return; }
   const row = e.target.closest("[data-ssel]");
   if (row && !e.target.closest("button")) { ui.anim = false; ui.ssel = ui.ssel === row.dataset.ssel ? null : row.dataset.ssel; render(true); return; }
+  if (e.target.closest("#status")) { ui.ob = true; render(true); return; }
+  if (e.target.classList.contains("obk")) { ui.ob = false; render(true); return; }
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
   if (d.win) return window.fd.win(d.win);
@@ -201,7 +226,8 @@ document.addEventListener("click", async (e) => {
   if (d.attach) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).concat([{ path: d.attach, volumeDb: S.prefs.volumeDb }]); await window.fd.set("item", ui.sel, { sounds: l }); toast("Som anexado a " + presetById(ui.sel).name); return; }
   if (d.notrim) { const s = soundByPath(d.notrim); await window.fd.set("soundMeta", d.notrim, { noTrim: !s.noTrim }); return; }
   if (d.unfolder) { const l = S.prefs.soundFolders.slice(); l.splice(+d.unfolder, 1); await window.fd.set("pref", "soundFolders", l); return; }
-  if (d.unslot) { await window.fd.set("slot", S.slots[d.unslot], null); return; }
+  if (d.capture) { ui.capture = ui.capture === d.capture ? null : d.capture; render(true); return; }
+  if (d.unkey) { await window.fd.set("key", d.unkey, null); toast("Tecla tirada de " + nameOf(d.unkey)); return; }
   if (d.pref) { const key = d.pref, cur = key === "startWithWindows" ? S.startWithWindows : S.prefs[key]; await window.fd.set("pref", key, !cur); toast((cur ? "Desligado: " : "Ligado: ") + b.getAttribute("aria-label")); return; }
   switch (d.act) {
     case "reload": await window.fd.reload(); toast("Presets e sons lidos de novo"); break;
@@ -220,6 +246,7 @@ document.addEventListener("click", async (e) => {
     case "restore": { const r = await window.fd.restoreBackup(); if (r.ok) toast("Cópia salva na Área de Trabalho"); else if (!r.cancel) toast(r.error, true); break; }
     case "showpresets": window.fd.reveal(S.lib.file); break;
     case "test": { toast("Aplicando no Premiere…"); const r = await window.fd.run(ui.sel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
+    case "obdone": ui.ob = false; if (!S.prefs.onboarded) await window.fd.set("pref", "onboarded", true); render(true); break;
     case "diag": window.fd.reveal(S.log && S.log.find((l) => l.dir) ? S.log.find((l) => l.dir).dir : ""); break;
   }
 });
@@ -240,11 +267,27 @@ document.addEventListener("input", async (e) => {
 });
 document.addEventListener("change", async (e) => {
   const t = e.target;
-  if (t.id === "slot") { await window.fd.set("slot", ui.sel, t.value || null); if (t.value) toast("Preset no ForeverDeck " + pad(t.value)); return; }
   if (t.dataset.select) { const v = t.value; await window.fd.set("pref", t.dataset.select, t.dataset.select === "audioTrack" && v !== "auto" ? +v : v); return; }
   if (t.dataset.num) { await window.fd.set("pref", t.dataset.num, parseFloat(t.value) || 0); return; }
 
 });
+// gravando a tecla de um item
+document.addEventListener("keydown", async (e) => {
+  if (!ui.capture) return;
+  if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(e.key)) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = ui.capture;
+  if (e.key === "Escape") { ui.capture = null; render(true); return; }
+  const combo = FD.comboOf(e);
+  if (!combo) { toast("Essa tecla não dá. Use números, letras, F1–F12 ou Espaço, com ou sem Ctrl/Alt/Shift.", true); return; }
+  ui.capture = null;
+  const r = await window.fd.set("key", id, combo);
+  if (!r || !r.ok) { toast((r && r.error) || "Não deu para usar essa tecla.", true); render(true); return; }
+  let msg = combo + " agora é " + nameOf(id);
+  if (r.before && r.before !== id) msg += " (saiu de " + nameOf(r.before) + ")";
+  if (r.premiere && r.premiere.length) msg += ". No Premiere ela fazia: " + r.premiere.join(", ") + ". Com o Premiere na frente, vale a do ForeverDeck.";
+  toast(msg); render(true);
+}, true);
 document.addEventListener("dragstart", (e) => { const r = e.target.closest("[data-dragfile]"); if (r) { e.preventDefault(); window.fd.drag(r.dataset.dragfile); } });
 
 window.fd.onState((s) => { S = s; render(true); });

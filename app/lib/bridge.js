@@ -1,7 +1,7 @@
 "use strict";
 // Ponte com o painel do Premiere: um servidor só em 127.0.0.1.
 //  - WebSocket /panel: o painel principal fica conectado e executa os comandos do app (ExtendScript).
-//  - POST /slot/<n>: os atalhos-ponte (Janela > Extensões > ForeverDeck 01..) avisam que a tecla foi apertada.
+//  - POST /slot/<n>: antigo (atalhos-ponte do painel). As teclas agora ficam no próprio app; fica só por compatibilidade.
 const http = require("http");
 const crypto = require("crypto");
 const { EventEmitter } = require("events");

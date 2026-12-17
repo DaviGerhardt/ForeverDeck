@@ -26,7 +26,13 @@ Copy-Item (Join-Path $root 'app') (Join-Path $appDir 'resources/app') -Recurse
 $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $helperDir = Join-Path $appDir 'resources/helper'
 New-Item -ItemType Directory -Force -Path $helperDir | Out-Null
-& $csc /nologo /target:winexe /platform:x64 /optimize+ "/win32icon:$(Join-Path $root 'app/build/icon.ico')" /r:System.Web.Extensions.dll /r:System.Drawing.dll "/out:$(Join-Path $helperDir 'ForeverDeck Helper.exe')" (Join-Path $root 'helper/Helper.cs')
+# leitura do campo em foco (para a tecla digitar normal quando você está escrevendo num campo do Premiere)
+$wpf = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/WPF'
+$uia = @()
+if ((Test-Path (Join-Path $wpf 'UIAutomationClient.dll')) -and (Test-Path (Join-Path $wpf 'UIAutomationTypes.dll'))) {
+  $uia = @('/define:UIA', "/r:$(Join-Path $wpf 'UIAutomationClient.dll')", "/r:$(Join-Path $wpf 'UIAutomationTypes.dll')", "/r:$(Join-Path $wpf 'WindowsBase.dll')")
+} else { Write-Warning 'UIAutomation nao encontrado: o ajudante usa so o cursor de texto' }
+& $csc /nologo /target:winexe /platform:x64 /optimize+ @uia "/win32icon:$(Join-Path $root 'app/build/icon.ico')" /r:System.Web.Extensions.dll /r:System.Drawing.dll "/out:$(Join-Path $helperDir 'ForeverDeck Helper.exe')" (Join-Path $root 'helper/Helper.cs')
 if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o ajudante (codigo $LASTEXITCODE)." }
 
 # painel do Premiere (o instalador copia para a pasta de extensões)

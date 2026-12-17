@@ -90,6 +90,33 @@ t("atualizações: compara versões", () => {
   assert.ok(newer("v0.1.3", "0.1.2") && newer("0.2.0", "0.1.9") && newer("1.0.0", "0.9.9"));
   assert.ok(!newer("v0.1.2", "0.1.2") && !newer("0.1.1", "0.1.2"));
 });
+t("teclas: nomes, códigos do Windows, migração e aviso do que a tecla fazia no Premiere", () => {
+  const K = require(path.join(app, "keys"));
+  assert.strictEqual(K.normalize("alt + 2"), "Alt+2");
+  assert.strictEqual(K.normalize("Shift+Space"), "Shift+Espaço");
+  assert.strictEqual(K.normalize("shift+ctrl+k"), "Ctrl+Shift+K");
+  assert.strictEqual(K.normalize("Backspace"), "");
+  assert.strictEqual(K.normalize("Delete"), "");
+  assert.deepStrictEqual(K.toVk("Alt+2"), [0x32, K.ALT]);
+  assert.deepStrictEqual(K.toVk("Shift+Espaço"), [0x20, K.SHIFT]);
+  assert.strictEqual(K.fromVk(0x30, 0), "0");
+  assert.strictEqual(K.fromVk(0x74, K.CTRL), "Ctrl+F5");
+  // config antiga (ForeverDeck 01..20 com a tecla do Preset Pilot anotada) vira tecla de verdade; a busca ganha Shift+Espaço
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fdk-"));
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ slots: { 1: "p:a", 2: "p:b", 3: "p:c" }, items: { "p:a": { oldKey: "2" }, "p:b": { oldKey: "Alt+1" }, "p:c": {} } }));
+  const c = Config.create(dir).data;
+  assert.deepStrictEqual(c.keys, { "2": "p:a", "Alt+1": "p:b", "Shift+Espaço": "busca" });
+  assert.ok(!Object.values(c.keys).includes("p:c"));
+  // nunca inventa tecla: a 1 fica de fora
+  assert.ok(!c.keys["1"]);
+  const kys = require(path.join(app, "kys"));
+  const sample = '<item.1 Version="1"><virtualkey>2147483698</virtualkey><modifier.ctrl>false</modifier.ctrl><modifier.alt>false</modifier.alt><modifier.shift>false</modifier.shift><commandname>cmd.multicam.choosenocut.camera2</commandname></item.1>' +
+    '<item.2 Version="1"><virtualkey>1</virtualkey><modifier.ctrl>false</modifier.ctrl><modifier.alt>false</modifier.alt><modifier.shift>true</modifier.shift><commandname>cmd.transport.play.fat</commandname></item.2>' +
+    '<item.3 Version="1"><commandname>cmd.search.openintimeline</commandname></item.3>';
+  const l = kys.parse(sample);
+  assert.deepStrictEqual(l.map((x) => x.combo), ["2", "Shift+Espaço"]);
+  assert.strictEqual(kys.pretty(l[0].cmd), "Câmera 2 do multicam");
+});
 // ---------- simulação do Premiere: nenhuma tecla que apaga, nunca ----------
 const { Applier } = require(path.join(app, "apply"));
 function fakeRun(scn) {
