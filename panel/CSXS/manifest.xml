@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- ForeverDeck - by revmpt. O painel principal conversa com o app; os "ForeverDeck 01..20", "Busca" e "Repetir"
      sao os atalhos-ponte: com uma tecla no Premiere (Editar > Atalhos de teclado) eles avisam o app e fecham. -->
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.revmpt.foreverdeck" ExtensionBundleVersion="0.1.2" ExtensionBundleName="ForeverDeck" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.revmpt.foreverdeck" ExtensionBundleVersion="0.1.3" ExtensionBundleName="ForeverDeck" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.revmpt.foreverdeck.panel" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot01" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot02" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot03" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot04" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot05" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot06" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot07" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot08" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot09" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot10" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot11" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot12" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot13" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot14" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot15" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot16" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot17" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot18" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot19" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.slot20" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.busca" Version="0.1.2"/>
-    <Extension Id="com.revmpt.foreverdeck.repetir" Version="0.1.2"/>
+    <Extension Id="com.revmpt.foreverdeck.panel" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot01" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot02" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot03" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot04" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot05" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot06" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot07" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot08" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot09" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot10" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot11" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot12" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot13" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot14" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot15" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot16" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot17" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot18" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot19" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.slot20" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.busca" Version="0.1.3"/>
+    <Extension Id="com.revmpt.foreverdeck.repetir" Version="0.1.3"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList><Host Name="PPRO" Version="[22.0,99.9]"/></HostList>

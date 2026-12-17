@@ -88,6 +88,8 @@ Name: "{autodesktop}\ForeverDeck"; Filename: "{app}\ForeverDeck.exe"; WorkingDir
 
 [Run]
 Filename: "{app}\ForeverDeck.exe"; Description: "Abrir o ForeverDeck agora"; Flags: nowait postinstall skipifsilent
+; atualização automática: abre o app de novo, na bandeja
+Filename: "{app}\ForeverDeck.exe"; Parameters: "--hidden"; Flags: nowait runasoriginaluser; Check: Relancar
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
@@ -113,7 +115,11 @@ begin
   Result := '';
   while PremiereAberto() do
   begin
-    if WizardSilent() then Break;
+    if WizardSilent() then
+    begin
+      Result := 'Premiere aberto: a atualização fica para quando ele fechar.';
+      Exit;
+    end;
     if MsgBox('O Premiere Pro está aberto.' + #13#10 + #13#10 + 'Feche o Premiere e clique em OK para continuar a instalação.', mbInformation, MB_OKCANCEL) = IDCANCEL then
     begin
       Result := 'Instalação cancelada: feche o Premiere Pro e rode o instalador de novo.';
@@ -121,6 +127,11 @@ begin
     end;
   end;
   FecharApp();
+end;
+
+function Relancar(): Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
 end;
 
 function InitializeUninstall(): Boolean;

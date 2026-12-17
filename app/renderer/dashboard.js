@@ -14,7 +14,7 @@ const pad = (n) => String(n).padStart(2, "0");
 function nav() {
   const tabs = [["lib", "Biblioteca", S.lib.presets.length], ["sons", "Sons", S.sounds.length], ["keys", "Atalhos", Object.keys(S.slots).length], ["cfg", "Configurações", ""]];
   $("nav").innerHTML = tabs.map(([id, label, n]) => '<button class="nav' + (ui.tab === id ? " on" : "") + '" data-tab="' + id + '">' + FD.svg(FD.icon[id]) + "<span>" + label + '</span><span class="n">' + n + "</span></button>").join("") +
-    '<div class="quick">Busca rápida no Premiere<span><kbd>Shift</kbd>+<kbd>Espaço</kbd></span><small>Registre em Editar › Atalhos de teclado › “ForeverDeck Busca”.</small></div>';
+    '<div class="quick">Busca rápida no Premiere<span><kbd>Shift</kbd>+<kbd>Espaço</kbd></span><small>A tecla é a que você escolher em Editar › Atalhos de teclado › “ForeverDeck Busca”.</small></div>';
 }
 
 // ---------- biblioteca ----------
@@ -63,16 +63,13 @@ function detail() {
       '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '"></div>' +
       (trim ? '<span class="trim">Silêncio inicial cortado · ' + trim + " ms</span>" : meta.status === "check" ? '<span class="trim">Começo baixinho: não corta</span>' : "") +
       '<label class="vol"><span><span>Volume</span><b>' + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-vol="' + i + '"></label>' +
-      '<div class="kv"><span>Faixa</span><span><b>A' + S.prefs.audioTrack + '</b> <span style="color:var(--muted)">· desce se ocupada</span></span></div></div>';
+      '<div class="kv"><span>Faixa</span><span><b>' + (S.prefs.audioTrack === "auto" ? "Automática" : "A" + S.prefs.audioTrack) + '</b> <span style="color:var(--muted)">· ' + (S.prefs.audioTrack === "auto" ? "abaixo do áudio do vídeo" : "desce se ocupada") + "</span></span></div></div>";
   }).join("");
-  const tg = [["cut", "Clipe que começa na agulha", "Direita do corte: o padrão pra kill"], ["sel", "Clipe selecionado", "Qualquer clipe que você marcou"], ["mouse", "Clipe sob o mouse", "Como no método antigo, sem calibrar"]];
-  const cur = it.target || S.prefs.target;
   return '<div class="dwrap fade"><div class="dh"><span style="display:flex;gap:6px"><span class="k">PRESET</span><span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + "</span></span><h2>" + E(p.name) + '</h2><span class="sub">Presets › ' + E(p.folder.concat(p.name).join(" › ")) + '</span></div><div class="fx">' + fx + "</div>" +
     '<section class="sec"><h3>Atalho</h3><select id="slot" aria-label="Atalho">' + opts + "</select>" +
     (sl ? '<p class="hint" style="margin:0">No Premiere, em <b>Editar › Atalhos de teclado</b>, procure <b>ForeverDeck ' + pad(sl) + "</b> e coloque a tecla que quiser. Digitando num campo, a tecla continua digitando normalmente.</p>" : "") +
     '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' +
-    '<section class="sec"><h3>Som junto</h3>' + snd + '<button class="btn ghost" data-act="addsound">' + (sounds.length ? "Adicionar variação (sorteada a cada uso)" : "Anexar som") + "</button></section>" +
-    '<section class="sec"><h3>Aplicar em</h3><div class="targets">' + tg.map(([id, l, h]) => '<button class="tgt' + (cur === id ? " on" : "") + '" data-target="' + id + '"><b>' + l + "</b><small>" + h + "</small></button>").join("") + "</div></section></div>";
+    '<section class="sec"><h3>Som junto</h3>' + snd + '<button class="btn ghost" data-act="addsound">' + (sounds.length ? "Adicionar variação (sorteada a cada uso)" : "Anexar som") + "</button></section></div>";
 }
 
 // ---------- sons ----------
@@ -113,29 +110,32 @@ function viewKeys() {
 // ---------- configurações ----------
 function tgl(key, label, hint, on) { return '<div class="opt"><span><b>' + label + "</b><small>" + hint + '</small></span><button class="tg' + (on ? " on" : "") + '" aria-label="' + label + '" aria-pressed="' + !!on + '" data-pref="' + key + '"><i></i></button></div>'; }
 function sel(key, label, hint, val, options) { return '<div class="opt"><span><b>' + label + "</b><small>" + hint + '</small></span><select data-select="' + key + '" aria-label="' + label + '">' + options.map(([v, l]) => '<option value="' + v + '"' + (String(val) === String(v) ? " selected" : "") + ">" + l + "</option>").join("") + "</select></div>"; }
+function updateRow() {
+  const U = S.update || {}, v = E(U.version || "");
+  const txt = { checking: "Procurando…", uptodate: "Você está na versão mais nova", available: "Versão " + v + " disponível", downloading: "Baixando a versão " + v + "… " + (U.progress || 0) + "%",
+    ready: "Versão " + v + " pronta: entra sozinha quando você fechar o Premiere", installing: "Instalando…", skipped: "Versão " + v + " pulada", error: E(U.error || "") }[U.status] || "Versão " + E(S.version);
+  const btn = U.status === "ready" ? '<button class="btn" data-act="upinstall">Instalar agora</button><button class="btn" data-act="upskip">Pular esta versão</button>'
+    : U.status === "available" ? '<button class="btn" data-act="upcheck">Baixar</button><button class="btn" data-act="upskip">Pular esta versão</button>'
+    : '<button class="btn" data-act="upcheck"' + (U.status === "checking" || U.status === "downloading" ? " disabled" : "") + ">Procurar atualização</button>";
+  return '<div class="opt"><span><b>ForeverDeck ' + E(S.version) + "</b><small>" + txt + "</small></span>" + btn + "</div>";
+}
 function viewCfg() {
   const P = S.prefs;
-  const vt = [["auto", "A de cima que tiver clipe"]].concat(Array.from({ length: 8 }, (_, i) => [String(i + 1), "V" + (i + 1)]));
-  const at = Array.from({ length: 8 }, (_, i) => [String(i + 1), "A" + (i + 1)]);
+  const at = [["auto", "Automático (abaixo do áudio do vídeo)"]].concat(Array.from({ length: 8 }, (_, i) => [String(i + 1), "A partir da A" + (i + 1)]));
+  const file = S.lib.file ? S.lib.file.split(/[\\/]/).slice(-4).join(" › ") : "";
   const groups = [
     ["Geral", tgl("startWithWindows", "Iniciar com o Windows", "Desligado por padrão", S.startWithWindows) + tgl("startHidden", "Iniciar escondido na bandeja", "Fica só o ícone perto do relógio", P.startHidden)],
-    ["Presets", '<div class="opt"><span><b>Arquivo de presets</b><small style="word-break:break-all">' + (S.lib.file ? (P.presetFile ? "Escolhido à mão · " : "Achado sozinho · ") + E(S.lib.file) : "Nenhum encontrado") + '</small></span>' +
-      (S.lib.file ? '<button class="btn" data-act="showpresets">Mostrar</button>' : "") + '<button class="btn" data-act="pickpresets">Escolher</button>' +
-      (P.presetFile ? '<button class="btn" data-act="autopresets">Automático</button>' : "") + "</div>" +
-      '<div class="opt"><span><b>Recuperar backup</b><small>O ForeverDeck guarda as 10 últimas versões dos seus presets. A cópia vai para a Área de Trabalho; no Premiere: painel Effects › menu ≡ › Importar predefinições.</small></span><button class="btn" data-act="restore">Recuperar</button></div>'],
-    ["Busca e aplicação", sel("target", "Onde aplicar por padrão", "Cada preset pode ter o seu", P.target, [["cut", "Clipe que começa na agulha"], ["sel", "Clipe selecionado"], ["mouse", "Clipe sob o mouse"]]) +
-      sel("videoTrack", "Faixa de vídeo-alvo", "Usada no modo “começa na agulha”", P.videoTrack, vt) +
-      sel("applyMethod", "Como aplicar no painel Effects", "Se um não funcionar no seu Premiere, teste o outro", P.applyMethod, [["dblclick", "Duplo clique no preset"], ["drag-ec", "Arrastar para o Effect Controls"]]) +
-      '<div class="opt"><span><b>Posição da busca do painel Effects</b><small>A partir do canto do painel, em pixels a 100%. Só mexa se o teste pedir.</small></span><input class="num" type="number" data-sc="x" value="' + P.searchClick.x + '" aria-label="X"><input class="num" type="number" data-sc="y" value="' + P.searchClick.y + '" aria-label="Y"></div>' +
-      tgl("globalPalette", "Shift + Espaço pelo Windows (teste)", "Só para testar sem registrar no Premiere: atrapalha a digitação", P.globalPalette)],
-    ["Sons", sel("audioTrack", "Faixa de áudio inicial", "Se estiver ocupada, desce para a próxima", P.audioTrack, at) +
-      '<div class="opt"><span><b>Volume padrão</b><small>Cada som pode ter o seu</small></span><input class="num" type="number" step="0.5" min="-30" max="6" data-num="volumeDb" value="' + P.volumeDb + '" aria-label="Volume padrão em dB"></div>' +
-      tgl("trimSilence", "Cortar silêncio inicial", "Na dúvida, não corta: começos baixinhos ficam intactos", P.trimSilence)],
-    ["Diagnóstico (versão de teste)", tgl("keepShots", "Guardar as capturas de cada aplicação", "Ajuda a entender um erro. Desligado, só guarda quando falha.", P.keepShots) +
-      '<div class="opt"><span><b>Pasta de diagnóstico</b><small>Mande essa pasta se algo der errado</small></span><button class="btn" data-act="diag">Abrir</button></div>']
+    ["Aplicação", sel("target", "Onde aplicar", "Automático: o clipe selecionado na agulha; sem seleção, o que começa no corte (o de cima)", P.target, [["auto", "Automático"], ["mouse", "Clipe sob o mouse"]])],
+    ["Sons", '<div class="opt"><span><b>Volume padrão</b><small>Cada som pode ter o seu</small></span><input class="num" type="number" step="0.5" min="-30" max="6" data-num="volumeDb" value="' + P.volumeDb + '" aria-label="Volume padrão em dB"></div>' +
+      tgl("trimSilence", "Cortar silêncio inicial", "Na dúvida, não corta: começos baixinhos ficam intactos", P.trimSilence) +
+      sel("audioTrack", "Faixa dos sons", "Automático nunca usa faixa com áudio do jogo, microfone ou Discord", String(P.audioTrack), at)],
+    ["Presets", '<div class="opt"><span><b>' + (S.lib.file ? S.lib.presets.length + " presets" + (P.presetFile ? " · escolhido à mão" : " · achado sozinho") : "Nenhum arquivo de presets") + '</b><small title="' + E(S.lib.file || "") + '">' + E(file) + "</small></span>" +
+      '<button class="btn" data-act="pickpresets">Trocar</button>' + (P.presetFile ? '<button class="btn" data-act="autopresets">Automático</button>' : "") + "</div>" +
+      '<div class="opt"><span><b>Recuperar backup</b><small>As 10 últimas versões dos seus presets ficam guardadas</small></span><button class="btn" data-act="restore">Recuperar</button></div>'],
+    ["Atualizações", updateRow() + tgl("autoUpdate", "Atualizar sozinho", "Baixa em segundo plano e instala quando o Premiere fechar", P.autoUpdate)]
   ];
   return '<div class="pane scroll fade"><h1>Configurações</h1>' + groups.map(([t, h], i) => '<section class="group' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 50 + 'ms"><h2>' + t + "</h2>" + h + "</section>").join("") +
-    '<p class="hint">ForeverDeck ' + E(S.version) + " · by revmpt</p></div>";
+    '<p class="hint">by revmpt · <a href="#" data-act="diag">pasta de diagnóstico</a></p></div>';
 }
 
 // ---------- desenhar ----------
@@ -173,7 +173,6 @@ document.addEventListener("click", async (e) => {
   if (d.chip) return go(() => { ui.chip = d.chip; });
   if (d.sel) { ui.sel = d.sel; return render(true); }
   if (d.fav) { await window.fd.set("fav", d.fav, S.favorites[d.fav] == null); return; }
-  if (d.target) { await window.fd.set("item", ui.sel, { target: d.target }); return; }
   if (d.play) return FD.preview(d.play, +d.start, +d.db);
   if (d.unsound) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).slice(); l.splice(+d.unsound, 1); await window.fd.set("item", ui.sel, { sounds: l }); return; }
   if (d.attach) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).concat([{ path: d.attach, volumeDb: S.prefs.volumeDb }]); await window.fd.set("item", ui.sel, { sounds: l }); toast("Som anexado a " + presetById(ui.sel).name); return; }
@@ -187,6 +186,9 @@ document.addEventListener("click", async (e) => {
     case "addfolder": { const f = await window.fd.pickFolder(); if (f && S.prefs.soundFolders.indexOf(f) < 0) await window.fd.set("pref", "soundFolders", S.prefs.soundFolders.concat([f])); break; }
     case "pickpresets": { const f = await window.fd.pickPresets(); if (f) { await window.fd.set("pref", "presetFile", f); const n = await window.fd.state(); toast(n.lib.error ? n.lib.error : n.lib.presets.length + " presets lidos", !!n.lib.error); } break; }
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
+    case "upcheck": { const r = await window.fd.update("check"); if (r.status === "uptodate") toast("Você está na versão mais nova"); else if (r.status === "error") toast(r.error, true); break; }
+    case "upinstall": { const r = await window.fd.update("install"); if (!r.ok) toast(r.error, true); break; }
+    case "upskip": await window.fd.update("skip"); toast("Essa versão não vai mais aparecer"); break;
     case "restore": { const r = await window.fd.restoreBackup(); if (r.ok) toast("Cópia salva na Área de Trabalho"); else if (!r.cancel) toast(r.error, true); break; }
     case "showpresets": window.fd.reveal(S.lib.file); break;
     case "test": { toast("Aplicando no Premiere…"); const r = await window.fd.run(ui.sel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
@@ -205,9 +207,9 @@ document.addEventListener("input", async (e) => {
 document.addEventListener("change", async (e) => {
   const t = e.target;
   if (t.id === "slot") { await window.fd.set("slot", ui.sel, t.value || null); if (t.value) toast("Preset no ForeverDeck " + pad(t.value)); return; }
-  if (t.dataset.select) { const v = t.value; await window.fd.set("pref", t.dataset.select, /^(audioTrack)$/.test(t.dataset.select) ? +v : v); return; }
+  if (t.dataset.select) { const v = t.value; await window.fd.set("pref", t.dataset.select, t.dataset.select === "audioTrack" && v !== "auto" ? +v : v); return; }
   if (t.dataset.num) { await window.fd.set("pref", t.dataset.num, parseFloat(t.value) || 0); return; }
-  if (t.dataset.sc) { const sc = Object.assign({}, S.prefs.searchClick); sc[t.dataset.sc] = parseInt(t.value, 10) || 0; await window.fd.set("pref", "searchClick", sc); }
+
 });
 document.addEventListener("dragstart", (e) => { const r = e.target.closest("[data-dragfile]"); if (r) { e.preventDefault(); window.fd.drag(r.dataset.dragfile); } });
 

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("fd", {
   pickFolder: () => ipcRenderer.invoke("pickFolder"),
   pickPresets: () => ipcRenderer.invoke("pickPresets"),
   restoreBackup: () => ipcRenderer.invoke("restoreBackup"),
+  update: (what) => ipcRenderer.invoke("update", what),
   reveal: (p) => ipcRenderer.invoke("reveal", p),
   reload: () => ipcRenderer.invoke("reload"),
   drag: (file) => ipcRenderer.send("drag", file),

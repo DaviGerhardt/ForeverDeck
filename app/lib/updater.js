@@ -1,0 +1,92 @@
+"use strict";
+// Atualizações pelo GitHub (Releases do ForeverDeck). Sem cache: o instalador vai para a pasta temporária
+// e é apagado depois. Instala só com o Premiere fechado, para nunca atrapalhar uma edição.
+const E = () => require("electron"); // só dentro do app (os testes rodam sem ele)
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const crypto = require("crypto");
+const { spawn } = require("child_process");
+const { EventEmitter } = require("events");
+
+const REPO = "DaviGerhardt/ForeverDeck";
+const num = (v) => String(v).replace(/^v/, "").split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+function newer(a, b) { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+
+class Updater extends EventEmitter {
+  constructor({ config, isPremiereOpen }) {
+    super();
+    this.config = config; this.isPremiereOpen = isPremiereOpen;
+    this.state = { status: "idle", version: "", notes: "", error: "", checkedAt: 0, progress: 0 };
+    this.file = ""; this.timer = null; this.waitTimer = null;
+  }
+  get prefs() { return this.config.data.prefs; }
+  set(patch) { Object.assign(this.state, patch); this.emit("state", this.state); }
+  start() {
+    setTimeout(() => this.check(false), 25e3);
+    this.timer = setInterval(() => this.check(false), 6 * 3600e3);
+  }
+  // manual = clicou em "Procurar atualização" (mostra o resultado e ignora o "pular esta versão")
+  async check(manual) {
+    if (!manual && !this.prefs.autoUpdate) return;
+    if (["checking", "downloading", "installing"].includes(this.state.status)) return;
+    this.set({ status: "checking", error: "" });
+    try {
+      const res = await E().net.fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10", { headers: { Accept: "application/vnd.github+json", "User-Agent": "ForeverDeck" } });
+      if (!res.ok) throw new Error("GitHub respondeu " + res.status);
+      const list = (await res.json()).filter((r) => !r.draft);
+      let best = null;
+      for (const r of list) {
+        const asset = (r.assets || []).find((a) => /^ForeverDeck-Setup-v[\d.]+\.exe$/.test(a.name));
+        if (asset && (!best || newer(r.tag_name, best.tag_name))) best = Object.assign({}, r, { asset });
+      }
+      const cur = E().app.getVersion();
+      if (!best || !newer(best.tag_name, cur)) { this.set({ status: "uptodate", version: cur, checkedAt: Date.now() }); return; }
+      const v = best.tag_name.replace(/^v/, "");
+      if (!manual && this.prefs.skipVersion === v) { this.set({ status: "skipped", version: v, checkedAt: Date.now() }); return; }
+      this.release = best;
+      this.set({ status: "available", version: v, notes: String(best.body || "").slice(0, 600), checkedAt: Date.now() });
+      if (this.prefs.autoUpdate || manual) await this.download();
+    } catch (e) {
+      this.set({ status: "error", error: "Não consegui procurar atualização (" + e.message + ").", checkedAt: Date.now() });
+    }
+  }
+  async download() {
+    const a = this.release && this.release.asset; if (!a) return;
+    if (!/^https:\/\/github\.com\/DaviGerhardt\/ForeverDeck\/releases\/download\//.test(a.browser_download_url)) throw new Error("endereço inesperado");
+    this.set({ status: "downloading", progress: 0 });
+    const out = path.join(os.tmpdir(), a.name);
+    const res = await E().net.fetch(a.browser_download_url, { headers: { "User-Agent": "ForeverDeck" } });
+    if (!res.ok) throw new Error("download respondeu " + res.status);
+    const total = Number(res.headers.get("content-length")) || a.size || 0;
+    const reader = res.body.getReader(); const chunks = []; let got = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(Buffer.from(value)); got += value.length; if (total) this.set({ progress: Math.round((got / total) * 100) }); }
+    const buf = Buffer.concat(chunks);
+    if (a.size && buf.length !== a.size) throw new Error("download incompleto");
+    if (a.digest && /^sha256:/.test(a.digest)) { const h = crypto.createHash("sha256").update(buf).digest("hex"); if ("sha256:" + h !== a.digest) throw new Error("arquivo diferente do publicado"); }
+    fs.writeFileSync(out, buf);
+    this.file = out;
+    this.set({ status: "ready", progress: 100 });
+    this.whenPremiereClosed();
+  }
+  // espera o Premiere fechar e instala sozinho (o app fecha, atualiza e abre de novo)
+  whenPremiereClosed() {
+    clearInterval(this.waitTimer);
+    const tryNow = async () => { if (!(await this.isPremiereOpen())) { clearInterval(this.waitTimer); this.install(); } };
+    this.waitTimer = setInterval(tryNow, 30e3); tryNow();
+  }
+  async installNow() {
+    if (this.state.status !== "ready") return { ok: false, error: "Nada para instalar." };
+    if (await this.isPremiereOpen()) return { ok: false, error: "Feche o Premiere: a atualização entra sozinha quando ele fechar." };
+    this.install(); return { ok: true };
+  }
+  install() {
+    if (!this.file || !fs.existsSync(this.file)) return;
+    this.set({ status: "installing" });
+    // o instalador fecha o ForeverDeck, atualiza app e painel, e abre o app de novo (o app apaga o instalador da pasta temporária ao abrir)
+    spawn(this.file, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  }
+  skip() { if (this.state.version) { this.prefs.skipVersion = this.state.version; this.config.save(); this.set({ status: "skipped" }); clearInterval(this.waitTimer); } }
+}
+
+module.exports = { Updater, newer };

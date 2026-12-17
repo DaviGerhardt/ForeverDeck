@@ -112,3 +112,9 @@ select,.num{height:36px;border-radius:9px;background:#1b1e25;border:1px solid #2
 .log small{color:var(--faint);margin-left:auto;white-space:nowrap}
 #toast>div{position:absolute;left:50%;bottom:24px;padding:11px 18px;border-radius:12px;background:#1f232b;border:1px solid #2f3440;box-shadow:0 14px 34px -10px rgba(0,0,0,.6);font-weight:550;font-size:13px;animation:toast 3s var(--ease) both;max-width:70%}
 #toast>div.bad{border-color:#5a2b2b}
+.opt .btn{height:34px;padding:0 13px;font-size:12.5px;flex:none}
+.opt .btn + .btn{margin-left:-6px}
+.opt small{overflow:hidden;text-overflow:ellipsis}
+.btn[disabled]{opacity:.5;pointer-events:none}
+.hint a{color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.hint a:hover{color:var(--fg)}

@@ -1,7 +1,7 @@
 "use strict";
 // ForeverDeck - by revmpt
 // App da bandeja: lê os presets e os sons, mostra a dashboard e a busca, e conversa com o painel do Premiere.
-const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, screen, globalShortcut } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, screen } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const presets = require("./lib/presets");
@@ -10,6 +10,7 @@ const Config = require("./lib/config");
 const { Bridge } = require("./lib/bridge");
 const { Helper } = require("./lib/helper");
 const { Applier } = require("./lib/apply");
+const { Updater } = require("./lib/updater");
 
 app.setName("ForeverDeck");
 app.setAppUserModelId("com.revmpt.foreverdeck");
@@ -19,7 +20,10 @@ app.setPath("sessionData", path.join(DATA, "sessao"));
 // leve: sem cache de navegador crescendo com o tempo
 app.commandLine.appendSwitch("disable-http-cache");
 app.commandLine.appendSwitch("disk-cache-size", "1");
-app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+// memória: sem processo de reserva, sem cache de páginas, rede dentro do processo principal, sem recursos de navegador que não usamos
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion,SpareRendererForSitePerProcess,BackForwardCache,MediaRouter,DialMediaRouteProvider,AutofillServerCommunication,OptimizationHints,Translate,InterestFeedContentSuggestions,HardwareMediaKeyHandling");
+app.commandLine.appendSwitch("enable-features", "NetworkServiceInProcess");
+app.commandLine.appendSwitch("disable-site-isolation-trials");
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
@@ -32,7 +36,17 @@ const C = config.data;
 const bridge = new Bridge();
 const helper = new Helper(HELPER);
 let applier = null;
-let tray = null, dash = null, palette = null, analyzer = null;
+const updater = new Updater({ config, isPremiereOpen: async () => { try { return !!(await helper.cmd("premiere")).found; } catch (e) { return true; } } });
+updater.on("state", (st) => { push(); if (st.status === "ready" && tray) try { tray.displayBalloon({ title: "ForeverDeck", content: "Versão " + st.version + " baixada. Ela entra sozinha quando você fechar o Premiere." }); } catch (e) {} });
+ipcMain.handle("update", async (e, what) => {
+  if (what === "check") { await updater.check(true); return updater.state; }
+  if (what === "install") return updater.installNow();
+  if (what === "skip") { updater.skip(); return updater.state; }
+  return updater.state;
+});
+// instaladores de atualização que ficaram na pasta temporária
+try { const tmp = require("os").tmpdir(); for (const f of fs.readdirSync(tmp)) if (/^ForeverDeck-Setup-v[\d.]+\.exe$/.test(f)) try { fs.unlinkSync(path.join(tmp, f)); } catch (e) {} } catch (e) {}
+let tray = null, dash = null, palette = null, analyzer = null, paletteIdle = null;
 let lib = { presets: [], folders: [], file: "", error: "" };
 let sfx = [];
 let lastLog = [];
@@ -152,7 +166,7 @@ function state() {
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
     prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, items: C.items, soundMeta: C.soundMeta,
-    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog
+    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state
   };
 }
 function push() { for (const w of [dash, palette]) if (w && !w.isDestroyed()) w.webContents.send("state", state()); }
@@ -166,7 +180,7 @@ async function insertSound(file, at, volumeDb) {
   const meta = C.soundMeta[file] || {};
   const start = C.prefs.trimSilence && !meta.noTrim && s.status === "trim" ? s.startMs : 0;
   const db = volumeDb != null ? volumeDb : (meta.volumeDb != null ? meta.volumeDb : C.prefs.volumeDb);
-  const r = await bridge.call("fd_sound", [file, at == null ? -1 : at, start || 0, s.durMs || 0, C.prefs.audioTrack, db]);
+  const r = await bridge.call("fd_sound", [file, at == null ? -1 : at, start || 0, s.durMs || 0, String(C.prefs.audioTrack), db]);
   if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
   return r;
 }
@@ -198,7 +212,7 @@ async function run(id, opts) {
     } else if (id.startsWith("e:")) {
       const name = id.slice(2);
       const e = effectList().find((x) => x.id === id);
-      const tg = await bridge.call("fd_target", [C.prefs.target === "mouse" ? "sel" : C.prefs.target, String(C.prefs.videoTrack), e && e.audio ? "audio" : "video"]);
+      const tg = await bridge.call("fd_target", ["auto", "auto", e && e.audio ? "audio" : "video"]);
       if (!tg.ok) throw new Error(tg.err);
       const r = await bridge.call("fd_effect", [name, e && e.audio ? "audio" : "video"]);
       if (!r.ok) throw new Error(r.err);
@@ -238,7 +252,8 @@ ipcMain.handle("set", (e, what, a, b) => {
     case "pref":
       C.prefs[a] = b;
       if (a === "startWithWindows") app.setLoginItemSettings({ openAtLogin: !!b, args: ["--hidden"] });
-      if (a === "globalPalette") setupGlobal();
+      if (a === "audioTrack") C.prefs.audioTrackSet = b !== "auto";
+      if (a === "autoUpdate" && b) updater.check(false);
       if (a === "soundFolders") loadSounds();
       if (a === "presetFile") loadPresets();
       break;
@@ -295,6 +310,8 @@ async function showPalette() {
     palette = new BrowserWindow(winOpts({ width: 700, height: 600, frame: false, transparent: true, backgroundColor: "#00000000", resizable: false, show: false, skipTaskbar: true, alwaysOnTop: true, title: "ForeverDeck Busca" }));
     palette.loadFile(path.join(__dirname, "renderer", "palette.html"));
     palette.on("blur", () => { if (palette && palette.isVisible()) { palette.webContents.send("palette:hide"); setTimeout(() => palette && palette.hide(), 140); } });
+    palette.on("hide", () => { clearTimeout(paletteIdle); paletteIdle = setTimeout(() => { if (palette && !palette.isDestroyed() && !palette.isVisible()) { palette.destroy(); palette = null; } }, 10 * 60e3); });
+    palette.on("show", () => clearTimeout(paletteIdle));
     await new Promise((r) => palette.webContents.once("did-finish-load", r));
   }
   let rect = null;
@@ -330,18 +347,6 @@ ipcMain.handle("palette:run", async (e, id, opts) => {
 });
 ipcMain.on("palette:close", () => { if (palette) palette.hide(); });
 
-// atalho global só para testes (o normal é a tecla registrada dentro do Premiere)
-let fgTimer = null, globalOn = false;
-function setupGlobal() {
-  clearInterval(fgTimer); if (globalOn) { globalShortcut.unregister("Shift+Space"); globalOn = false; }
-  if (!C.prefs.globalPalette) return;
-  fgTimer = setInterval(async () => {
-    let on = false; try { const f = await helper.cmd("fg"); on = /^Adobe Premiere Pro/i.test(f.exe || ""); } catch (e) {}
-    if (on && !globalOn) globalOn = globalShortcut.register("Shift+Space", () => showPalette());
-    if (!on && globalOn) { globalShortcut.unregister("Shift+Space"); globalOn = false; }
-  }, 350);
-}
-
 // ---------- bandeja ----------
 function updateTray() {
   if (!tray) return;
@@ -368,8 +373,9 @@ app.whenReady().then(() => {
   bridge.on("error", (e) => note({ ok: false, at: Date.now(), msg: "A porta do ForeverDeck está ocupada (" + e.code + "). Outro ForeverDeck aberto?" }));
   bridge.start();
   loadPresets(); loadSounds();
-  createTray(); setupGlobal();
+  createTray();
+  updater.start();
   const hidden = process.argv.includes("--hidden") || (C.prefs.startHidden && app.getLoginItemSettings().wasOpenedAtLogin);
   if (!hidden) showDash();
 });
-app.on("will-quit", () => { try { globalShortcut.unregisterAll(); } catch (e) {} helper.stop(); config.save(true); });
+app.on("will-quit", () => { helper.stop(); config.save(true); });

@@ -44,7 +44,14 @@ t("configurações: padrões seguros", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fd-"));
   const c = Config.create(dir);
   assert.strictEqual(c.data.prefs.startWithWindows, false);
-  assert.strictEqual(c.data.prefs.target, "cut");
+  assert.strictEqual(c.data.prefs.target, "auto");
+  assert.strictEqual(c.data.prefs.audioTrack, "auto");
+  // configurações da versão antiga viram o automático
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), "fd-"));
+  fs.writeFileSync(path.join(d2, "config.json"), JSON.stringify({ prefs: { target: "cut", videoTrack: "2", audioTrack: 2, globalPalette: true }, items: { a: { target: "sel", sounds: [] } } }));
+  const c2 = Config.create(d2);
+  assert.strictEqual(c2.data.prefs.target, "auto"); assert.strictEqual(c2.data.prefs.audioTrack, "auto");
+  assert.ok(!("videoTrack" in c2.data.prefs) && !("globalPalette" in c2.data.prefs) && !("target" in c2.data.items.a));
   assert.strictEqual(c.data.prefs.volumeDb, -6);
   assert.strictEqual(c.data.prefs.trimSilence, true);
 });
@@ -61,6 +68,11 @@ t("acha os presets em qualquer pasta Documentos (OneDrive, Beta, várias versõe
   mk("D/.escondido/Premiere Pro/1.0/Profile-y");
   const deep = presets.deepSearch(path.join(root, "D"));
   assert.deepStrictEqual(deep.map((d) => d.file), [longe]);
+});
+t("atualizações: compara versões", () => {
+  const { newer } = require(path.join(app, "updater"));
+  assert.ok(newer("v0.1.3", "0.1.2") && newer("0.2.0", "0.1.9") && newer("1.0.0", "0.9.9"));
+  assert.ok(!newer("v0.1.2", "0.1.2") && !newer("0.1.1", "0.1.2"));
 });
 // ---------- simulação do Premiere: nenhuma tecla que apaga, nunca ----------
 const { Applier } = require(path.join(app, "apply"));
@@ -81,7 +93,8 @@ function fakeRun(scn) {
     }
     return {};
   } };
-  const bridge = { call: async (fn) => fn === "fd_target" ? { ok: true, name: "c", track: "V1", comps: 2, keys: 0, sig: "a", start: 1 } : { ok: true, comps: 2, keys: scn.changes ? 3 : 0, sig: scn.changes ? "b" : "a" } };
+  let calls = 0;
+  const bridge = { call: async (fn) => { if (fn === "fd_target") return { ok: true, name: "c", track: "V1", comps: 2, keys: 0, sig: "a", start: 1 }; calls++; const ch = typeof scn.changes === "function" ? scn.changes(calls) : scn.changes; return { ok: true, comps: 2, keys: ch ? 3 : 0, sig: ch ? "b" : "a" }; } };
   const config = { data: { prefs: JSON.parse(JSON.stringify(Config.DEFAULTS.prefs)) }, save() {} };
   const ap = new Applier({ helper, bridge, config, screen: { getDisplayNearestPoint: () => ({ scaleFactor: 1 }), screenToDipPoint: (p) => p }, shotsDir: fs.mkdtempSync(path.join(os.tmpdir(), "fd-shots-")) });
   return { ap, sent, config };
@@ -122,6 +135,12 @@ pr.push((async () => {
   const r5 = fakeRun({ focus: () => true, textShows: true, changes: false });
   const ok5 = await r5.ap.apply(preset, lib, {});
   assert.ok(ok5.ok && /confirmar/.test(ok5.warn));
+  assert.strictEqual(r5.config.data.prefs.applyMethod, "dblclick", "não troca de método se nenhum funcionou");
+  // 6) duplo clique não muda o clipe, arrastar muda: passa a arrastar sozinho
+  const r6 = fakeRun({ focus: () => true, textShows: true, changes: (n) => n >= 2 });
+  const ok6 = await r6.ap.apply(preset, lib, {});
+  assert.ok(ok6.ok && !ok6.unchanged); assert.strictEqual(r6.config.data.prefs.applyMethod, "drag-ec");
+  assert.ok(r6.sent.some((x) => x.c === "drag")); noDanger(r6.sent); orderOk(r6.sent);
   console.log("ok - simulação: nenhuma tecla que apaga, foco sempre conferido, posição da busca automática");
   n++;
 })());

@@ -6,15 +6,16 @@ const path = require("path");
 const DEFAULTS = {
   prefs: {
     startWithWindows: false, startHidden: true, autoUpdate: true,
-    target: "cut",            // cut = clipe que começa na agulha | sel = selecionado | mouse = sob o mouse
-    videoTrack: "auto",       // "auto" = a de cima que tiver clipe | "1".."n"
-    audioTrack: 2, volumeDb: -6, trimSilence: true,
+    target: "auto",           // auto = selecionado na agulha > começa no corte > embaixo da agulha | mouse = sob o mouse
+    audioTrack: "auto",       // auto = abaixo de todo áudio que não é SFX | "1".."n" = a partir dessa faixa
+    volumeDb: -6, trimSilence: true,
     soundFolders: [],
     presetFile: "",           // escolhido à mão (vazio = automático)
-    applyMethod: "dblclick",  // dblclick | drag-ec
-    searchClick: { x: 60, y: 34 }, // onde fica a busca do painel Effects, a partir do canto do painel (px a 100%)
-    globalPalette: false,     // atalho global só para testes (o normal é o atalho do Premiere)
-    keepShots: false
+    // aprendidos sozinhos (não aparecem na tela):
+    applyMethod: "dblclick",  // dblclick | drag-ec: troca sozinho se o duplo clique não funcionar no Premiere da pessoa
+    searchClick: { x: 60, y: 34 }, // onde fica a busca do painel Effects (achado e guardado sozinho)
+    keepShots: false,
+    skipVersion: ""           // versão que a pessoa mandou pular
   },
   favorites: {},              // id -> ordem
   hidden: {},                 // id -> true
@@ -37,6 +38,12 @@ function create(dir) {
     if (data[k] === undefined) data[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
     else if (k === "prefs") data.prefs = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.prefs)), data.prefs);
   }
+  // versões antigas: "começa na agulha" e "selecionado" viraram o automático; a A2 fixa (padrão antigo) também
+  const P = data.prefs;
+  if (P.target === "cut" || P.target === "sel") P.target = "auto";
+  if (P.audioTrack === 2 && !P.audioTrackSet) P.audioTrack = "auto";
+  delete P.videoTrack; delete P.globalPalette;
+  for (const id of Object.keys(data.items || {})) if (data.items[id]) delete data.items[id].target;
   let timer = null;
   function save(now) {
     clearTimeout(timer);

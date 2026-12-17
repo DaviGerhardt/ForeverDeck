@@ -104,8 +104,22 @@ class Applier {
     return null;
   }
 
-  // item: { preset, target, sound, noSound }
+  // Aplica; se o duplo clique não mudar o clipe, tenta arrastar para o Effect Controls e guarda o que funcionou.
   async apply(preset, lib, opts) {
+    if (this.busy) throw new Error("Ainda aplicando o anterior.");
+    opts = opts || {};
+    const P = this.prefs();
+    const first = opts.method || P.applyMethod || "dblclick";
+    const r = await this.applyOnce(preset, lib, Object.assign({}, opts, { method: first }));
+    if (r.unchanged && r.target && !opts.method) {
+      const other = first === "dblclick" ? "drag-ec" : "dblclick";
+      const r2 = await this.applyOnce(preset, lib, Object.assign({}, opts, { method: other, retry: true }));
+      if (!r2.unchanged) { P.applyMethod = other; this.config.save(); r2.steps = r.steps.concat(r2.steps); return r2; }
+      return r2;
+    }
+    return r;
+  }
+  async applyOnce(preset, lib, opts) {
     if (this.busy) throw new Error("Ainda aplicando o anterior.");
     this.busy = true;
     const P = this.prefs();
@@ -115,12 +129,12 @@ class Applier {
     fs.mkdirSync(dir, { recursive: true });
     let cursor = null; let ok = false; let result = { warn: "" }; let typed = null;
     try {
-      const mode = (opts && opts.target) || P.target;
+      const mode = P.target === "mouse" ? "mouse" : "auto";
       await this.helper.cmd("waitKeysUp", { ms: 900 });
       cursor = await this.helper.cmd("cursor");
       let tgt = null;
       if (mode !== "mouse") {
-        tgt = await this.bridge.call("fd_target", [mode, String(P.videoTrack), preset.audio ? "audio" : "video"]);
+        tgt = await this.bridge.call("fd_target", ["auto", "auto", preset.audio ? "audio" : "video"]);
         if (!tgt || !tgt.ok) throw new Error((tgt && tgt.err) || "Nenhum clipe para aplicar.");
         step("alvo", { clip: tgt.name, track: tgt.track, comps: tgt.comps, keys: tgt.keys });
       }
@@ -184,7 +198,7 @@ class Applier {
         const now = await this.bridge.call("fd_comps", []);
         const changed = now && (now.comps !== tgt.comps || now.keys !== tgt.keys || now.sig !== tgt.sig);
         step("conferência", { antes: [tgt.comps, tgt.keys], depois: now && [now.comps, now.keys], mudou: !!changed });
-        if (!changed) result.warn = "Não deu para confirmar que o preset entrou (o clipe ficou igual). Se ele já tinha esse preset, está tudo certo.";
+        if (!changed) { result.unchanged = true; result.warn = "Não deu para confirmar que o preset entrou (o clipe ficou igual). Se ele já tinha esse preset, está tudo certo."; }
         result.start = tgt.start;
       }
       ok = true;

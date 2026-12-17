@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const E = FD.esc;
 const ORDER = ["all", "preset", "som", "efeito"];
 const LABEL = { all: "Tudo", preset: "Presets", som: "Sons", efeito: "Efeitos" };
-const TARGET = { cut: "Aplica no clipe que começa na agulha", sel: "Aplica no clipe selecionado", mouse: "Aplica no clipe sob o mouse" };
+const TARGET = { auto: "Aplica no clipe selecionado na agulha ou no que começa no corte", mouse: "Aplica no clipe sob o mouse" };
 
 function items() {
   const out = [];
