@@ -32,7 +32,8 @@ const DEFAULTS = {
   last: null,                 // último item aplicado (para "repetir")
   presetFound: "",            // onde a busca funda achou os presets (para não varrer de novo)
   presetSearchedAt: 0,
-  ppImported: 0               // quando os favoritos do Preset Pilot foram trazidos
+  ppImported: 0,              // quando os favoritos do Preset Pilot foram trazidos
+  dashBounds: null            // onde a janela estava (abre no mesmo lugar e tamanho)
 };
 
 function create(dir) {

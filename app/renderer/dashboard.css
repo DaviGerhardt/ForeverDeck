@@ -142,3 +142,49 @@ select,.num{height:36px;border-radius:9px;background:#1b1e25;border:1px solid #2
 .obc li.ok>i{background:var(--ok);border-color:var(--ok);color:#0f1115}
 .obc li>span{display:flex;flex-direction:column;gap:3px;align-items:flex-start}.obc li small{font-size:12.5px;color:var(--muted);line-height:1.45}.obc li small b{color:var(--fg)}
 @keyframes fadeIn{from{opacity:0}}
+/* Sons: pastas como bins */
+.pane.sons{gap:14px}
+.sbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.crumbs{flex:1;display:flex;align-items:center;gap:4px;min-width:0;font-size:13.5px;overflow:hidden}
+.crumb{padding:5px 9px;border-radius:8px;color:var(--muted);white-space:nowrap;transition:background .15s,color .15s}
+button.crumb:hover{background:#1d2028;color:var(--fg)}
+.crumb.on{color:var(--fg);font-weight:650;overflow:hidden;text-overflow:ellipsis}
+.sepr{color:var(--faint)}
+.search.mini-s{height:36px;width:230px;flex:none;border-radius:10px;padding:0 12px}
+.slist{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
+.slist.slide-in>*{animation:slideIn .32s var(--ease) both}
+.slist.slide-out>*{animation:slideOut .32s var(--ease) both}
+@keyframes slideIn{from{opacity:0;transform:translateX(18px)}}
+@keyframes slideOut{from{opacity:0;transform:translateX(-18px)}}
+.bins{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-bottom:6px}
+.bin{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid transparent;color:#e7c66a;text-align:left;transition:background .18s,border-color .18s,transform .18s var(--ease)}
+.bin:hover{background:#1a1d25;border-color:var(--line2);transform:translateY(-1px)}
+.bin:active{transform:scale(.98)}
+.bin>span{display:flex;flex-direction:column;min-width:0}.bin b{color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bin small{font-size:12px;color:var(--muted)}
+.srow .grip{color:var(--faint);flex:none;opacity:0;transition:opacity .15s;cursor:grab}
+.srow:hover .grip{opacity:1}
+.sx{display:none;flex-direction:column;gap:10px;padding:12px 14px;margin-top:-4px;border-radius:0 0 12px 12px;background:#161a22}
+.sx .row2{display:flex;gap:8px;align-items:center;justify-content:space-between}
+/* janela estreita (segundo monitor): na aba Sons fica só a lista */
+@media (max-width:820px){
+  .body.sonsmode{grid-template-columns:minmax(0,1fr)!important}
+  .body.sonsmode .side,.body.sonsmode .detail{display:none}
+  .body.sonsmode .pane.sons{padding:16px 14px}
+  .body.sonsmode .pane.sons .title .sub,.body.sonsmode .pane.sons .cards{display:none}
+  .body.sonsmode .search.mini-s{width:100%}
+  .body.sonsmode .srow .wave,.body.sonsmode .srow .st{display:none}
+  .body.sonsmode .srow .nm{flex:1;width:auto}
+  .body.sonsmode .sx{display:flex}
+  .body.sonsmode .bins{grid-template-columns:1fr 1fr}
+  .top .brand{display:none}
+}
+@media (max-width:480px){.body.sonsmode .bins{grid-template-columns:1fr}.body.sonsmode .folders .btn{flex:1}}
+/* janela estreita nas outras abas: menu vira só ícones, painel da direita some */
+@media (max-width:820px){
+  .body:not(.sonsmode){grid-template-columns:64px minmax(0,1fr) 0!important}
+  .body:not(.sonsmode) .detail{display:none}
+  .body:not(.sonsmode) .side{padding:14px 8px}
+  .body:not(.sonsmode) .nav{justify-content:center;padding:0}
+  .body:not(.sonsmode) .nav span,.body:not(.sonsmode) .quick{display:none}
+}
+@media (max-width:820px){.body.sonsmode .folders .btn{padding:8px 11px;font-size:12.5px}.body.sonsmode .folders{gap:6px}}

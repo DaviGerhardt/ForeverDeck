@@ -23,9 +23,10 @@ VersionInfoDescription=Instalador do ForeverDeck
 VersionInfoCompany=revmpt
 DefaultDirName={localappdata}\Programs\ForeverDeck
 PrivilegesRequired=lowest
-DisableDirPage=yes
+; pasta: pergunta na primeira instalação; nas atualizações usa a mesma
+DisableDirPage=auto
 DisableProgramGroupPage=yes
-DisableReadyPage=yes
+DisableReadyPage=no
 ShowLanguageDialog=no
 UsePreviousTasks=yes
 CloseApplications=no
@@ -52,7 +53,14 @@ Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 pt.SetupWindowTitle=Instalar o ForeverDeck
 pt.WelcomeLabel1=Bem-vindo ao ForeverDeck
 pt.WelcomeLabel2=Seus presets, efeitos e sons do Premiere Pro na ponta dos dedos.%n%nVamos instalar o ForeverDeck {#AppVer} e colocar o painel dele no Premiere.
-pt.SelectTasksLabel2=Escolha os atalhos e clique em Instalar.
+pt.SelectDirLabel3=O ForeverDeck vai ser instalado nesta pasta. Para trocar, clique em Procurar.
+pt.SelectDirBrowseLabel=Clique em Avançar para continuar.
+pt.SelectTasksDesc=Do jeito que você preferir.
+pt.SelectTasksLabel2=Marque o que quiser e clique em Avançar.
+pt.WizardReady=Pronto para instalar
+pt.ReadyLabel1=Confira e clique em Instalar.
+pt.ReadyLabel2a=Confira e clique em Instalar.
+pt.ReadyLabel2b=Confira e clique em Instalar.
 pt.ButtonNext=&Avançar >
 pt.FinishedHeadingLabel=Tudo pronto!
 pt.FinishedLabel=O ForeverDeck foi instalado.%n%nAbra o Premiere e coloque o painel em Janela › Extensões › ForeverDeck (pode deixar pequeno, num canto).
@@ -61,7 +69,7 @@ pt.ConfirmUninstall=Remover o ForeverDeck deste computador?%n%nSeus presets do P
 pt.UninstalledAll=O ForeverDeck foi removido.
 
 [Tasks]
-Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDescription: "Atalhos:"; Flags: unchecked
+Name: "desktopicon"; Description: "Colocar o ForeverDeck na Área de Trabalho"; GroupDescription: "Atalho:"; Flags: unchecked
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\resources\app"
@@ -96,6 +104,70 @@ Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{userappdata}\Adobe\CEP\extensions\ForeverDeck"
 
 [Code]
+var
+  ModoPage: TInputOptionWizardPage;
+  DesinstStr, VersaoAnt: String;
+  Lixo: Boolean;
+  Desinstalou: Boolean;
+
+// já tem um ForeverDeck instalado? (o mesmo AppId do [Setup])
+function JaInstalado(): Boolean;
+var K: String;
+begin
+  K := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{4B7D2E91-3C5A-4F86-A1D9-6E2B8C0F5A37}_is1';
+  Result := RegQueryStringValue(HKCU, K, 'UninstallString', DesinstStr);
+  if not Result then Result := RegQueryStringValue(HKLM, K, 'UninstallString', DesinstStr);
+  VersaoAnt := '';
+  if Result then
+    if not RegQueryStringValue(HKCU, K, 'DisplayVersion', VersaoAnt) then
+      Lixo := RegQueryStringValue(HKLM, K, 'DisplayVersion', VersaoAnt);
+end;
+
+// instalado de novo: escolher entre atualizar/reparar e desinstalar
+procedure InitializeWizard();
+var Sub: String;
+begin
+  if WizardSilent() then Exit;
+  if not JaInstalado() then Exit;
+  if VersaoAnt <> '' then Sub := 'Instalado: versão ' + VersaoAnt + '   ·   Este instalador: versão {#AppVer}'
+  else Sub := 'Este instalador: versão {#AppVer}';
+  ModoPage := CreateInputOptionPage(wpWelcome, 'O ForeverDeck já está neste computador', Sub,
+    'O que você quer fazer?', True, False);
+  ModoPage.Add('Atualizar / reparar o ForeverDeck  (suas configurações, teclas e favoritos ficam como estão)');
+  ModoPage.Add('Desinstalar o ForeverDeck');
+  ModoPage.SelectedValueIndex := 0;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var R: Integer;
+begin
+  Result := True;
+  if (ModoPage = nil) or (CurPageID <> ModoPage.ID) or (ModoPage.SelectedValueIndex <> 1) then Exit;
+  Result := False;
+  if MsgBox('Desinstalar o ForeverDeck?' + #13#10 + #13#10 + 'Seus presets do Premiere e seus sons NÃO são tocados.', mbConfirmation, MB_YESNO) <> IDYES then Exit;
+  if Exec(RemoveQuotes(DesinstStr), '/SILENT /NORESTART', '', SW_SHOW, ewWaitUntilTerminated, R) then
+    MsgBox('O ForeverDeck foi removido.' + #13#10 + 'Seus presets do Premiere e seus sons não foram tocados.', mbInformation, MB_OK)
+  else
+    MsgBox('Não consegui abrir o desinstalador. Use Configurações do Windows › Aplicativos › ForeverDeck.', mbError, MB_OK);
+  Desinstalou := True;
+  WizardForm.Close;
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if Desinstalou then Confirm := False;
+end;
+
+// resumo antes de instalar
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := 'ForeverDeck {#AppVer}' + NewLine + NewLine +
+    'Pasta:' + NewLine + Space + ExpandConstant('{app}') + NewLine + NewLine +
+    'Painel do Premiere:' + NewLine + Space + 'Janela › Extensões › ForeverDeck' + NewLine + NewLine;
+  if MemoTasksInfo <> '' then Result := Result + MemoTasksInfo + NewLine + NewLine;
+  Result := Result + 'Seus presets do Premiere e seus sons não são tocados.';
+end;
+
 procedure FecharApp();
 var R: Integer;
 begin

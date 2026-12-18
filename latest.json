@@ -1,4 +1,4 @@
 {
-  "version": "0.1.5",
-  "notes": "Teclas no próprio app, sem configurar nada no Premiere: as mesmas do Preset Pilot, só com o Premiere na frente e sem atrapalhar quando você digita num campo. Tela de primeiros passos."
+  "version": "0.1.6",
+  "notes": "Aba Sons com pastas como os bins do Premiere, busca e modo estreito para o segundo monitor; a janela abre onde você deixou. Instalador com escolha de pasta, resumo e opção de atualizar/reparar ou desinstalar."
 }
