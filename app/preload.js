@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("fd", {
   reveal: (p) => ipcRenderer.invoke("reveal", p),
   reload: () => ipcRenderer.invoke("reload"),
   drag: (file) => ipcRenderer.send("drag", file),
+  dragPrep: (file) => ipcRenderer.send("dragprep", file),
   win: (what) => ipcRenderer.send("win", what),
   paletteRun: (id, opts) => ipcRenderer.invoke("palette:run", id, opts),
   paletteClose: () => ipcRenderer.send("palette:close"),

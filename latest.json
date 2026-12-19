@@ -1,4 +1,4 @@
 {
-  "version": "0.1.7",
-  "notes": "Corrige a dashboard piscando quando chegam atualizações sozinhas (ao adicionar pasta de sons, durante a análise dos sons)."
+  "version": "0.1.8",
+  "notes": "Aba Sons nova: ondas suaves com agulha, tocar/pausar com anel de progresso, clique na onda para pular, menu do botão direito com volume, rodinha do mouse no volume, volume vai junto ao arrastar, sons novos aparecem sozinhos."
 }

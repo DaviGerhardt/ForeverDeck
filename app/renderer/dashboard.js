@@ -70,8 +70,8 @@ function soundDetail(s) {
   const p = presetById(ui.sel);
   const st = s.noTrim ? "Você escolheu não cortar" : s.status === "trim" ? "Silêncio inicial cortado · " + s.startMs + " ms" : s.status === "check" ? "Começo baixinho: não corta" : s.status === "clean" ? "Já começa no som" : s.status === "error" ? "Não consegui abrir este arquivo" : "Analisando…";
   return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">SOM</span></span><h2>' + E(s.name) + '</h2><span class="sub">' + E((s.folder.length ? s.folder.join(" › ") + " · " : "") + s.file) + "</span></div>" +
-    '<div class="snd"><div class="sndh"><button class="play" data-play="' + E(s.path) + '" data-start="' + trim + '" data-db="' + v + '" aria-label="Ouvir no volume escolhido">' + FD.svg(FD.icon.play, 13, 'fill="currentColor" stroke="none"') + "</button><b>" + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</b></div>" +
-    '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '">' + waveNow(s.path, 48, trim) + "</div>" +
+    '<div class="snd"><div class="sndh"><button class="play" data-play="' + E(s.path) + '" data-start="' + trim + '" data-db="' + v + '" aria-label="Ouvir no volume escolhido">' + FD.playIcon(13) + "</button><b>" + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</b></div>" +
+    '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '">' + waveNow(s.path, 160, trim) + "</div>" +
     '<span class="trim">' + E(st) + "</span>" +
     '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
     '<div class="row2">' + (own ? '<button class="mini" data-svoldef="' + E(s.path) + '">Usar o padrão (' + FD.db(S.prefs.volumeDb) + ")</button>" : "") +
@@ -88,8 +88,8 @@ function detail() {
   const snd = sounds.map((s, i) => {
     const meta = soundByPath(s.path) || {}, trim = S.prefs.trimSilence && meta.status === "trim" && !meta.noTrim ? meta.startMs : 0;
     const v = s.volumeDb != null ? s.volumeDb : S.prefs.volumeDb;
-    return '<div class="snd"><div class="sndh"><button class="play" data-play="' + E(s.path) + '" data-start="' + trim + '" data-db="' + v + '" aria-label="Ouvir no volume escolhido">' + FD.svg(FD.icon.play, 13, 'fill="currentColor" stroke="none"') + "</button><b>" + E(s.path.split(/[\\/]/).pop()) + '</b><button class="x" data-unsound="' + i + '" aria-label="Remover som">' + FD.svg("M6 6l12 12M18 6L6 18", 14) + "</button></div>" +
-      '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '">' + waveNow(s.path, 48, trim) + "</div>" +
+    return '<div class="snd"><div class="sndh"><button class="play" data-play="' + E(s.path) + '" data-start="' + trim + '" data-db="' + v + '" aria-label="Ouvir no volume escolhido">' + FD.playIcon(13) + "</button><b>" + E(s.path.split(/[\\/]/).pop()) + '</b><button class="x" data-unsound="' + i + '" aria-label="Remover som">' + FD.svg("M6 6l12 12M18 6L6 18", 14) + "</button></div>" +
+      '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '">' + waveNow(s.path, 160, trim) + "</div>" +
       (trim ? '<span class="trim">Silêncio inicial cortado · ' + trim + " ms</span>" : meta.status === "check" ? '<span class="trim">Começo baixinho: não corta</span>' : "") +
       '<label class="vol"><span><span>Volume</span><b>' + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-vol="' + i + '"></label>' +
       '<div class="kv"><span>Faixa</span><span><b>' + (S.prefs.audioTrack === "auto" ? "Automática" : "A" + S.prefs.audioTrack) + '</b> <span style="color:var(--muted)">· ' + (S.prefs.audioTrack === "auto" ? "abaixo do áudio do vídeo" : "desce se ocupada") + "</span></span></div></div>";
@@ -104,7 +104,7 @@ function detail() {
 // ---------- sons ----------
 // Navega como os bins do Projeto do Premiere: pastas e subpastas, com o caminho no topo para voltar.
 const SEP = "\u0001";
-function sndLabel(s) { return s.noTrim ? ["clean", "não corta"] : s.status === "trim" ? ["trim", "corta " + s.startMs + " ms"] : s.status === "clean" ? ["clean", "sem silêncio"] : s.status === "check" ? ["check", "verificar"] : s.status === "error" ? ["error", "não abriu"] : ["wait", "analisando…"]; }
+function sndLabelUnused(s) { return s.noTrim ? ["clean", "não corta"] : s.status === "trim" ? ["trim", "corta " + s.startMs + " ms"] : s.status === "clean" ? ["clean", "sem silêncio"] : s.status === "check" ? ["check", "verificar"] : s.status === "error" ? ["error", "não abriu"] : ["wait", "analisando…"]; }
 function sndDir() {
   const roots = S.prefs.soundFolders;
   let d = ui.sdir;
@@ -114,12 +114,13 @@ function sndDir() {
 }
 const baseName = (f) => String(f).split(/[\\/]/).filter(Boolean).pop() || f;
 function sndRow(s, i) {
-  const [c, l] = sndLabel(s), on = ui.ssel === s.path, start = s.status === "trim" && !s.noTrim ? s.startMs : 0, own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
+  const on = ui.ssel === s.path, start = s.status === "trim" && !s.noTrim ? s.startMs : 0, own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
   return '<div class="srow' + (ui.anim && i < 24 ? " in" : "") + (on ? " on" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 24) * 18 + 'ms">' +
-    '<button class="pl" data-play="' + E(s.path) + '" data-start="' + start + '" data-db="' + sndDb(s) + '" aria-label="Ouvir prévia">' + FD.svg(FD.icon.play, 14, 'fill="currentColor" stroke="none"') + "</button>" +
+    '<button class="pl" data-play="' + E(s.path) + '" data-start="' + start + '" data-db="' + sndDb(s) + '" aria-label="Ouvir prévia">' + FD.playIcon(14) + "</button>" +
     '<span class="nm"><b>' + E(s.name) + "</b><small>" + E((ui.sq ? (s.folder.join(" › ") || baseName(s.root)) + " · " : "") + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : s.file)) + "</small></span>" +
-    '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + start + '" data-cls="' + (s.status === "check" ? "r" : "") + '">' + waveNow(s.path, 40, start, s.status === "check" ? "r" : "") + "</div>" +
-    '<span class="st ' + c + '">' + l + "</span>" + (own ? '<span class="db">' + FD.db(S.soundMeta[s.path].volumeDb) + "</span>" : "") +
+    '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + start + '" data-cls="' + (s.status === "check" ? "r" : "") + '">' + waveNow(s.path, 96, start, s.status === "check" ? "r" : "") + "</div>" +
+    (s.status === "check" || s.status === "error" ? '<span class="dot2" title="' + E(s.status === "error" ? "Não consegui abrir este arquivo" : "Começo baixinho: confira se precisa cortar") + '"></span>' : "") +
+    '<button class="vpill' + (own ? " own" : "") + '" data-vpill="' + E(s.path) + '" title="Volume · role a roda do mouse para ajustar">' + FD.db(sndDb(s)) + "</button>" +
     '<span class="grip" aria-hidden="true">' + FD.svg("M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", 16) + "</span></div>" +
     (on ? sndInline(s) : "");
 }
@@ -135,7 +136,11 @@ function viewSons() {
   const roots = S.prefs.soundFolders, d = sndDir(), q = FD.norm((ui.sq || "").trim());
   let body = "", crumbs = "";
   if (!roots.length) body = '<div class="empty">Escolha a pasta onde ficam seus efeitos sonoros. As subpastas viram pastas aqui, como os bins do Premiere.</div>';
-  else if (q) {
+  else if (ui.sfilter) {
+    const L = S.sounds.filter((s) => !s.noTrim && (s.status === "check" || s.status === "error")).sort((a, b) => FD.cmp(a.name, b.name));
+    body = L.length ? L.map(sndRow).join("") : '<div class="empty">Nada para conferir.</div>';
+    crumbs = '<span class="crumb on">Para conferir</span>';
+  } else if (q) {
     const L = S.sounds.filter((s) => FD.norm(s.name).includes(q) || FD.norm(s.folder.join(" ")).includes(q)).sort((a, b) => FD.cmp(a.name, b.name));
     body = L.length ? L.slice(0, 300).map(sndRow).join("") : '<div class="empty">Nenhum som com “' + E(ui.sq) + "”.</div>";
     crumbs = '<span class="crumb on">' + L.length + " resultado" + (L.length === 1 ? "" : "s") + "</span>";
@@ -168,7 +173,7 @@ function viewSons() {
   return '<div class="pane sons' + FA() + '"><div class="title"><h1>Sons</h1><span class="sub">Arraste para a timeline · nada é copiado</span></div>' +
     '<div class="folders">' + folders + '<button class="btn" data-act="addfolder">' + (roots.length ? "Adicionar pasta" : "Escolher a pasta de sons") + "</button>" +
     (roots.length ? '<button class="btn" data-act="importfolder"' + (S.importing ? " disabled" : "") + ">" + (S.importing ? "Importando… " + S.importing.done + "/" + S.importing.total : "Importar no Premiere") + "</button>" : "") + "</div>" +
-    (S.sounds.length ? '<div class="cards"><span class="card"><b>' + st.trim + '</b> com silêncio cortado</span><span class="card"><b>' + st.clean + '</b> já começam no som</span><span class="card warn"><b>' + st.check + "</b> para verificar</span>" + (st.wait ? '<span class="card"><b>' + st.wait + "</b> analisando</span>" : "") + "</div>" : "") +
+    (S.sounds.length ? '<div class="sstat"><span>' + S.sounds.length + " sons</span><span>" + st.trim + " com silêncio cortado</span>" + (st.check ? '<button class="sfil' + (ui.sfilter ? " on" : "") + '" data-sfilter="1">' + (ui.sfilter ? "Mostrar todos" : st.check + " para conferir") + "</button>" : "") + (st.wait ? "<span>" + st.wait + " analisando…</span>" : "") + "</div>" : "") +
     (roots.length ? '<div class="sbar"><nav class="crumbs" aria-label="Pasta atual">' + crumbs + '</nav><label class="search mini-s">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 15) + '<input id="sq" placeholder="Buscar som…" value="' + E(ui.sq || "") + '" aria-label="Buscar som"></label></div>' : "") +
     '<div class="scroll slist' + (ui.slide ? " slide-" + ui.slide : "") + '">' + body + "</div></div>";
 }
@@ -213,8 +218,7 @@ function viewCfg() {
     ["Presets", '<div class="opt"><span><b>' + (S.lib.file ? S.lib.presets.length + " presets" + (P.presetFile ? " · escolhido à mão" : " · achado sozinho") : "Nenhum arquivo de presets") + '</b><small title="' + E(S.lib.file || "") + '">' + E(file) + "</small></span>" +
       '<button class="btn" data-act="pickpresets">Trocar</button>' + (P.presetFile ? '<button class="btn" data-act="autopresets">Automático</button>' : "") + "</div>" +
       '<div class="opt"><span><b>Recuperar backup</b><small>As 10 últimas versões dos seus presets ficam guardadas</small></span><button class="btn" data-act="restore">Recuperar</button></div>'],
-    ["Suas configurações", '<div class="opt"><span><b>Levar para outro PC</b><small>Favoritos, atalhos, sons e volumes num arquivo só</small></span><button class="btn" data-act="exportcfg">Exportar</button><button class="btn" data-act="importcfg">Importar</button></div>' +
-      (S.presetPilot ? '<div class="opt"><span><b>Preset Pilot</b><small>' + (S.ppImported ? "Favoritos e atalhos já trazidos" : "Traz seus favoritos e os presets que tinham tecla") + '</small></span><button class="btn" data-act="ppimport">' + (S.ppImported ? "Trazer de novo" : "Trazer") + "</button></div>" : "")],
+    ["Suas configurações", '<div class="opt"><span><b>Levar para outro PC</b><small>Favoritos, atalhos, sons e volumes num arquivo só</small></span><button class="btn" data-act="exportcfg">Exportar</button><button class="btn" data-act="importcfg">Importar</button></div>'],
     ["Atualizações", updateRow() + tgl("autoUpdate", "Atualizar sozinho", "Baixa em segundo plano e instala quando o Premiere fechar", P.autoUpdate)]
   ];
   return '<div class="pane scroll' + FA() + '"><h1>Configurações</h1>' + groups.map(([t, h], i) => '<section class="group' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 50 + 'ms"><h2>' + t + "</h2>" + h + "</section>").join("") +
@@ -256,13 +260,15 @@ function render(keepFocus) {
   document.querySelector(".body").classList.toggle("sonsmode", ui.tab === "sons");
   const dsc = $("detail").scrollTop; if (put("detail", detail())) $("detail").scrollTop = dsc;
   drawWaves();
+  FD.sync();
+  renderCm();
   ui.anim = false;
 }
 function drawWaves() {
   document.querySelectorAll("[data-wave]").forEach((el) => {
     if (el.firstChild) return; // já desenhada
-    const n = el.closest(".srow") ? 40 : 48;
-    FD.wave(el.dataset.wave, n).then((w) => { el.innerHTML = FD.waveHtml(w, +el.dataset.start, el.dataset.cls); }).catch(() => {});
+    const n = el.closest(".srow") ? 96 : 160;
+    FD.wave(el.dataset.wave, n).then((w) => { if (el.firstChild) return; el.innerHTML = FD.waveHtml(w, +el.dataset.start, el.dataset.cls); if (el.firstChild) el.firstChild.classList.add("new"); FD.sync(); }).catch(() => {});
   });
 }
 const go = (fn) => { ui.anim = true; fn(); render(); };
@@ -270,6 +276,10 @@ const go = (fn) => { ui.anim = true; fn(); render(); };
 // ---------- eventos ----------
 document.addEventListener("click", async (e) => {
   const link = e.target.closest("a[data-act]"); if (link) { e.preventDefault(); if (link.dataset.act === "diag") window.fd.reveal(S.log && S.log.find((l) => l.dir) ? S.log.find((l) => l.dir).dir : ""); return; }
+  if (ui.cm && !e.target.closest("#cm")) { ui.cm = null; renderCm(); if (e.target.closest("[data-vpill]")) return; }
+  const wv = e.target.closest("[data-wave]");
+  if (wv && wv.firstChild) { const r = wv.getBoundingClientRect(), host = wv.closest(".srow,.snd"), pl = host && host.querySelector("[data-play]");
+    FD.seek(wv.dataset.wave, Math.max(0, Math.min(0.999, (e.clientX - r.left) / r.width)), pl ? +pl.dataset.db : S.prefs.volumeDb); return; }
   const row = e.target.closest("[data-ssel]");
   if (row && !e.target.closest("button")) { ui.anim = false; ui.ssel = ui.ssel === row.dataset.ssel ? null : row.dataset.ssel; render(true); return; }
   if (e.target.closest("#status")) { ui.ob = true; render(true); return; }
@@ -281,7 +291,10 @@ document.addEventListener("click", async (e) => {
   if (d.chip) return go(() => { ui.chip = d.chip; });
   if (d.sel) { ui.sel = d.sel; return render(true); }
   if (d.fav) { await window.fd.set("fav", d.fav, S.favorites[d.fav] == null); return; }
-  if (d.play) return FD.preview(d.play, +d.start, +d.db);
+  if (d.play) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); return FD.toggle(d.play, +d.start, +d.db); }
+  if (d.vpill) { openCm(d.vpill, b); return; }
+  if (d.sfilter) return go(() => { ui.sfilter = !ui.sfilter; ui.sq = ""; });
+  if (d.cm) return cmAct(d.cm);
   if (d.svoldef) { await window.fd.set("soundMeta", d.svoldef, { volumeDb: null }); return; }
   if (d.unsound) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).slice(); l.splice(+d.unsound, 1); await window.fd.set("item", ui.sel, { sounds: l }); return; }
   if (d.attach) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).concat([{ path: d.attach, volumeDb: S.prefs.volumeDb }]); await window.fd.set("item", ui.sel, { sounds: l }); toast("Som anexado a " + presetById(ui.sel).name); return; }
@@ -318,6 +331,7 @@ document.addEventListener("input", async (e) => {
   if (t.dataset.svol != null) {
     const v = parseFloat(t.value); t.closest(".vol").querySelector("b").textContent = FD.db(v);
     const host = t.closest(".snd"), pl = host && host.querySelector("[data-play]"); if (pl) pl.dataset.db = v;
+    FD.setVolume(t.dataset.svol, v);
     clearTimeout(t._t); t._t = setTimeout(() => window.fd.set("soundMeta", t.dataset.svol, { volumeDb: v }), 200);
     return;
   }
@@ -326,6 +340,7 @@ document.addEventListener("input", async (e) => {
   if (t.dataset.vol != null) {
     const it = S.items[ui.sel] || {}; const l = (it.sounds || []).map((s) => Object.assign({}, s)); l[+t.dataset.vol].volumeDb = parseFloat(t.value);
     t.closest(".vol").querySelector("b").textContent = FD.db(parseFloat(t.value));
+    const host = t.closest(".snd"), pl = host && host.querySelector("[data-play]"); if (pl) { pl.dataset.db = t.value; FD.setVolume(pl.dataset.play, parseFloat(t.value)); }
     clearTimeout(t._t); t._t = setTimeout(() => window.fd.set("item", ui.sel, { sounds: l }), 200);
   }
 });
@@ -352,6 +367,67 @@ document.addEventListener("keydown", async (e) => {
   if (r.premiere && r.premiere.length) msg += ". No Premiere ela fazia: " + r.premiere.join(", ") + ". Com o Premiere na frente, vale a do ForeverDeck.";
   toast(msg); render(true);
 }, true);
+// ---------- menu do botão direito (sons) ----------
+let cmSeq = 0;
+function openCm(path, anchor, x, y) {
+  const r = anchor ? anchor.getBoundingClientRect() : null;
+  ui.cm = { path, x: r ? r.right : x, y: r ? r.bottom + 6 : y, alignRight: !!r, n: ++cmSeq };
+  renderCm();
+}
+function renderCm() {
+  let el = $("cm");
+  if (!ui.cm || !S) { if (el && el._k) { el.classList.remove("show"); el.classList.add("hide"); el._k = ""; } return; }
+  const s = soundByPath(ui.cm.path); if (!s) { ui.cm = null; return renderCm(); }
+  if (!el) { el = document.createElement("div"); el.id = "cm"; el.setAttribute("role", "menu"); document.body.appendChild(el); }
+  const v = sndDb(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
+  const html = '<div class="cmh"><b>' + E(s.name) + "</b></div>" +
+    '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
+    (own ? '<button data-cm="def">Usar o padrão (' + FD.db(S.prefs.volumeDb) + ")</button>" : "") +
+    (s.status === "trim" || s.noTrim ? '<button data-cm="trim">' + (s.noTrim ? "Cortar o silêncio" : "Não cortar o silêncio") + "</button>" : "") +
+    '<button data-cm="insert">Inserir na agulha</button><button data-cm="reveal">Mostrar na pasta</button>';
+  const key = ui.cm.n + "|" + html;
+  if (el._k !== key) {
+    const fresh = !el._k || el._k.split("|")[0] !== String(ui.cm.n);
+    const ae = document.activeElement, sliding = ae && el.contains(ae) && ae.type === "range";
+    if (!sliding) el.innerHTML = html;
+    el._k = key;
+    if (fresh) {
+      el.classList.remove("hide", "show"); el.style.visibility = "hidden"; el.style.left = el.style.top = "0px";
+      const w = el.offsetWidth, h = el.offsetHeight;
+      let x = ui.cm.alignRight ? ui.cm.x - w : ui.cm.x, y = ui.cm.y;
+      x = Math.max(8, Math.min(x, innerWidth - w - 8)); if (y + h > innerHeight - 8) y = Math.max(8, y - h - (ui.cm.alignRight ? 40 : 0));
+      el.style.left = x + "px"; el.style.top = y + "px"; el.style.visibility = "";
+      void el.offsetWidth; el.classList.add("show");
+    }
+  }
+}
+async function cmAct(a) {
+  const p = ui.cm && ui.cm.path; if (!p) return;
+  const s = soundByPath(p);
+  if (a === "def") await window.fd.set("soundMeta", p, { volumeDb: null });
+  if (a === "trim" && s) await window.fd.set("soundMeta", p, { noTrim: !s.noTrim });
+  if (a === "reveal") { ui.cm = null; renderCm(); window.fd.reveal(p); }
+  if (a === "insert") { ui.cm = null; renderCm(); toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + p, {}); toast(r.ok ? r.msg : r.error, !r.ok); }
+}
+document.addEventListener("contextmenu", (e) => {
+  const row = e.target.closest("[data-dragfile]"); if (!row) return;
+  e.preventDefault(); openCm(row.dataset.dragfile, null, e.clientX, e.clientY);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.cm) { ui.cm = null; renderCm(); } });
+document.addEventListener("scroll", (e) => { if (ui.cm && !(e.target.closest && e.target.closest("#cm"))) { ui.cm = null; renderCm(); } }, true);
+window.addEventListener("blur", () => { if (ui.cm) { ui.cm = null; renderCm(); } });
+// roda do mouse na pílula: ±0,5 dB
+document.addEventListener("wheel", (e) => {
+  const b = e.target.closest("[data-vpill]"); if (!b) return;
+  e.preventDefault();
+  const p = b.dataset.vpill, s = soundByPath(p); if (!s) return;
+  const cur = b._v != null ? b._v : sndDb(s), v = Math.max(-30, Math.min(6, Math.round((cur + (e.deltaY < 0 ? 0.5 : -0.5)) * 2) / 2));
+  b._v = v; b.textContent = FD.db(v); b.classList.add("own"); FD.setVolume(p, v);
+  const pl = b.closest(".srow") && b.closest(".srow").querySelector("[data-play]"); if (pl) pl.dataset.db = v;
+  clearTimeout(b._t); b._t = setTimeout(() => { b._v = null; window.fd.set("soundMeta", p, { volumeDb: v }); }, 350);
+}, { passive: false });
+// arrastar: avisa antes para o volume do som ir junto para o clipe novo
+document.addEventListener("mousedown", (e) => { if (e.button !== 0) return; const r = e.target.closest("[data-dragfile]"); if (r && !e.target.closest("button")) window.fd.dragPrep(r.dataset.dragfile); });
 document.addEventListener("dragstart", (e) => { const r = e.target.closest("[data-dragfile]"); if (r) { e.preventDefault(); window.fd.drag(r.dataset.dragfile); } });
 
 window.fd.onState((s) => { S = s; render(true); });

@@ -147,6 +147,26 @@ function loadSounds() {
   for (const s of sfx) { const a = C.analysis[s.path]; if (a) Object.assign(s, a); }
   config.save();
   if (pending.length) analyze(pending);
+  watchSounds();
+}
+// Som novo (ou apagado/renomeado) nas pastas de sons aparece sozinho em alguns segundos; só o novo é analisado.
+let soundWatch = { key: "", list: [], timer: null };
+function watchSounds() {
+  const key = C.prefs.soundFolders.join("|");
+  if (soundWatch.key === key) return;
+  for (const w of soundWatch.list) try { w.close(); } catch (e) {}
+  soundWatch.list = []; soundWatch.key = key;
+  for (const f of C.prefs.soundFolders) {
+    try {
+      const w = fs.watch(f, { recursive: true }, (ev, name) => {
+        if (name && !/\.(wav|mp3|aif|aiff|m4a|aac|flac|ogg)$/i.test(name) && /\.[a-z0-9]{1,5}$/i.test(name)) return; // outro tipo de arquivo
+        clearTimeout(soundWatch.timer);
+        soundWatch.timer = setTimeout(() => { loadSounds(); push(); }, 1500);
+      });
+      w.on("error", () => {});
+      soundWatch.list.push(w);
+    } catch (e) {}
+  }
 }
 function analyze(files) {
   if (analyzer) { analyzer.queue = (analyzer.queue || []).concat(files); return; }
@@ -439,7 +459,33 @@ function importPresetPilot() {
 }
 ipcMain.handle("reveal", (e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); });
 ipcMain.handle("reload", () => { loadPresets(true); loadSounds(); push(); return true; });
-ipcMain.on("drag", (e, file) => { if (sfx.some((s) => s.path === file)) e.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON_PNG).resize({ width: 32 }) }); });
+// Arrastar da aba Sons: o Premiere importa o arquivo sozinho (entra em 0 dB). Para o som entrar no volume
+// escolhido, o app anota os clipes desse som antes (ao apertar o mouse na linha) e, depois de soltar,
+// aplica o volume só no clipe novo.
+const dragSnap = new Map(); // arquivo -> { at, p: Promise<ids|null> }
+ipcMain.on("dragprep", (e, file) => {
+  if (!sfx.some((s) => s.path === file) || !bridge.connected) return;
+  dragSnap.set(file, { at: Date.now(), p: bridge.call("fd_clipsOf", [file]).then((r) => (r && r.ok ? r.ids : null)).catch(() => null) });
+});
+ipcMain.on("drag", (e, file) => {
+  if (!sfx.some((s) => s.path === file)) return;
+  const snap = dragSnap.get(file); dragSnap.delete(file);
+  e.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON_PNG).resize({ width: 32 }) });
+  if (snap && Date.now() - snap.at < 20000) dragVolume(file, snap.p);
+});
+async function dragVolume(file, idsP) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const db = soundArgs(file).db;
+  if (!(Math.abs(db) > 0.01)) return; // 0 dB: o Premiere já põe assim
+  const before = await Promise.race([idsP, sleep(4000).then(() => null)]);
+  if (before === null) return; // sem a foto de antes, não mexe em nada
+  for (const wait of [600, 1200, 2500, 5000]) {
+    await sleep(wait);
+    let r = null; try { r = await bridge.call("fd_levelNew", [file, before, db]); } catch (x) { return; }
+    if (!r || !r.ok) return;
+    if (r.n) { note({ ok: true, at: Date.now(), msg: (soundOf(file) || { name: "Som" }).name + " arrastado para a " + r.track + " em " + (Math.round(db * 10) / 10).toString().replace(".", ",") + " dB" }); return; }
+  }
+}
 ipcMain.on("win", (e, what) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w) return; if (what === "min") w.minimize(); if (what === "close") w.close(); if (what === "hide") w.hide(); });
 
 // ---------- janelas ----------

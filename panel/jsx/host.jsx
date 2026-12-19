@@ -202,6 +202,35 @@ function fd_sound(path, at, startMs, durMs, prefTrack, db) {
     return fd_soundPut(db);
 }
 
+// ---------- som arrastado da aba Sons ----------
+// Antes do arrasto o app anota quais clipes desse arquivo já estão na sequência; depois de soltar,
+// só o(s) clipe(s) novo(s) recebem o volume do som. Clipes que já estavam lá nunca são tocados.
+function fd_clipsOf(path) {
+    try {
+        var seq = fd_seq(), target = fd_norm(path), out = [];
+        for (var t = 0; t < seq.audioTracks.numTracks; t++) {
+            var tr = seq.audioTracks[t];
+            for (var i = 0; i < tr.clips.numItems; i++) { var c = tr.clips[i], pi = null; try { pi = c.projectItem; } catch (e) {} try { if (pi && fd_norm(pi.getMediaPath()) === target) out.push(String(c.nodeId)); } catch (e2) {} }
+        }
+        return fd_ok({ ids: out.join(",") });
+    } catch (e) { return fd_fail(e); }
+}
+function fd_levelNew(path, before, db) {
+    try {
+        var seq = fd_seq(), target = fd_norm(path), old = {}, fresh = [], i, t;
+        var list = String(before || "").split(","); for (i = 0; i < list.length; i++) if (list[i]) old[list[i]] = true;
+        for (t = 0; t < seq.audioTracks.numTracks; t++) {
+            var tr = seq.audioTracks[t];
+            for (i = 0; i < tr.clips.numItems; i++) { var c = tr.clips[i], pi = null; try { pi = c.projectItem; } catch (e) {} try { if (pi && fd_norm(pi.getMediaPath()) === target && !old[String(c.nodeId)]) fresh.push({ c: c, t: t }); } catch (e2) {} }
+        }
+        if (!fresh.length) return fd_ok({ n: 0 });
+        if (fresh.length > 3) return fd_fail("clipes novos demais: não mexi em nada");
+        var n = 0, where = "";
+        for (i = 0; i < fresh.length; i++) if (fd_volume(fresh[i].c, db)) { n++; where = "A" + (fresh[i].t + 1); }
+        return fd_ok({ n: n, track: where });
+    } catch (e) { return fd_fail(e); }
+}
+
 // ---------- efeitos e transições instalados ----------
 function fd_list(fn) { var out = []; try { var l = fn(); if (l) for (var i = 0; i < l.length; i++) if (l[i]) out.push(String(l[i])); } catch (e) {} return out; }
 function fd_fxList() {

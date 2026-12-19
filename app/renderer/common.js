@@ -45,21 +45,72 @@ FD.wave = async (file, n) => {
   if (FD.waves.size > 300) FD.waves.delete(FD.waves.keys().next().value);
   return p;
 };
+// Onda contínua e espelhada (SVG). Duas camadas: a base e a "tocada" (colorida até a agulha, via --p).
+// O silêncio do começo que vai ser cortado fica apagadinho, com uma linha fina onde o som começa.
+FD.wavePath = (bars) => {
+  const n = bars.length, sm = bars.map((v, i) => (bars[i - 1] == null ? v : bars[i - 1]) * 0.25 + v * 0.5 + (bars[i + 1] == null ? v : bars[i + 1]) * 0.25);
+  const y = (v, up) => (50 + (up ? -1 : 1) * Math.max(1.6, v * 46)).toFixed(1);
+  let d = "M0 50";
+  for (let i = 0; i < n; i++) d += "L" + (i + 0.5).toFixed(1) + " " + y(sm[i], true);
+  d += "L" + n + " 50";
+  for (let i = n - 1; i >= 0; i--) d += "L" + (i + 0.5).toFixed(1) + " " + y(sm[i], false);
+  return d + "Z";
+};
 FD.waveHtml = (w, startMs, cls) => {
   if (!w) return "";
-  const n = w.bars.length, cut = startMs && w.dur ? Math.round((startMs / w.dur) * n) : 0;
-  return w.bars.map((v, i) => '<i class="' + (i < cut ? "m" : cls || "") + '" style="height:' + Math.max(6, Math.round(v * 100)) + '%"></i>').join("") +
-    (cut ? '<span class="cut" style="left:' + ((cut / n) * 100).toFixed(1) + '%"></span>' : "");
+  const n = w.bars.length, d = FD.wavePath(w.bars), cut = startMs && w.dur ? Math.min(100, (startMs / w.dur) * 100) : 0;
+  const svg = (k) => '<svg class="' + k + '" viewBox="0 0 ' + n + ' 100" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '"/></svg>';
+  return '<div class="wv' + (cls ? " " + cls : "") + '">' + svg("wb") + svg("wp") +
+    (cut ? '<span class="sil" style="width:' + cut.toFixed(2) + '%"></span>' : "") + '<span class="ph"></span></div>';
 };
+
+// ---------- reprodução ----------
+// Um som por vez. A agulha e o anel do botão andam junto com o som; clicar na onda pula para o ponto.
+FD.play = { a: null, file: "", raf: 0 };
 FD.player = null;
-FD.preview = (file, startMs, db) => {
-  if (FD.player) { FD.player.pause(); FD.player = null; }
+function fdVol(db) { return Math.max(0, Math.min(1, Math.pow(10, (db || 0) / 20))); }
+FD.start = (file, sec, db) => {
+  const P = FD.play;
+  if (P.a) { P.a.pause(); P.a = null; }
   const a = new Audio(FD.fileUrl(file));
-  a.currentTime = (startMs || 0) / 1000;
-  a.volume = Math.max(0, Math.min(1, Math.pow(10, (db || 0) / 20)));
+  a.volume = fdVol(db);
+  if (sec > 0) a.addEventListener("loadedmetadata", () => { if (sec < a.duration) a.currentTime = sec; }, { once: true });
+  a.addEventListener("ended", () => { if (P.a === a) { P.a = null; FD.sync(); } });
+  a.addEventListener("playing", () => FD.sync());
   a.play().catch(() => {});
-  FD.player = a;
+  P.a = a; P.file = file; FD.player = a;
+  FD.sync();
 };
+FD.preview = (file, startMs, db) => FD.start(file, (startMs || 0) / 1000, db); // a busca usa assim
+FD.toggle = (file, startMs, db) => {
+  const P = FD.play;
+  if (P.a && P.file === file) { if (P.a.paused) P.a.play().catch(() => {}); else P.a.pause(); FD.sync(); return; }
+  FD.start(file, (startMs || 0) / 1000, db);
+};
+FD.seek = (file, frac, db) => {
+  const P = FD.play;
+  if (P.a && P.file === file && P.a.duration) { P.a.currentTime = frac * P.a.duration; if (P.a.paused) P.a.play().catch(() => {}); FD.sync(); return; }
+  const a0 = new Audio(FD.fileUrl(file));
+  a0.addEventListener("loadedmetadata", () => FD.start(file, frac * a0.duration, db), { once: true });
+};
+FD.setVolume = (file, db) => { if (FD.play.a && FD.play.file === file) FD.play.a.volume = fdVol(db); };
+FD.sync = () => {
+  const P = FD.play, on = !!(P.a && !P.a.paused), p = P.a && P.a.duration ? (P.a.currentTime / P.a.duration) * 100 : 0;
+  document.querySelectorAll("[data-wave]").forEach((el) => {
+    const me = !!(P.a && el.dataset.wave === P.file);
+    el.classList.toggle("playing", me); el.classList.toggle("live", me && on);
+    el.style.setProperty("--p", (me ? p : 0).toFixed(2) + "%");
+  });
+  document.querySelectorAll("[data-play]").forEach((el) => {
+    const me = !!(P.a && el.dataset.play === P.file);
+    el.classList.toggle("playing", me && on);
+    el.style.setProperty("--p", (me ? p : 0).toFixed(2));
+    const row = el.closest(".srow"); if (row) row.classList.toggle("live", me && on);
+  });
+  cancelAnimationFrame(P.raf);
+  if (on) P.raf = requestAnimationFrame(FD.sync);
+};
+FD.playIcon = (size) => '<span class="ring"></span>' + FD.svg(FD.icon.play, size, 'class="i-play" fill="currentColor" stroke="none"') + FD.svg("M8 5v14M16 5v14", size, 'class="i-pause" stroke-width="3.2"');
 // "Alt+2" -> <kbd>Alt</kbd>+<kbd>2</kbd>
 FD.kbd = (combo) => String(combo || "").split("+").map((k) => "<kbd>" + FD.esc(k) + "</kbd>").join("+");
 // tecla apertada (KeyboardEvent) -> "Alt+2", "Shift+Espaço"... ou "" se não dá para usar
