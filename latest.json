@@ -1,4 +1,4 @@
 {
-  "version": "0.1.15",
-  "notes": "Aplicar preset em cerca de 0,4 s, com as abas e o foco voltando como estavam."
+  "version": "0.1.16",
+  "notes": "Shift + Espaço seguido sem falhar e barra de busca mais limpa."
 }
