@@ -179,7 +179,7 @@ static class HotKeys {
         W.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(W.INPUT)));
     }
     // Alt (ou Win) sozinho abre o menu do Premiere ao soltar: uma tecla neutra no meio evita isso.
-    static void Mask() {
+    public static void Mask() {
         var d = new W.INPUT { type = 1 }; d.u.ki = new W.KEYBDINPUT { wVk = 0xE8 };
         var u = new W.INPUT { type = 1 }; u.u.ki = new W.KEYBDINPUT { wVk = 0xE8, dwFlags = 2 };
         W.SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(W.INPUT)));
@@ -326,7 +326,7 @@ static class Program {
         // vindo de outra janela (ex.: "Aplicar agora" na janela do app), o Windows só deixa trazer o Premiere para a
         // frente se este processo mandou a última tecla: uma tecla neutra (sem função nenhuma) resolve
         for (int k = 0; k < 3; k++) {
-            if (k > 0) { Mask(); Thread.Sleep(20); }
+            if (k > 0) { HotKeys.Mask(); Thread.Sleep(20); }
             IntPtr fg = W.GetForegroundWindow(); uint pid;
             uint a = W.GetWindowThreadProcessId(fg, out pid), b = W.GetCurrentThreadId();
             W.AttachThreadInput(b, a, true);
