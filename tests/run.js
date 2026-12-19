@@ -191,9 +191,13 @@ pr.push((async () => {
   for (const c of ["keys", "text", "textBackspace", "click", "drag"]) assert.ok(new RegExp('case "' + c + '": Guarded\\(').test(cs), c + " sem trava");
   const mac = cs.slice(cs.indexOf("static class Macro"));
   assert.ok(!/count:\s*2|MouseBtn\(0x02\); Program\.MouseBtn\(0x04\); Program\.MouseBtn\(0x02\)/.test(mac), "duplo clique na macro");
-  const calls = (mac.match(/Program\.(Keys|TypeText|TextBackspace)\(/g) || []).length;
-  const guards = (mac.match(/G\("?[a-z]+"?\); Program\.(Keys|TypeText|TextBackspace)\(/g) || []).length;
-  assert.strictEqual(calls, guards, "tecla na macro sem trava logo antes");
+  // toda tecla da macro tem a trava (G) pouco antes, no mesmo trecho
+  const re = /Program\.(Keys|TypeText|TextBackspace)\(/g; let mm, nk = 0;
+  while ((mm = re.exec(mac))) { nk++; const before = mac.slice(Math.max(0, mm.index - 160), mm.index); assert.ok(/\bG\(/.test(before), "tecla na macro sem trava logo antes: " + mac.slice(mm.index, mm.index + 40)); }
+  assert.ok(nk >= 5);
+  // tecla de painel (Shift+número) só pelo PanelKey, que confere que não há campo de texto em foco
+  assert.ok(!/Program\.Keys\("shift\+[0-9]"\)/.test(mac), "Shift+número sem conferir campo de texto");
+  assert.ok(/if \(Caret\(\)\) throw new Stop/.test(mac));
   console.log("ok - ajudante: trava antes de cada tecla da macro, sem duplo clique");
   n++;
 })();
