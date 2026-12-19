@@ -632,24 +632,51 @@ static class Macro {
         while (t.ElapsedMilliseconds < 250) { if (CaretIn(R)) return true; Thread.Sleep(4); }
         return false;
     }
-    // aba da frente de uma moldura: o nome dela é branco (as outras são cinza)
-    static int[] ActiveTab(byte[] px, int st, int[] S, double sc) {
+    // aba da frente de uma moldura: o nome dela é branco (as outras são cinza). Guarda o "desenho" do nome,
+    // porque a fileira de abas rola quando não cabe e a aba muda de lugar.
+    class Tab { public bool[] M; public int W, H, X, Cy; public int[] S; }
+    static bool[] TextMask(byte[] px, int st, int w, int h) {
+        long bg = 0; for (int y = 0; y < h; y++) for (int x = 0; x < w; x += 2) { int i = y * st + x * 3; bg += (px[i] + px[i + 1] + px[i + 2]) / 3; }
+        int b = (int)(bg / Math.Max(1, h * ((w + 1) / 2)));
+        var m = new bool[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * st + x * 3; m[y * w + x] = (px[i] + px[i + 1] + px[i + 2]) / 3 > b + 45; }
+        return m;
+    }
+    static Tab ActiveTab(byte[] px, int st, int[] S, double sc) {
         int w = S[2], h = S[3]; var col = new int[w];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * st + x * 3; if ((px[i] + px[i + 1] + px[i + 2]) / 3 > 200) col[x]++; }
-        int gap = (int)Math.Round(14 * sc), c0 = -1, last = -100, n = 0, bx0 = -1, bn = 0;
+        int gap = (int)Math.Round(14 * sc), c0 = -1, last = -100, n = 0, bx0 = -1, bx1 = -1, bn = 0;
         for (int x = 0; x <= w; x++) {
-            if (x < w && col[x] > 0) { if (c0 < 0 || x - last > gap) { if (c0 >= 0 && n > bn) { bn = n; bx0 = c0; } c0 = x; n = 0; } n += col[x]; last = x; }
+            if (x < w && col[x] > 0) { if (c0 < 0 || x - last > gap) { if (c0 >= 0 && n > bn) { bn = n; bx0 = c0; bx1 = last; } c0 = x; n = 0; } n += col[x]; last = x; }
         }
-        if (c0 >= 0 && n > bn) { bn = n; bx0 = c0; }
+        if (c0 >= 0 && n > bn) { bn = n; bx0 = c0; bx1 = last; }
         if (bx0 < 0 || bn < 15) return null;
-        long ys = 0; int yc = 0; for (int y = 0; y < h; y++) for (int x = bx0; x < Math.Min(w, bx0 + (int)Math.Round(20 * sc)); x++) { int i = y * st + x * 3; if ((px[i] + px[i + 1] + px[i + 2]) / 3 > 200) { ys += y; yc++; } }
-        return new[] { S[0] + bx0 + (int)Math.Round(8 * sc), S[1] + (yc > 0 ? (int)(ys / yc) : h / 2) };
+        var all = TextMask(px, st, w, h);
+        int tw = Math.Max((int)Math.Round(20 * sc), Math.Min(bx1 - bx0 + 1 - (int)Math.Round(16 * sc), (int)Math.Round(70 * sc)));
+        tw = Math.Min(tw, w - bx0);
+        var t = new Tab { W = tw, H = h, X = bx0, S = S, M = new bool[tw * h] };
+        long ys = 0; int yc = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < tw; x++) { bool v = all[y * w + bx0 + x]; t.M[y * tw + x] = v; if (v) { ys += y; yc++; } }
+        t.Cy = yc > 0 ? (int)(ys / yc) : h / 2;
+        return t;
     }
-    static void ClickTab(int[] pt, string label, Dictionary<string, object> o) {
-        if (pt == null) return;
-        if (Program.Guard(Hw, pt[0], pt[1]) != null) return;
-        W.SetCursorPos(pt[0], pt[1]); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04);
-        o["tab_" + label] = pt; St(label + ": aba de volta");
+    // acha a aba guardada na fileira de agora (pelo desenho do nome) e clica nela
+    static void ClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
+        if (t == null) return;
+        int st; var now = Px(t.S[0], t.S[1], t.S[2], t.S[3], out st);
+        var m = TextMask(now, st, t.S[2], t.S[3]);
+        int w = t.S[2], bestX = -1; double best = 0;
+        for (int x0 = 0; x0 + t.W <= w; x0++) {
+            int both = 0, any = 0;
+            for (int y = 0; y < t.H; y++) for (int x = 0; x < t.W; x++) { bool a = t.M[y * t.W + x], b = m[y * w + x0 + x]; if (a && b) both++; if (a || b) any++; }
+            double sco = any > 0 ? (double)both / any : 0; if (sco > best) { best = sco; bestX = x0; }
+        }
+        o["tabScore_" + label] = Math.Round(best, 2);
+        if (bestX < 0 || best < 0.55) { St(label + ": aba não está visível"); return; }
+        int cx = t.S[0] + bestX + (int)Math.Round(8 * sc), cy = t.S[1] + t.Cy;
+        if (Program.Guard(Hw, cx, cy) != null) return;
+        W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04);
+        o["tab_" + label] = new[] { cx, cy }; St(label + ": aba de volta");
     }
     static int[] FieldRect(int[] fx, int sx, int sy, double sc) {
         int h = (int)Math.Round(13 * sc);
@@ -684,9 +711,9 @@ static class Macro {
         uint pid0; Tid = W.GetWindowThreadProcessId(main, out pid0);
         string name = Program.S(r, "name"), mode = Program.S(r, "mode", "ec");
         int idx = Program.I(r, "idx"), minText = Program.I(r, "minText", 10);
-        double sc = D(r, "sc", 1); int sc4 = Math.Max(4, (int)Math.Round(sc * 4));
+        double sc = D(r, "sc", 1); Sc = sc; int sc4 = Math.Max(4, (int)Math.Round(sc * 4));
         int[] fx = Arr(r, "fx"), ec = Arr(r, "ec"), tl = Arr(r, "tl");
-        int[] tabFx = null, tabEc = null; bool wasTl = false;
+        Tab tabFx = null, tabEc = null; bool wasTl = false;
         int syo = Program.I(r, "syo", 58), sxo = Program.I(r, "sxo", 60);
         W.POINT cur; W.GetCursorPos(out cur);
         bool typed = false; int sx = 0, sy = 0; int[] R = null;
@@ -792,9 +819,10 @@ static class Macro {
     }
     // deixa como estava: clica na aba que estava na frente de cada moldura (isso também tira o foco da busca)
     // e, se o foco estava na timeline, volta para ela
-    static void Restore(int[] tabEc, int[] tabFx, bool wasTl, Dictionary<string, object> o) {
-        ClickTab(tabEc, "ec", o);
-        ClickTab(tabFx, "fx", o);
+    static double Sc = 1;
+    static void Restore(Tab tabEc, Tab tabFx, bool wasTl, Dictionary<string, object> o) {
+        ClickTab(tabEc, Sc, "ec", o);
+        ClickTab(tabFx, Sc, "fx", o);
         if (Caret()) { o["warn"] = "O cursor ficou na busca do painel Effects."; return; }
         if (wasTl) { PanelKey("shift+3", "fim"); St("foco na timeline"); }
     }
