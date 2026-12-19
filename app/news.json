@@ -1,4 +1,8 @@
 {
+  "0.1.28": [
+    "Transição com vários clipes selecionados: entra só nos cortes entre eles (2 clipes = 1 transição no meio).",
+    "Corrigido: \"Aplicar agora no Premiere\" na janela do app dava \"erro no ajudante\"."
+  ],
   "0.1.27": [
     "Textos mais limpos na aba Sons: sem números em milissegundos."
   ],

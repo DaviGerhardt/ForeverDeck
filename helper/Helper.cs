@@ -322,13 +322,20 @@ static class Program {
     static bool Focus(IntPtr h) {
         if (h == IntPtr.Zero) return false;
         if (W.IsIconic(h)) W.ShowWindow(h, 9);
-        IntPtr fg = W.GetForegroundWindow(); uint pid;
-        uint a = W.GetWindowThreadProcessId(fg, out pid), b = W.GetCurrentThreadId();
-        W.AttachThreadInput(b, a, true);
-        bool ok = W.SetForegroundWindow(h); W.BringWindowToTop(h);
-        W.AttachThreadInput(b, a, false);
-        Thread.Sleep(40);
-        return ok;
+        if (W.GetForegroundWindow() == h) return true;
+        // vindo de outra janela (ex.: "Aplicar agora" na janela do app), o Windows só deixa trazer o Premiere para a
+        // frente se este processo mandou a última tecla: uma tecla neutra (sem função nenhuma) resolve
+        for (int k = 0; k < 3; k++) {
+            if (k > 0) { Mask(); Thread.Sleep(20); }
+            IntPtr fg = W.GetForegroundWindow(); uint pid;
+            uint a = W.GetWindowThreadProcessId(fg, out pid), b = W.GetCurrentThreadId();
+            W.AttachThreadInput(b, a, true);
+            W.SetForegroundWindow(h); W.BringWindowToTop(h);
+            W.AttachThreadInput(b, a, false);
+            Thread.Sleep(60);
+            if (W.GetForegroundWindow() == h) return true;
+        }
+        return false;
     }
     static void Caret(Dictionary<string, object> o) {
         IntPtr fg = W.GetForegroundWindow(); uint pid; uint tid = W.GetWindowThreadProcessId(fg, out pid);

@@ -72,7 +72,8 @@ class Applier {
         step("alvo", { clip: tgt.name, track: tgt.track, comps: tgt.comps, keys: tgt.keys, count: tgt.count });
         if (opts.prepare) { await opts.prepare(tgt); step("som preparado"); }
       }
-      await this.helper.cmd("focus", { hwnd: pm.hwnd });
+      const fo = await this.helper.cmd("focus", { hwnd: pm.hwnd }).catch(() => null);
+      if (!fo) throw new Error("Não consegui trazer o Premiere para a frente. Clique nele e tente de novo.");
       const rows = visibleRows(lib, preset.name);
       const idx = rows.findIndex((r) => r.id === preset.id);
       if (idx < 0) throw new Error("Esse preset não está na lista de presets do Premiere. Feche e abra o Premiere para ele gravar os presets novos.");

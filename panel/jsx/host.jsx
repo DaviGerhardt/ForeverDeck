@@ -404,13 +404,16 @@ function fd_transition(name, kind, frames) {
         var trackOf = function (c) { for (var a = 0; a < tracks.numTracks; a++) for (var b = 0; b < tracks[a].clips.numItems; b++) if (tracks[a].clips[b].nodeId === c.nodeId) return tracks[a]; return null; };
         var near = function (track, at, wantEnd) { for (var k = 0; k < track.clips.numItems; k++) { var x = track.clips[k]; if (Math.abs((wantEnd ? x.end.seconds : x.start.seconds) - at) <= tol) return x; } return null; };
         if (mine.length > 1) {
-            // vários selecionados: em todos os cortes entre eles e os vizinhos (como o "aplicar transição à seleção" do Premiere)
+            // vários selecionados: só nos cortes ENTRE os selecionados (2 clipes = 1 transição no meio deles)
             how = mine.length + " selecionados";
+            var left = [];
             for (i = 0; i < mine.length; i++) {
                 var c = mine[i], track = trackOf(c); if (!track || fd_locked(track)) continue;
-                if (near(track, c.start.seconds, true)) jobs.push({ c: c, s: true });
-                var nx = near(track, c.end.seconds, false); if (nx && !selId[nx.nodeId]) jobs.push({ c: c, s: false });
+                var pv = near(track, c.start.seconds, true);
+                if (pv && selId[pv.nodeId]) jobs.push({ c: c, s: true });
+                else if (pv) left.push({ c: c, s: true });
             }
+            if (!jobs.length) jobs = left; // selecionados sem encostar um no outro: no corte da esquerda de cada um
             if (!jobs.length) for (i = 0; i < mine.length; i++) jobs.push({ c: mine[i], s: true }); // sem vizinhos: no começo de cada um
         } else {
             if (mine.length === 1) { var c1 = mine[0]; if (Math.abs(c1.start.seconds - t) <= tol) jobs.push({ c: c1, s: true }); else if (Math.abs(c1.end.seconds - t) <= tol) jobs.push({ c: c1, s: false }); }
