@@ -658,6 +658,8 @@ static class Macro {
         long ys = 0; int yc = 0;
         for (int y = 0; y < h; y++) for (int x = 0; x < tw; x++) { bool v = all[y * w + bx0 + x]; t.M[y * tw + x] = v; if (v) { ys += y; yc++; } }
         t.Cy = yc > 0 ? (int)(ys / yc) : h / 2;
+        // tira o sublinhado da aba ativa (linha quase cheia), que a aba inativa não tem
+        for (int y = 0; y < h; y++) { int c = 0; for (int x = 0; x < tw; x++) if (t.M[y * tw + x]) c++; if (c > tw * 7 / 10) for (int x = 0; x < tw; x++) t.M[y * tw + x] = false; }
         return t;
     }
     // acha a aba guardada na fileira de agora (pelo desenho do nome) e clica nela
@@ -668,7 +670,8 @@ static class Macro {
         int w = t.S[2], bestX = -1; double best = 0;
         for (int x0 = 0; x0 + t.W <= w; x0++) {
             int both = 0, any = 0;
-            for (int y = 0; y < t.H; y++) for (int x = 0; x < t.W; x++) { bool a = t.M[y * t.W + x], b = m[y * w + x0 + x]; if (a && b) both++; if (a || b) any++; }
+            for (int y = 0; y < t.H; y++) { int rowc = 0; for (int x = 0; x < t.W; x++) if (m[y * w + x0 + x]) rowc++; bool line = rowc > t.W * 7 / 10;
+                for (int x = 0; x < t.W; x++) { bool a = t.M[y * t.W + x], b = !line && m[y * w + x0 + x]; if (a && b) both++; if (a || b) any++; } }
             double sco = any > 0 ? (double)both / any : 0; if (sco > best) { best = sco; bestX = x0; }
         }
         o["tabScore_" + label] = Math.Round(best, 2);
