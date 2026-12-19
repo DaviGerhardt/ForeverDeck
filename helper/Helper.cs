@@ -80,8 +80,23 @@ static class HotKeys {
     static readonly Dictionary<uint, bool> IsPr = new Dictionary<uint, bool>();
     static bool pending, on, started;
     static long lastType = -100000;
-    static W.LLProc proc;
-    static IntPtr hook = IntPtr.Zero;
+    static W.LLProc proc, mproc;
+    static IntPtr hook = IntPtr.Zero, mhook = IntPtr.Zero;
+    // "um Ctrl+Z desfaz tudo": depois de aplicar, o app diz quantos passos extras ficaram no histórico.
+    // Se a PRÓXIMA coisa que você fizer for Ctrl+Z no Premiere, mandamos esses Ctrl+Z extras juntos.
+    // Qualquer outra tecla ou clique do mouse cancela, para nunca desfazer algo seu.
+    static int groupN; static long groupUntil;
+    public static void Group(int n, int ms) { lock (L) { groupN = Math.Max(0, Math.Min(20, n)); groupUntil = Clock.ElapsedMilliseconds + ms; } }
+    static IntPtr MProc(int code, IntPtr w, IntPtr l) {
+        if (code >= 0) { int m = w.ToInt32(); if (m == 0x201 || m == 0x204 || m == 0x207 || m == 0x20A) lock (L) groupN = 0; }
+        return W.CallNextHookEx(mhook, code, w, l);
+    }
+    static void UndoMore(int n) {
+        Program.WaitKeysUp(1500);
+        Thread.Sleep(60);
+        if (Quick() != null || Writing() != null) return;
+        for (int i = 0; i < n; i++) { if (Quick() != null) return; Program.Keys("ctrl+z"); Thread.Sleep(140); }
+    }
     static readonly Stopwatch Clock = Stopwatch.StartNew();
     public static Action<Dictionary<string, object>> Emit = (d) => { };
     public const int CTRL = 1, ALT = 2, SHIFT = 4;
@@ -103,6 +118,7 @@ static class HotKeys {
         var t = new Thread(() => {
             proc = Proc;
             hook = W.SetWindowsHookEx(13, proc, W.GetModuleHandle(null), 0);
+            mproc = MProc; mhook = W.SetWindowsHookEx(14, mproc, W.GetModuleHandle(null), 0);
             W.MSG m; while (W.GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
         });
         t.IsBackground = true; t.Start();
@@ -121,6 +137,12 @@ static class HotKeys {
         int msg = w.ToInt32(); bool up = msg == 0x101 || msg == 0x105; int vk = (int)k.vk;
         var ev = new Ev { vk = vk, scan = (int)k.scan, flags = k.flags, up = up };
         lock (L) {
+            if (!up && groupN > 0 && vk != 0x10 && vk != 0x11 && vk != 0x12 && !(vk >= 0xA0 && vk <= 0xA5)) {
+                int g = groupN; groupN = 0;
+                if (vk == 0x5A && Clock.ElapsedMilliseconds < groupUntil && Mods() == CTRL && Quick() == null) {
+                    var th = new Thread(() => UndoMore(g)); th.IsBackground = true; th.Start();
+                }
+            }
             if (pending) { Q.Enqueue(ev); Monitor.Pulse(L); return (IntPtr)1; }
             if (DropUp.Contains(vk)) { if (up) DropUp.Remove(vk); return (IntPtr)1; } // o resto (e as repetições) de uma tecla que virou preset
             if (!on || up || vk == 0x10 || vk == 0x11 || vk == 0x12 || (vk >= 0xA0 && vk <= 0xA5)) return W.CallNextHookEx(hook, code, w, l);
@@ -253,6 +275,7 @@ static class Program {
         switch (S(r, "cmd")) {
             case "ping": o["pong"] = true; break;
             case "running": { var f = new List<string>(); foreach (var n in S(r, "names").Split(',')) { if (n.Length == 0) continue; try { if (Process.GetProcessesByName(n).Length > 0) f.Add(n); } catch { } } o["found"] = f.ToArray(); break; }
+            case "undoGroup": HotKeys.Group(I(r, "n", 0), I(r, "ms", 120000)); break;
             case "hotkeys": { object l; r.TryGetValue("list", out l); HotKeys.Set(l, I(r, "on", 1) == 1); break; }
             case "fg": Fg(o); break;
             case "premiere": Premiere(o); break;
@@ -405,7 +428,7 @@ static class Program {
         var u = new W.INPUT { type = 1 }; u.u.ki = new W.KEYBDINPUT { wScan = 8, dwFlags = 4 | 2 };
         W.SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(W.INPUT)));
     }
-    static void WaitKeysUp(int ms) {
+    public static void WaitKeysUp(int ms) {
         var sw = Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < ms) {
             bool any = false;
@@ -943,7 +966,10 @@ static class Macro {
         if (wasTl) { PanelKey("shift+3", "fim"); St("foco na timeline"); }
     }
     static void Clear(int sx, int sy, int[] R, int sc4, Dictionary<string, object> o) {
-        if (!FocusField(sx, sy, R, sc4, "limpar")) { o["warn"] = "A busca do painel Effects ficou com o nome do preset (limpe à mão)."; return; }
+        // com efeitos pesados (Sapphire, BCC) o Premiere demora a responder: tenta de novo com calma
+        bool f = FocusField(sx, sy, R, sc4, "limpar");
+        for (int k = 0; k < 2 && !f; k++) { var w8 = Stopwatch.StartNew(); while (w8.ElapsedMilliseconds < 250 && !CaretIn(R)) Thread.Sleep(5); f = CaretIn(R) || FocusField(sx, sy, R, sc4, "limpar"); }
+        if (!f) { o["warn"] = "A busca do painel Effects ficou com o nome do preset (limpe à mão)."; return; }
         G("limpar"); if (!CaretIn(R)) return; Program.Keys("ctrl+a");
         G("limpar"); if (!CaretIn(R)) return; Program.TextBackspace();
         St("busca limpa");

@@ -121,7 +121,7 @@ class Applier {
             result.starts.push(b.start);
           }
         } finally { try { await this.bridge.call("fd_reselect", []); } catch (e) {} }
-        if (fails) { keep = true; result.unchanged = fails === tgt.count; result.warn = "Em " + fails + " de " + tgt.count + " clipes não deu para confirmar que o preset entrou (se já tinham esse preset, está tudo certo)."; }
+        if (fails) { keep = true; result.unchanged = fails === tgt.count; result.unsure = !result.unchanged; result.warn = "Em " + fails + " de " + tgt.count + " clipes não deu para confirmar que o preset entrou (se já tinham esse preset, está tudo certo)."; }
         result.start = tgt.start;
       } else {
         const changed = await one(tgt, 0);

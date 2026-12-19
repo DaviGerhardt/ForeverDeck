@@ -195,9 +195,9 @@ function fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs, fiMs, foMs) {
         // in/out marcados AGORA, antes do preset, e sem limpar depois: assim nenhum passo invisível
         // fica no topo do histórico do Premiere (o 1º Ctrl+Z desfaz o que você vê). Vale só para o
         // item do bin do ForeverDeck, que é marcado de novo a cada uso.
-        fd_marks(item, inSec, outSec, Number(durMs) / 1000 || 0);
-        FD_PREP = { item: item, t: t, inSec: inSec, outSec: outSec, len: len, idx: idx, pref: prefTrack, fi: fiMs, fo: foMs };
-        return fd_ok({ track: "A" + (idx + 1), at: t });
+        var marks = fd_marks(item, inSec, outSec, Number(durMs) / 1000 || 0);
+        FD_PREP = { item: item, t: t, inSec: inSec, outSec: outSec, len: len, idx: idx, pref: prefTrack, fi: fiMs, fo: foMs, marks: marks };
+        return fd_ok({ track: "A" + (idx + 1), at: t, marks: marks });
     } catch (e) { return fd_fail(e); }
 }
 // Faixa automática: olha SÓ o momento do som. Acha o vídeo na agulha e as faixas do áudio dele
@@ -241,13 +241,15 @@ function fd_pickTrack(seq, t, len, prefTrack) {
     return idx;
 }
 function fd_marks(item, inSec, outSec, dur) {
-    var cur = -1, curOut = -1, full = -1;
+    // devolve quantos passos isso deixou no histórico do Premiere (para o "um Ctrl+Z desfaz tudo")
+    var cur = -1, curOut = -1, n = 0, tol = 0.021; // meio frame: o Premiere arredonda o ponto marcado
     try { cur = item.getInPoint().seconds; } catch (e) {}
     try { curOut = item.getOutPoint().seconds; } catch (e2) {}
-    if (inSec > 0) { if (Math.abs(cur - inSec) > 0.0005) try { item.setInPoint(inSec, 4); } catch (e3) {} }
-    else if (cur > 0.0005) { try { item.clearInPoint(); } catch (e4) {} }
-    if (outSec > 0) { if (Math.abs(curOut - outSec) > 0.0005) try { item.setOutPoint(outSec, 4); } catch (e5) {} }
-    else if (dur > 0 && curOut > 0 && curOut < dur - 0.01) { try { item.clearOutPoint(); } catch (e6) {} }
+    if (inSec > 0) { if (Math.abs(cur - inSec) > tol) try { item.setInPoint(inSec, 4); n++; } catch (e3) {} }
+    else if (cur > tol) { try { item.clearInPoint(); n++; } catch (e4) {} }
+    if (outSec > 0) { if (Math.abs(curOut - outSec) > tol) try { item.setOutPoint(outSec, 4); n++; } catch (e5) {} }
+    else if (dur > 0 && curOut > 0 && curOut < dur - 0.01) { try { item.clearOutPoint(); n++; } catch (e6) {} }
+    return n;
 }
 function fd_soundPut(db) {
     try {
@@ -260,7 +262,9 @@ function fd_soundPut(db) {
         if (!clip) return fd_fail("O som não entrou na timeline.");
         var vol = false; if (db !== "" && db !== null && db !== undefined) vol = fd_volume(clip, db);
         var fades = false; try { fades = fd_fades(clip, P.fi, P.fo); } catch (e5) {}
-        return fd_ok({ track: "A" + (P.idx + 1), at: P.t, volume: vol, fades: fades });
+        // passos no histórico: in/out + o som (o volume não vira passo); com fade não dá para saber ao certo
+        var steps = (Number(P.fi) > 0 || Number(P.fo) > 0) ? -1 : (P.marks || 0) + 1;
+        return fd_ok({ track: "A" + (P.idx + 1), at: P.t, volume: vol, fades: fades, steps: steps });
     } catch (e) { return fd_fail(e); }
 }
 // som sozinho (pela busca ou pela aba Sons)

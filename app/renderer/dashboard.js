@@ -328,7 +328,7 @@ function sel(key, label, hint, val, options) { return '<div class="opt"><span><b
 function updateRow() {
   const U = S.update || {}, v = E(U.version || "");
   const txt = { checking: "Procurando…", uptodate: "Você está na versão mais nova", available: "Versão " + v + " disponível", downloading: "Baixando a versão " + v + "… " + (U.progress || 0) + "%",
-    ready: "Versão " + v + " disponível" + (S.premiere ? ". Feche o Premiere antes de atualizar" : ""), installing: "Instalando…", skipped: "Versão " + v + " pulada", error: E(U.error || "") }[U.status] || "Versão " + E(S.version);
+    ready: "Versão " + v + " disponível", installing: "Instalando…", skipped: "Versão " + v + " pulada", error: E(U.error || "") }[U.status] || "Versão " + E(S.version);
   const btn = U.status === "ready" ? '<button class="btn" data-act="upinstall">Atualizar agora</button><button class="btn" data-act="upskip">Pular esta versão</button>'
     : U.status === "available" ? '<button class="btn" data-act="upcheck">Baixar</button><button class="btn" data-act="upskip">Pular esta versão</button>'
     : '<button class="btn" data-act="upcheck"' + (U.status === "checking" || U.status === "downloading" ? " disabled" : "") + ">Procurar atualização</button>";

@@ -1,6 +1,6 @@
 "use strict";
 // Atualizações pelo GitHub (Releases do ForeverDeck). Sem cache: o instalador vai para a pasta temporária
-// e é apagado depois. Nunca instala sozinho: só quando a pessoa clica em "Atualizar agora", e só com o Premiere fechado.
+// e é apagado depois. Nunca instala sozinho: só quando a pessoa clica em "Atualizar agora" (pode com o Premiere aberto) ou sozinho quando o Premiere fecha.
 const E = () => require("electron"); // só dentro do app (os testes rodam sem ele)
 const fs = require("fs");
 const os = require("os");
@@ -74,7 +74,7 @@ class Updater extends EventEmitter {
   // só quando a pessoa clica em "Atualizar agora"
   async installNow() {
     if (this.state.status !== "ready") return { ok: false, error: "Nada para instalar." };
-    if (await this.isPremiereOpen()) return { ok: false, premiere: true, error: "O Premiere está aberto. Feche o Premiere e clique em Atualizar agora de novo (a atualização mexe no painel dele)." };
+    // pode com o Premiere aberto: o painel reconecta sozinho e o app recarrega o script dele
     this.install(); return { ok: true };
   }
   install() {

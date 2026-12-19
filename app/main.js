@@ -277,6 +277,9 @@ async function safeUndo(tgt) {
 async function run(id, opts) {
   opts = opts || {};
   const t0 = Date.now();
+  // passos que esta aplicação deixou no histórico do Premiere (-1 = não dá para saber): com 2 ou mais,
+  // o próximo Ctrl+Z desfaz todos juntos
+  let hist = 0; const add = (n) => { hist = hist < 0 || n == null || n < 0 ? -1 : hist + n; };
   try {
     let msg = "";
     if (id.startsWith("p:")) {
@@ -294,6 +297,7 @@ async function run(id, opts) {
         prepared = true;
       } : null;
       const res = await applier.apply(p, lib, { method: opts.method, prepare });
+      add(res.unsure ? -1 : res.unchanged ? 0 : (res.target && res.target.count) || 1);
       msg = p.name + " aplicado em " + (res.target ? res.target.name + (res.target.count > 1 ? " e mais " + (res.target.count - 1) : "") : "clipe sob o mouse");
       if (res.warn) msg += " · " + res.warn;
       if (snd) {
@@ -305,14 +309,14 @@ async function run(id, opts) {
           if (res.target && !res.unchanged && await safeUndo(res.target)) throw new Error("O som falhou (" + why + "), então desfiz o preset para não deixar pela metade. Tente de novo.");
           throw new Error(p.name + " foi aplicado, mas o som falhou (" + why + "). Confira a timeline.");
         }
-        msg += " + som na " + r.track;
+        msg += " + som na " + r.track; add(r.steps);
         // vários clipes: um som no começo de cada um (sorteia a variação de novo para cada)
         const more = (res.starts || []).slice(1);
         let extra = 0;
         for (const at of more) {
           const s2 = pick(it.sounds), a2 = soundArgs(s2.path, s2.volumeDb);
           const r2 = await bridge.call("fd_sound", [s2.path, at, a2.start, a2.dur, String(C.prefs.audioTrack), a2.db, a2.end, a2.fi, a2.fo]);
-          if (r2 && r2.ok) extra++;
+          if (r2 && r2.ok) { extra++; add(r2.steps); }
         }
         if (more.length) msg += extra === more.length ? " (em cada clipe)" : " · som em " + (extra + 1) + " de " + (more.length + 1) + " clipes";
       }
@@ -322,7 +326,7 @@ async function run(id, opts) {
       const pos = await bridge.call("fd_playhead", []);
       const r = await bridge.call("fd_sound", [file, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end, sa.fi, sa.fo]);
       if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
-      msg = "Som inserido na " + r.track;
+      msg = "Som inserido na " + r.track; add(r.steps);
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
     } else if (/^[et]:[va]:/.test(id)) {
       const kind = id[2] === "a" ? "audio" : "video", name = id.slice(4);
@@ -331,15 +335,18 @@ async function run(id, opts) {
         if (!tg || !tg.ok) throw new Error((tg && tg.err) || "Nenhum clipe na agulha.");
         const r = await bridge.call("fd_effect", [name, kind]);
         if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar o efeito.");
+        add(r.n || 1);
         msg = name + " aplicado em " + (r.of > 1 ? r.n + (r.n < r.of ? " de " + r.of : "") + " clipes" : tg.name);
       } else {
         const fr = (C.items[id] && +C.items[id].frames) || 0;
         const r = await bridge.call("fd_transition", [name, kind, fr]);
         if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar a transição.");
+        add(r.n || 1);
         msg = name + (fr ? " (" + fr + " frames)" : "") + (r.n > 1 ? " em " + r.n + " cortes" : " no corte de " + r.clip) + (fr && r.exact === false ? " · com a duração padrão (o Premiere não aceitou a escolhida)" : "");
       }
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
     } else throw new Error("Item desconhecido.");
+    if (hist > 1) helper.cmd("undoGroup", { n: hist - 1, ms: 120000 }).catch(() => {});
     const u = C.uses[id] || { n: 0 }; u.n++; u.last = Date.now(); C.uses[id] = u;
     if (opts.query) { const k = opts.query.toLowerCase().slice(0, 12); C.learned[k] = C.learned[k] || {}; C.learned[k][id] = (C.learned[k][id] || 0) + 1; }
     C.last = id; config.save();

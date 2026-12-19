@@ -1,4 +1,9 @@
 {
+  "0.1.31": [
+    "Um Ctrl+Z desfaz o preset e o som juntos (e vários clipes de uma vez). Se você fizer outra coisa antes, o Ctrl+Z volta ao normal.",
+    "\"Atualizar agora\" funciona com o Premiere aberto.",
+    "Presets com efeitos pesados (Sapphire, BCC) limpam a busca do Effects direito."
+  ],
   "0.1.30": [
     "Teclas do Stream Deck, Fifine e macros agora funcionam (antes eram ignoradas)."
   ],
