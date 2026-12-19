@@ -1,7 +1,10 @@
 "use strict";
 // Aplica um preset do jeito que só o próprio Premiere sabe fazer: pelo painel Effects.
 // O app acha o painel sozinho (borda azul de painel em foco), digita o nome na busca, acha a linha
-// do resultado comparando a tela antes e depois, aplica no clipe e devolve o mouse. Nada de calibrar.
+// do resultado comparando a tela antes e depois, ARRASTA o preset para o Effect Controls e devolve o mouse.
+// Segurança: toda tecla e todo clique vão com a "trava" (guard): o ajudante só manda se a janela principal do
+// Premiere estiver na frente, sem diálogo nem menu aberto, e o ponto do clique cair nela. Duplo clique, nunca
+// (no preset ele abre o "Preset Properties").
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -36,8 +39,11 @@ function visibleRows(lib, q) {
 class Applier {
   constructor({ helper, bridge, config, screen, shotsDir, log }) {
     Object.assign(this, { helper, bridge, config, screen, shotsDir, log: log || (() => {}) });
-    this.busy = false; this.ecRect = null;
+    this.busy = false; this.hwnd = null;
   }
+  // tecla/clique/arrasto sempre com a trava da janela do Premiere
+  inp(cmd, args) { return this.helper.cmd(cmd, Object.assign({}, args || {}, { guard: this.hwnd })); }
+  async guardWhy() { try { const g = await this.helper.cmd("guard", { hwnd: this.hwnd }); return g.why || null; } catch (e) { return e.message; } }
   prefs() { return this.config.data.prefs; }
   async pm() {
     const r = await this.helper.cmd("premiere");
@@ -53,7 +59,7 @@ class Applier {
     return file;
   }
   async panelRect(pm, combo, dir, tag) {
-    await this.helper.cmd("keys", { combo });
+    await this.inp("keys", { combo });
     await sleep(140);
     const a = await this.shot(pm, tag, dir);
     const r = await this.helper.cmd("locate", { x: pm.x, y: pm.y, before: a, after: a }, 8000);
@@ -77,7 +83,7 @@ class Applier {
     await this.helper.cmd("move", { x: sx, y: sy });
     await sleep(140); // deixa o efeito de "mouse em cima" assentar antes da foto
     await this.helper.cmd("snap", Object.assign({ key: "pre" }, R));
-    await this.helper.cmd("click", { x: sx, y: sy, count: 1 });
+    await this.inp("click", { x: sx, y: sy, count: 1 });
     await sleep(160);
     const c1 = await this.helper.cmd("cmp", Object.assign({ key: "pre", update: 0 }, R));
     const lit = c1.n >= 4 && c1.n < R.w * R.h * 0.5; // a borda do campo acendeu (e não foi uma linha inteira selecionada)
@@ -91,7 +97,8 @@ class Applier {
   }
   async findSearch(panel, sc, step) {
     const P = this.prefs(), [x0, y0] = panel;
-    const tries = [P.searchClick].concat([34, 28, 40, 24, 46, 52].filter((y) => y !== P.searchClick.y).map((y) => ({ x: P.searchClick.x, y })));
+    // no Premiere 26 a busca fica ~58 px abaixo da borda do painel (abaixo da fileira de abas)
+    const tries = [P.searchClick].concat([58, 52, 64, 46, 70, 40, 34].filter((y) => y !== P.searchClick.y).map((y) => ({ x: P.searchClick.x, y })));
     for (const t of tries) {
       const sx = Math.round(x0 + t.x * sc), sy = Math.round(y0 + t.y * sc);
       const f = await this.focusField(panel, sx, sy, sc, step);
@@ -99,26 +106,14 @@ class Applier {
         if (t !== P.searchClick) { P.searchClick = { x: t.x, y: t.y }; this.config.save(); step("posição da busca guardada", t); }
         return Object.assign(f, { sx, sy });
       }
+      const why = await this.guardWhy(); if (why) throw new Error("Parei: " + why + ". Feche a janela (em diálogo, clique em Cancelar) e tente de novo.");
       await sleep(420); // nada de clique duplo sem querer entre as tentativas
     }
     return null;
   }
 
-  // Aplica; se o duplo clique não mudar o clipe, tenta arrastar para o Effect Controls e guarda o que funcionou.
-  async apply(preset, lib, opts) {
-    if (this.busy) throw new Error("Ainda aplicando o anterior.");
-    opts = opts || {};
-    const P = this.prefs();
-    const first = opts.method || P.applyMethod || "dblclick";
-    const r = await this.applyOnce(preset, lib, Object.assign({}, opts, { method: first }));
-    if (r.unchanged && r.target && !opts.method) {
-      const other = first === "dblclick" ? "drag-ec" : "dblclick";
-      const r2 = await this.applyOnce(preset, lib, Object.assign({}, opts, { method: other, retry: true }));
-      if (!r2.unchanged) { P.applyMethod = other; this.config.save(); r2.steps = r.steps.concat(r2.steps); return r2; }
-      return r2;
-    }
-    return r;
-  }
+  // Aplica uma vez só. Se o clipe não mudar, avisa; nunca tenta "outro jeito" sozinho.
+  async apply(preset, lib, opts) { return this.applyOnce(preset, lib, opts || {}); }
   async applyOnce(preset, lib, opts) {
     if (this.busy) throw new Error("Ainda aplicando o anterior.");
     this.busy = true;
@@ -140,26 +135,35 @@ class Applier {
         if (opts.prepare && !opts.retry) { await opts.prepare(tgt); step("som preparado"); }
       }
       const pm = await this.pm();
+      this.hwnd = pm.hwnd;
       await this.helper.cmd("focus", { hwnd: pm.hwnd });
-      step("premiere em foco");
+      let why = null;
+      for (let i = 0; i < 6; i++) { why = await this.guardWhy(); if (!why) break; await sleep(60); }
+      if (why) throw new Error("Parei sem mexer em nada: " + why + ". Feche a janela (em diálogo, clique em Cancelar) e tente de novo.");
+      step("premiere em foco, sem diálogo");
 
-      const method = (opts && opts.method) || P.applyMethod;
-      if (method === "drag-ec" && mode !== "mouse") {
-        const ec = await this.panelRect(pm, "shift+5", dir, "0-effect-controls");
-        this.ecRect = ec.rect; step("effect controls achado", { rect: ec.rect });
-      }
       const fx = await this.panelRect(pm, "shift+7", dir, "1-effects");
       const sc = this.scaleAt(fx.rect[0], fx.rect[1]);
       step("painel effects achado", { rect: fx.rect, scale: sc });
+      let ecRect = null;
+      if (mode !== "mouse") {
+        // Shift+5 depois do Shift+7: se a borda azul não sair do Effects, o Effect Controls não está aberto
+        // (ou está na mesma moldura do Effects, escondendo ele). Aí para, em vez de soltar o preset no lugar errado.
+        const ec = await this.panelRect(pm, "shift+5", dir, "0-effect-controls");
+        const same = ec.rect.every((v, i) => Math.abs(v - fx.rect[i]) < 12);
+        const overlap = !(ec.rect[2] <= fx.rect[0] || ec.rect[0] >= fx.rect[2] || ec.rect[3] <= fx.rect[1] || ec.rect[1] >= fx.rect[3]);
+        if (same || overlap) throw new Error("O painel Effect Controls precisa estar aberto numa moldura separada do Effects (Window > Effect Controls). Parei sem aplicar nada.");
+        ecRect = ec.rect; step("effect controls achado", { rect: ec.rect });
+      }
 
       const field = await this.findSearch(fx.rect, sc, step);
       if (!field) throw new Error("Não consegui pôr o cursor na busca do painel Effects, então parei sem digitar nada (seus presets estão seguros). Deixe o painel Effects um pouco maior e tente de novo.");
       const { sx, sy } = field;
-      await this.helper.cmd("keys", { combo: "ctrl+a" }); // só seleciona o texto da busca (o foco já foi conferido)
+      await this.inp("keys", { combo: "ctrl+a" }); // só seleciona o texto da busca (o foco já foi conferido)
       await sleep(60);
       const before = await this.shot(pm, "2-antes-de-digitar", dir);
       await this.helper.cmd("snap", Object.assign({ key: "field" }, field.R));
-      await this.helper.cmd("text", { s: preset.name });
+      await this.inp("text", { s: preset.name });
       await sleep(480);
       // o nome tem que ter aparecido DENTRO da busca; senão a digitação foi parar em outro lugar
       const cf = await this.helper.cmd("cmp", Object.assign({ key: "field" }, field.R));
@@ -178,16 +182,17 @@ class Applier {
       const rx = Math.min(b.x1, b.x0 + Math.round(28 * sc)), ry = b.y;
 
       if (mode === "mouse") {
-        await this.helper.cmd("drag", { x: rx, y: ry, x2: cursor.x, y2: cursor.y });
+        await this.inp("drag", { x: rx, y: ry, x2: cursor.x, y2: cursor.y });
         step("arrastado até o mouse");
-      } else if (method === "drag-ec") {
-        const [ex0, ey0, ex1, ey1] = this.ecRect;
-        await this.helper.cmd("drag", { x: rx, y: ry, x2: Math.round((ex0 + ex1) / 2), y2: Math.round(ey0 + (ey1 - ey0) * 0.6) });
-        step("arrastado para o Effect Controls");
       } else {
-        await this.helper.cmd("click", { x: rx, y: ry, count: 2 });
-        step("duplo clique no preset");
+        const [ex0, ey0, ex1, ey1] = ecRect;
+        const dx = Math.round(ex0 + (ex1 - ex0) * 0.3), dy = Math.round(ey0 + (ey1 - ey0) * 0.55);
+        await this.inp("drag", { x: rx, y: ry, x2: dx, y2: dy });
+        step("arrastado para o Effect Controls", { de: [rx, ry], para: [dx, dy] });
       }
+      await sleep(200);
+      why = await this.guardWhy();
+      if (why) { typed = null; throw new Error("Depois de soltar o preset apareceu algo no Premiere (" + why + "). Não mexi em mais nada. Se for um diálogo, clique em Cancelar."); }
       await sleep(160);
       await this.clearSearch(fx.rect, sx, sy, sc, step, result);
       typed = null;
@@ -199,7 +204,10 @@ class Applier {
         const now = await this.bridge.call("fd_comps", []);
         const changed = now && (now.comps !== tgt.comps || now.keys !== tgt.keys || now.sig !== tgt.sig);
         step("conferência", { antes: [tgt.comps, tgt.keys], depois: now && [now.comps, now.keys], mudou: !!changed });
-        if (!changed) { result.unchanged = true; result.warn = "Não deu para confirmar que o preset entrou (o clipe ficou igual). Se ele já tinha esse preset, está tudo certo."; }
+        if (!changed) {
+          result.unchanged = true; result.warn = "Não deu para confirmar que o preset entrou (o clipe ficou igual). Se ele já tinha esse preset, está tudo certo.";
+          try { await this.shot(pm, "4-depois", dir); } catch (x) {}
+        }
         result.start = tgt.start;
       }
       ok = true;
@@ -212,7 +220,7 @@ class Applier {
     } finally {
       this.busy = false;
       try { fs.writeFileSync(path.join(dir, "passos.json"), JSON.stringify({ preset: preset.name, ok, steps }, null, 2)); } catch (e) {}
-      if (ok && !this.prefs().keepShots) try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+      if (ok && !result.unchanged && !this.prefs().keepShots) try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
     }
   }
   // Limpa a busca do painel Effects: confere o foco de novo, seleciona o texto e apaga com um Backspace
@@ -223,9 +231,9 @@ class Applier {
     else f = await this.focusField(panel, sx, sy, sc, step);
     if (!f.ok) { result.warn = "A busca do painel Effects ficou com o nome do preset (limpe à mão)."; step("busca não limpa"); return; }
     await this.helper.cmd("snap", Object.assign({ key: "clr" }, f.R));
-    await this.helper.cmd("keys", { combo: "ctrl+a" });
+    await this.inp("keys", { combo: "ctrl+a" });
     await sleep(40);
-    await this.helper.cmd("textBackspace");
+    await this.inp("textBackspace");
     await sleep(200);
     const c = await this.helper.cmd("cmp", Object.assign({ key: "clr" }, f.R));
     step("busca limpa?", { mudou: c.n });

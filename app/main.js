@@ -252,9 +252,9 @@ async function safeUndo(tgt) {
   try {
     const pm = await helper.cmd("premiere"); if (!pm.found) return false;
     await helper.cmd("focus", { hwnd: pm.hwnd });
-    await helper.cmd("keys", { combo: "shift+3" });
+    await helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd });
     await new Promise((r) => setTimeout(r, 120));
-    await helper.cmd("keys", { combo: "ctrl+z" });
+    await helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd });
     await new Promise((r) => setTimeout(r, 300));
     const now = await bridge.call("fd_comps", []);
     return !!(now && now.ok && now.sig === tgt.sig && now.comps === tgt.comps && now.keys === tgt.keys);

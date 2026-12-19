@@ -52,6 +52,8 @@ static class W {
     [DllImport("kernel32.dll")] public static extern IntPtr GetModuleHandle(string name);
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
 }
 
@@ -245,13 +247,14 @@ static class Program {
             case "fg": Fg(o); break;
             case "premiere": Premiere(o); break;
             case "focus": o["ok"] = Focus(new IntPtr(Convert.ToInt64(S(r, "hwnd", "0")))); break;
-            case "keys": Keys(S(r, "combo")); break;
-            case "text": TypeText(S(r, "s")); break;
-            case "textBackspace": TextBackspace(); break;
+            case "guard": o["why"] = Guard(S(r, "hwnd"), int.MinValue, 0); break;
+            case "keys": Guarded(r, int.MinValue, 0); Keys(S(r, "combo")); break;
+            case "text": Guarded(r, int.MinValue, 0); TypeText(S(r, "s")); break;
+            case "textBackspace": Guarded(r, int.MinValue, 0); TextBackspace(); break;
             case "cursor": { W.POINT p; W.GetCursorPos(out p); o["x"] = p.X; o["y"] = p.Y; break; }
             case "move": W.SetCursorPos(I(r, "x"), I(r, "y")); break;
-            case "click": Click(I(r, "x"), I(r, "y"), I(r, "count", 1)); break;
-            case "drag": Drag(I(r, "x"), I(r, "y"), I(r, "x2"), I(r, "y2")); break;
+            case "click": Guarded(r, I(r, "x"), I(r, "y")); Click(I(r, "x"), I(r, "y"), I(r, "count", 1)); break;
+            case "drag": Guarded(r, I(r, "x"), I(r, "y")); Guarded(r, I(r, "x2"), I(r, "y2")); Drag(I(r, "x"), I(r, "y"), I(r, "x2"), I(r, "y2")); break;
             case "waitKeysUp": WaitKeysUp(I(r, "ms", 600)); break;
             case "caret": Caret(o); break;
             case "shot": Shot(I(r, "x"), I(r, "y"), I(r, "w"), I(r, "h"), S(r, "file")); break;
@@ -281,6 +284,34 @@ static class Program {
             return;
         }
         o["found"] = false;
+    }
+    // Trava antes de cada tecla ou clique mandado ao Premiere: a janela principal dele tem que estar na frente,
+    // ativa (sem diálogo aberto por cima, como "Preset Properties"), sem menu aberto, e o ponto do clique
+    // tem que cair nela mesma. Se qualquer coisa não bater, nada é mandado.
+    static string Guard(string hs, int x, int y) {
+        long hv; if (!long.TryParse(hs, out hv) || hv == 0) return "janela do Premiere desconhecida";
+        IntPtr main = new IntPtr(hv);
+        if (!W.IsWindowVisible(main)) return "o Premiere não está visível";
+        if (!W.IsWindowEnabled(main)) return "tem uma janela aberta no Premiere (diálogo)";
+        IntPtr fg = W.GetForegroundWindow();
+        if (fg != main) {
+            var sb = new StringBuilder(64); if (fg != IntPtr.Zero) W.GetClassName(fg, sb, 64);
+            if (fg != IntPtr.Zero && W.GetAncestor(fg, 3) == main) return "tem uma janela aberta no Premiere (diálogo ou painel solto)";
+            return "outra janela está na frente do Premiere";
+        }
+        uint pid; uint tid = W.GetWindowThreadProcessId(main, out pid);
+        var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO));
+        if (W.GetGUIThreadInfo(tid, ref gi) && (gi.flags & (0x2 | 0x4 | 0x8 | 0x10)) != 0) return "tem um menu aberto no Premiere";
+        if (x != int.MinValue) {
+            IntPtr at = W.WindowFromPoint(new W.POINT { X = x, Y = y });
+            if (at == IntPtr.Zero || W.GetAncestor(at, 2) != main) return "o ponto do clique não está no Premiere (tem outra janela por cima)";
+        }
+        return null;
+    }
+    static void Guarded(Dictionary<string, object> r, int x, int y) {
+        string g = S(r, "guard"); if (g.Length == 0) return;
+        string why = Guard(g, x, y);
+        if (why != null) throw new Exception("PAROU: " + why);
     }
     static bool Focus(IntPtr h) {
         if (h == IntPtr.Zero) return false;

@@ -13,8 +13,8 @@ const DEFAULTS = {
     soundFolders: [],
     presetFile: "",           // escolhido à mão (vazio = automático)
     // aprendidos sozinhos (não aparecem na tela):
-    applyMethod: "dblclick",  // dblclick | drag-ec: troca sozinho se o duplo clique não funcionar no Premiere da pessoa
-    searchClick: { x: 60, y: 34 }, // onde fica a busca do painel Effects (achado e guardado sozinho)
+    applyMethod: "drag-ec",   // só arrastar para o Effect Controls (duplo clique abre o "Preset Properties": nunca)
+    searchClick: { x: 60, y: 58 }, // onde fica a busca do painel Effects (achado e guardado sozinho)
     keepShots: false,
     skipVersion: "",          // versão que a pessoa mandou pular
     keysPaused: false,        // "Pausar atalhos" na bandeja
@@ -43,7 +43,7 @@ function create(dir) {
   try { data = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { data = {}; }
   for (const k of Object.keys(DEFAULTS)) {
     if (data[k] === undefined) data[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
-    else if (k === "prefs") { data.prefs = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.prefs)), data.prefs); delete data.prefs.startHidden; }
+    else if (k === "prefs") { data.prefs = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.prefs)), data.prefs); delete data.prefs.startHidden; if (data.prefs.applyMethod !== "drag-ec") data.prefs.applyMethod = "drag-ec"; }
   }
   // versões antigas: "começa na agulha" e "selecionado" viraram o automático; a A2 fixa (padrão antigo) também
   const P = data.prefs;

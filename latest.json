@@ -1,4 +1,4 @@
 {
-  "version": "0.1.12",
-  "notes": "Ícone novo: o baralho com redemoinho azul, no app, na bandeja, no instalador e nos atalhos."
+  "version": "0.1.13",
+  "notes": "Aplicar preset ficou seguro: arrasta para o Effect Controls, sem duplo clique, e para se houver janela aberta no Premiere."
 }

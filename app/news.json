@@ -1,4 +1,9 @@
 {
+  "0.1.13": [
+    "Aplicar preset ficou seguro: nada de duplo clique, o preset é arrastado para o Effect Controls.",
+    "Se houver qualquer janela aberta no Premiere (como Preset Properties), o app para sem mandar nenhuma tecla ou clique.",
+    "A busca do painel Effects é achada mais rápido."
+  ],
   "0.1.12": [
     "Ícone novo: o baralho com redemoinho azul, no app, na bandeja, no instalador e nos atalhos."
   ],

@@ -121,12 +121,16 @@ t("teclas: nomes, códigos do Windows, migração e aviso do que a tecla fazia n
 const { Applier } = require(path.join(app, "apply"));
 function fakeRun(scn) {
   const sent = [];
-  let focused = false, typedOk = false;
+  let focused = false, lastCombo = "", dragged = false;
   const helper = { cmd: async (c, a) => {
     a = a || {}; sent.push({ c, a });
+    if (c === "keys") lastCombo = a.combo;
+    if (c === "drag") dragged = true;
+    if (c === "guard") return { why: (scn.dialog && scn.dialog({ dragged })) ? "tem uma janela aberta no Premiere (diálogo)" : null };
     if (c === "cursor") return { x: 5, y: 5 };
     if (c === "premiere") return { found: true, hwnd: "1", x: 0, y: 0, w: 1920, h: 1080 };
-    if (c === "locate") return a.before === a.after ? { panel: [100, 100, 500, 700] } : { panel: [100, 100, 500, 700], bands: [{ y0: 160, y1: 170, y: 165, x0: 110, x1: 300 }, { y0: 180, y1: 190, y: 185, x0: 120, x1: 300 }] };
+    if (c === "locate" && a.before === a.after) { if (lastCombo === "shift+5") return { panel: scn.noEc ? [100, 100, 500, 700] : [520, 100, 900, 700] }; return { panel: [100, 100, 500, 700] }; }
+    if (c === "locate") return { panel: [100, 100, 500, 700], bands: [{ y0: 185, y1: 195, y: 190, x0: 110, x1: 300 }, { y0: 205, y1: 215, y: 210, x0: 120, x1: 300 }] };
     if (c === "click") { if (a.count === 1) focused = scn.focus(a); return {}; }
     if (c === "cmp") {
       if (a.key === "pre") return { n: focused ? 12 : 0, box: focused ? [0, 0, 30, 3] : null };
@@ -150,6 +154,8 @@ function orderOk(sent) {
   let lastFocus = -1;
   sent.forEach((x, i) => {
     if (x.c === "cmp" && (x.a.key === "pre")) lastFocus = i;
+    if (["keys", "text", "textBackspace", "click", "drag"].includes(x.c)) assert.ok(x.a.guard, x.c + " sem a trava do Premiere");
+    if (x.c === "click") assert.notStrictEqual(x.a.count, 2, "duplo clique mandado");
     if ((x.c === "keys" && /ctrl\+a/.test(x.a.combo)) || x.c === "text" || x.c === "textBackspace") assert.ok(lastFocus >= 0 && lastFocus < i, x.c + " antes de conferir o foco");
   });
 }
@@ -171,19 +177,33 @@ pr.push((async () => {
   assert.ok(ok3.ok && !ok3.warn, "deveria aplicar sem aviso: " + ok3.warn);
   noDanger(r3.sent); orderOk(r3.sent);
   // 4) posição da busca diferente: acha sozinho e guarda
-  const r4 = fakeRun({ focus: (a) => a.y === 100 + 40, textShows: true, changes: true });
+  const r4 = fakeRun({ focus: (a) => a.y === 100 + 46, textShows: true, changes: true });
   await r4.ap.apply(preset, lib, {});
-  assert.deepStrictEqual(r4.config.data.prefs.searchClick, { x: 60, y: 40 });
+  assert.deepStrictEqual(r4.config.data.prefs.searchClick, { x: 60, y: 46 });
   // 5) clipe não mudou: aviso, não erro
   const r5 = fakeRun({ focus: () => true, textShows: true, changes: false });
   const ok5 = await r5.ap.apply(preset, lib, {});
   assert.ok(ok5.ok && /confirmar/.test(ok5.warn));
-  assert.strictEqual(r5.config.data.prefs.applyMethod, "dblclick", "não troca de método se nenhum funcionou");
-  // 6) duplo clique não muda o clipe, arrastar muda: passa a arrastar sozinho
-  const r6 = fakeRun({ focus: () => true, textShows: true, changes: (n) => n >= 2 });
+  assert.strictEqual(r5.sent.filter((x) => x.c === "drag").length, 1, "tentou de novo de outro jeito sozinho");
+  // 6) sempre arrasta para o Effect Controls (o painel da direita no teste), nunca duplo clique
+  const r6 = fakeRun({ focus: () => true, textShows: true, changes: true });
   const ok6 = await r6.ap.apply(preset, lib, {});
-  assert.ok(ok6.ok && !ok6.unchanged); assert.strictEqual(r6.config.data.prefs.applyMethod, "drag-ec");
-  assert.ok(r6.sent.some((x) => x.c === "drag")); noDanger(r6.sent); orderOk(r6.sent);
+  const d6 = r6.sent.find((x) => x.c === "drag");
+  assert.ok(ok6.ok && d6 && d6.a.x2 >= 520 && d6.a.x2 <= 900, "não arrastou para o Effect Controls");
+  noDanger(r6.sent); orderOk(r6.sent);
+  // 9) diálogo já aberto no Premiere (ex.: Preset Properties): nenhuma tecla, nenhum clique
+  const r9 = fakeRun({ focus: () => true, textShows: true, changes: true, dialog: () => true });
+  await assert.rejects(r9.ap.apply(preset, lib, {}), /Parei sem mexer/);
+  assert.ok(!r9.sent.some((x) => ["keys", "text", "textBackspace", "click", "drag"].includes(x.c)), "mexeu no Premiere com diálogo aberto");
+  // 10) um diálogo aparece depois de soltar o preset: não limpa a busca (nada de Ctrl+A/apagar no diálogo)
+  const r10 = fakeRun({ focus: () => true, textShows: true, changes: true, dialog: (st) => st.dragged });
+  await assert.rejects(r10.ap.apply(preset, lib, {}), /Cancelar/);
+  const di = r10.sent.findIndex((x) => x.c === "drag");
+  assert.ok(!r10.sent.slice(di + 1).some((x) => ["keys", "text", "textBackspace", "click", "drag"].includes(x.c)), "mexeu depois do diálogo aparecer");
+  // 11) Effect Controls fechado: para antes de clicar na busca ou digitar
+  const r11 = fakeRun({ focus: () => true, textShows: true, changes: true, noEc: true });
+  await assert.rejects(r11.ap.apply(preset, lib, {}), /Effect Controls/);
+  assert.ok(!r11.sent.some((x) => ["text", "textBackspace", "click", "drag"].includes(x.c)), "seguiu sem o Effect Controls");
   // 7) som não pode ser preparado: para antes de tocar no Premiere (nenhum clique, nenhuma tecla)
   const r7 = fakeRun({ focus: () => true, textShows: true, changes: true });
   await assert.rejects(r7.ap.apply(preset, lib, { prepare: async () => { throw new Error("Não apliquei nada: faixa"); } }), /Não apliquei nada/);
@@ -192,7 +212,7 @@ pr.push((async () => {
   const r8 = fakeRun({ focus: () => true, textShows: true, changes: true }); let at = -1;
   await r8.ap.apply(preset, lib, { prepare: async () => { at = r8.sent.length; } });
   assert.ok(at >= 0 && !r8.sent.slice(0, at).some((x) => x.c === "click"));
-  console.log("ok - simulação: nenhuma tecla que apaga, foco sempre conferido, posição da busca automática");
+  console.log("ok - simulação: nenhuma tecla que apaga, trava de diálogo, sem duplo clique, arrasta para o Effect Controls");
   n++;
 })());
 Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.message); process.exit(1); });
