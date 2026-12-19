@@ -1,4 +1,8 @@
 {
+  "0.1.32": [
+    "Vários clipes selecionados: o ForeverDeck busca o preset uma vez só e solta num clipe selecionado; o Premiere aplica em todos de uma vez. Bem mais rápido.",
+    "Se o preset cair num clipe que não estava selecionado, o ForeverDeck desfaz na hora."
+  ],
   "0.1.31": [
     "Um Ctrl+Z desfaz o preset e o som juntos (e vários clipes de uma vez). Se você fizer outra coisa antes, o Ctrl+Z volta ao normal.",
     "\"Atualizar agora\" funciona com o Premiere aberto.",

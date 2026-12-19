@@ -541,6 +541,51 @@ static class Program {
 // Tudo aqui dentro, sem idas e voltas com o app e sem pausas fixas: cada passo olha a tela a cada ~10 ms e
 // segue assim que o Premiere respondeu. A posição dos painéis vem guardada da vez anterior e só é procurada
 // de novo se o layout mudou. Toda tecla e todo clique passam pela trava (Program.Guard).
+// Clipes selecionados na timeline: o Premiere desenha um contorno branco em volta. Procura pares de traços
+// brancos longos e paralelos (topo e base do mesmo clipe). Texto de nome de clipe nunca forma traço contínuo.
+static class SelFind {
+    static bool Wh(byte[] p, int i) { int B = p[i], G = p[i + 1], R = p[i + 2]; int mx = Math.Max(B, Math.Max(G, R)), mn = Math.Min(B, Math.Min(G, R)); return mn >= 205 && mx - mn < 30; }
+    // devolve retângulos {x1, y1, x2, y2} relativos à imagem, de cima para baixo
+    public static List<int[]> Rects(byte[] p, int st, int w, int h, double sc) {
+        int minRun = Math.Max(26, (int)Math.Round(22 * sc));
+        var lines = new List<int[]>(); // y, x1, x2, espessura
+        for (int y = 0; y < h; y++) {
+            int x = 0;
+            while (x < w) {
+                if (!Wh(p, y * st + x * 3)) { x++; continue; }
+                int x0 = x; while (x < w && Wh(p, y * st + x * 3)) x++;
+                if (x - x0 >= minRun) {
+                    bool merged = false;
+                    foreach (var L in lines) if (y - (L[0] + L[3]) <= 1 && Math.Abs(L[1] - x0) <= 3 && Math.Abs(L[2] - (x - 1)) <= 3) { L[3]++; merged = true; break; }
+                    if (!merged) lines.Add(new[] { y, x0, x - 1, 1 });
+                }
+            }
+        }
+        var outR = new List<int[]>();
+        int minH = (int)Math.Round(8 * sc), maxH = (int)Math.Round(160 * sc);
+        for (int i = 0; i < lines.Count; i++) {
+            var a = lines[i]; if (a[3] > 4) continue;
+            for (int j = i + 1; j < lines.Count; j++) {
+                var b = lines[j]; if (b[3] > 4) continue;
+                int hh = b[0] - a[0];
+                if (hh < minH || hh > maxH) continue;
+                if (Math.Abs(a[1] - b[1]) > 4 || Math.Abs(a[2] - b[2]) > 4) continue;
+                // por dentro não pode ser branco (senão é uma área clara, não um contorno)
+                int inside = 0, tot = 0; int my = (a[0] + b[0]) / 2;
+                for (int xx = a[1] + 4; xx < a[2] - 4; xx += 3) { tot++; if (Wh(p, my * st + xx * 3)) inside++; }
+                if (tot == 0 || inside * 3 > tot) continue;
+                outR.Add(new[] { Math.Max(a[1], b[1]), a[0], Math.Min(a[2], b[2]), b[0] + b[3] - 1 });
+                break;
+            }
+        }
+        // sem repetidos (a mesma caixa achada duas vezes)
+        var res = new List<int[]>();
+        foreach (var r in outR) { bool dup = false; foreach (var q in res) if (Math.Abs(q[0] - r[0]) < 6 && Math.Abs(q[1] - r[1]) < 6) dup = true; if (!dup) res.Add(r); }
+        res.Sort((m, n) => m[1] != n[1] ? m[1].CompareTo(n[1]) : (n[2] - n[0]).CompareTo(m[2] - m[0]));
+        return res;
+    }
+}
+
 static class Macro {
     class Stop : Exception { public string Stage; public Stop(string stage, string msg) : base(msg) { Stage = stage; } }
     static Stopwatch T; static List<object> Steps; static string Hw;
@@ -930,6 +975,20 @@ static class Macro {
             int rx = Math.Min(b[4], b[3] + (int)Math.Round(28 * sc)), ry = b[2];
             int dx, dy;
             if (mode == "ec") { dx = ec[0] + (ec[2] - ec[0]) * 3 / 10; dy = ec[1] + (ec[3] - ec[1]) * 55 / 100; }
+            else if (mode == "sel") {
+                // vários selecionados: solta num deles na timeline (o Premiere aplica em todos de uma vez)
+                if (tl == null) throw new Stop("sel", "timeline não encontrada");
+                int tst, tw = tl[2] - tl[0], th = tl[3] - tl[1];
+                var tp = Px(tl[0], tl[1], tw, th, out tst);
+                var rs = SelFind.Rects(tp, tst, tw, th, sc);
+                o["selRects"] = rs.Count;
+                int want = Program.I(r, "selN", 0);
+                if (rs.Count == 0) throw new Stop("sel", "nenhum clipe selecionado à vista na timeline");
+                var pick = rs[0];
+                dx = tl[0] + (pick[0] + pick[2]) / 2; dy = tl[1] + (pick[1] + pick[3]) / 2;
+                o["selBox"] = new[] { tl[0] + pick[0], tl[1] + pick[1], tl[0] + pick[2], tl[1] + pick[3] };
+                if (want > 0 && rs.Count > want * 3) throw new Stop("sel", "contornos demais na timeline (" + rs.Count + "), não arrisco");
+            }
             else { dx = Program.I(r, "tx"); dy = Program.I(r, "ty"); }
             o["from"] = new[] { rx, ry }; o["to"] = new[] { dx, dy };
             // 5) arrasta o preset

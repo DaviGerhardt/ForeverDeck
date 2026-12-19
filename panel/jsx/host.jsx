@@ -106,6 +106,17 @@ function fd_pickOne(i) {
         return fd_ok({ name: c.name, start: c.start.seconds, comps: sg.comps, keys: sg.keys, sig: sg.sig });
     } catch (e) { return fd_fail(e); }
 }
+// vários clipes de uma vez: impressão digital de cada alvo + soma dos efeitos de todos os OUTROS clipes de vídeo
+// (para ter certeza de que o preset não caiu num clipe errado)
+function fd_sigsAll() {
+    try {
+        var seq = fd_seq(), ids = {}, list = [], starts = [], others = 0;
+        for (var i = 0; i < FD_PICKED.length; i++) { var g = fd_sig(FD_PICKED[i]); ids[FD_PICKED[i].nodeId] = true; list.push(g.comps + ":" + g.keys + ":" + g.sig); starts.push(FD_PICKED[i].start.seconds); }
+        var tr = seq.videoTracks;
+        for (var a = 0; a < tr.numTracks; a++) for (var b = 0; b < tr[a].clips.numItems; b++) { var c = tr[a].clips[b]; if (!ids[c.nodeId]) others += c.components.numItems; }
+        return fd_ok({ list: list, starts: starts, others: others });
+    } catch (e) { return fd_fail(e); }
+}
 function fd_reselect() {
     try { for (var i = 0; i < FD_PICKED.length; i++) { try { FD_PICKED[i].setSelected(true, i === FD_PICKED.length - 1); } catch (e1) {} } return fd_ok({ n: FD_PICKED.length }); } catch (e) { return fd_fail(e); }
 }

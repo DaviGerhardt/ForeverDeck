@@ -171,6 +171,7 @@ function fakeRun(scn) {
     if (fn === "fd_target") return scn.noTarget ? { ok: false, err: "Não há clipe na agulha." } : { ok: true, name: "c", track: "V1", comps: 2, keys: 0, sig: "a", start: 1, count: scn.count || 1 };
     if (fn === "fd_pickOne") { calls = 0; scn.picks = (scn.picks || []).concat([arguments[1][0]]); return { ok: true, name: "c", comps: 2, keys: 0, sig: "a", start: 1 + arguments[1][0] * 5 }; }
     if (fn === "fd_reselect") { scn.reselected = true; return { ok: true }; }
+    if (fn === "fd_sigsAll") { if (!scn.sigs) return { ok: false }; scn.sigCalls = (scn.sigCalls || 0) + 1; return scn.sigs(scn.sigCalls); }
     calls++; const ch = typeof scn.changes === "function" ? scn.changes(calls) : scn.changes; return { ok: true, comps: 2, keys: ch ? 3 : 0, sig: ch ? "b" : "a" };
   } };
   const config = { data: { prefs: JSON.parse(JSON.stringify(Config.DEFAULTS.prefs)) }, saved: 0, save() { this.saved++; } };
@@ -186,6 +187,34 @@ pr.push((async () => {
   assert.strictEqual(r.sent.filter((x) => x.c === "macro").length, 3);
   assert.deepStrictEqual(scn.picks, [0, 1, 2]); assert.ok(scn.reselected);
   assert.deepStrictEqual(res.starts, [1, 6, 11]); assert.ok(!res.warn);
+})());
+pr.push((async () => {
+  // vários clipes, jeito rápido: uma macro "sel" e o Premiere aplica em todos; 1 passo no histórico
+  const tl = { ok: true, ms: 300, steps: [], fx: [630, 84, 919, 620], ec: [12, 84, 625, 622], syo: 52, tl: [58, 631, 1846, 1006] };
+  const scn = { count: 2, changes: true, macro: () => tl, sigs: (n) => ({ ok: true, list: n === 1 ? ["2:0:a", "2:0:a"] : ["3:0:b", "3:0:b"], starts: [1, 6], others: 4 }) }, r = fakeRun(scn);
+  await r.ap.apply(preset, lib, {}); // 1ª vez: aprende a timeline (tl) do jeito seguro
+  scn.sigCalls = 0; scn.picks = []; r.sent.length = 0;
+  const res = await r.ap.apply(preset, lib, {});
+  const ms = r.sent.filter((x) => x.c === "macro");
+  assert.strictEqual(ms.length, 1); assert.strictEqual(ms[0].a.mode, "sel"); assert.strictEqual(ms[0].a.selN, 2);
+  assert.ok(res.fast); assert.strictEqual(res.hist, 1); assert.deepStrictEqual(res.starts, [1, 6]); assert.deepStrictEqual(scn.picks, []);
+  // só um mudou: o outro vai do jeito seguro
+  const s2 = { count: 2, changes: true, macro: () => tl, sigs: (n) => ({ ok: true, list: n === 1 ? ["2:0:a", "2:0:a"] : ["3:0:b", "2:0:a"], starts: [1, 6], others: 4 }) }, r2 = fakeRun(s2);
+  await r2.ap.apply(preset, lib, {}); s2.sigCalls = 0; s2.picks = [];
+  const res2 = await r2.ap.apply(preset, lib, {});
+  assert.deepStrictEqual(s2.picks, [1]); assert.strictEqual(res2.hist, 2);
+  // caiu num clipe fora da seleção: desfaz (Ctrl+Z) e para, sem aplicar de novo
+  const s3 = { count: 2, changes: true, macro: () => tl, sigs: (n) => ({ ok: true, list: ["2:0:a", "2:0:a"], starts: [1, 6], others: n === 1 ? 4 : 5 }) }, r3 = fakeRun(s3);
+  await r3.ap.apply(preset, lib, {}); s3.sigCalls = 0; s3.picks = []; r3.sent.length = 0;
+  await assert.rejects(r3.ap.apply(preset, lib, {}), /desfiz/);
+  assert.ok(r3.sent.some((x) => x.c === "keys" && x.a.combo === "ctrl+z")); assert.deepStrictEqual(s3.picks, []);
+  // não achou clipe selecionado na tela: volta para um por vez
+  const s4 = { count: 2, changes: true, macro: (a) => a.mode === "sel" ? { ok: false, stage: "sel", error: "sel", steps: [] } : tl, sigs: () => ({ ok: true, list: ["2:0:a", "2:0:a"], starts: [1, 6], others: 4 }) }, r4 = fakeRun(s4);
+  await r4.ap.apply(preset, lib, {}); s4.picks = [];
+  const res4 = await r4.ap.apply(preset, lib, {});
+  assert.deepStrictEqual(s4.picks, [0, 1]); assert.ok(!res4.fast); assert.strictEqual(res4.hist, 2);
+  console.log("ok - vários clipes: jeito rápido, parcial, clipe errado desfeito, volta para um por vez");
+  n++;
 })());
 pr.push((async () => {
   // 1) caminho feliz: uma macro só, com a linha certa e o modo Effect Controls; posições guardadas

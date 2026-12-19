@@ -297,7 +297,7 @@ async function run(id, opts) {
         prepared = true;
       } : null;
       const res = await applier.apply(p, lib, { method: opts.method, prepare });
-      add(res.unsure ? -1 : res.unchanged ? 0 : (res.target && res.target.count) || 1);
+      add(res.unsure ? -1 : res.unchanged ? 0 : res.hist != null ? res.hist : (res.target && res.target.count) || 1);
       msg = p.name + " aplicado em " + (res.target ? res.target.name + (res.target.count > 1 ? " e mais " + (res.target.count - 1) : "") : "clipe sob o mouse");
       if (res.warn) msg += " · " + res.warn;
       if (snd) {

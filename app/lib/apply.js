@@ -111,9 +111,47 @@ class Applier {
       };
       if (multi) {
         result.starts = [];
-        let fails = 0;
+        let fails = 0, ran = 0, done = new Set(), starts0 = null;
+        // 1º jeito (rápido): busca o preset uma vez só e solta num dos clipes selecionados da timeline;
+        // o Premiere aplica em todos. Só se der para conferir tudo; senão, um por vez (o jeito seguro de antes).
+        if (!preset.audio && args.tl) {
+          const before = await this.bridge.call("fd_sigsAll", []).catch(() => null);
+          if (before && before.ok && Array.isArray(before.list) && before.list.length === tgt.count) {
+            starts0 = before.starts;
+            const m = await this.helper.cmd("macro", Object.assign({}, args, { mode: "sel", selN: tgt.count }), 9000).catch((e) => ({ ok: false, error: e.message }));
+            step("macro todos", { ok: m.ok, ms: m.ms, etapa: m.stage, caixas: m.selRects, caixa: m.selBox, erro: m.ok ? undefined : m.error });
+            if (m.fx) { args.fx = m.fx; if (m.tl) args.tl = m.tl; }
+            if (!m.ok && m.stage === "depois") throw new Error(m.error || "Apareceu algo no Premiere depois de soltar o preset.");
+            if (m.ok) {
+              // espera o Premiere registrar (presets pesados demoram); para assim que todos mudarem
+              let now = null;
+              for (let k = 0; k < 36; k++) {
+                await sleep(k ? 70 : 40);
+                const r = await this.bridge.call("fd_sigsAll", []).catch(() => null);
+                if (r && r.ok && Array.isArray(r.list)) now = r;
+                if (now && (now.others !== before.others || now.list.every((x, i) => x !== before.list[i]))) break;
+              }
+              // soltou mas não deu para conferir: não aplica de novo (poderia duplicar o preset)
+              if (!now) { keep = true; throw new Error("Soltei o preset, mas não consegui conferir os clipes. Confira no Premiere antes de aplicar de novo."); }
+              if (now.others !== before.others) {
+                // caiu em algum clipe que não era alvo: desfaz na hora e para
+                await this.helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd }).catch(() => {});
+                await sleep(120);
+                await this.helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd }).catch(() => {});
+                keep = true;
+                throw new Error("O preset caiu num clipe que não estava selecionado, então desfiz. Nada mudou. Tente de novo.");
+              }
+              now.list.forEach((x, i) => { if (x !== before.list[i]) done.add(i); });
+              step("conferência todos", { mudaram: done.size, de: tgt.count });
+              if (m.warn) result.warn = m.warn;
+              if (done.size) result.fast = true;
+            }
+          }
+        }
         try {
           for (let i = 0; i < tgt.count; i++) {
+            if (done.has(i)) { result.starts.push(starts0 ? starts0[i] : undefined); continue; }
+            ran++;
             const b = await this.bridge.call("fd_pickOne", [i]);
             if (!b || !b.ok) throw new Error((b && b.err) || "Não consegui selecionar o clipe " + (i + 1) + ".");
             if (i) await sleep(60);
@@ -123,6 +161,7 @@ class Applier {
         } finally { try { await this.bridge.call("fd_reselect", []); } catch (e) {} }
         if (fails) { keep = true; result.unchanged = fails === tgt.count; result.unsure = !result.unchanged; result.warn = "Em " + fails + " de " + tgt.count + " clipes não deu para confirmar que o preset entrou (se já tinham esse preset, está tudo certo)."; }
         result.start = tgt.start;
+        result.hist = (done.size ? 1 : 0) + ran; // passos no histórico: 1 pelo jeito rápido + 1 por clipe do jeito seguro
       } else {
         const changed = await one(tgt, 0);
         if (tgt) {
