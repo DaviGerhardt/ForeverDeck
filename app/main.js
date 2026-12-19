@@ -10,7 +10,7 @@ const Config = require("./lib/config");
 const { Bridge } = require("./lib/bridge");
 const { Helper } = require("./lib/helper");
 const { Applier } = require("./lib/apply");
-const { Updater } = require("./lib/updater");
+const { Updater, newer } = require("./lib/updater");
 const K = require("./lib/keys");
 const kys = require("./lib/kys");
 
@@ -193,8 +193,16 @@ ipcMain.on("analyzed", (e, results) => {
 });
 
 // ---------- estado para as janelas ----------
+// novidades das versões que a pessoa ainda não viu (uma vez só por versão)
+let NEWS = {}; try { NEWS = JSON.parse(fs.readFileSync(path.join(__dirname, "news.json"), "utf8")); } catch (e) {}
+function newsFor() {
+  const seen = C.prefs.seenVersion, cur = app.getVersion();
+  if (!seen || !newer(cur, seen)) return [];
+  return Object.keys(NEWS).filter((v) => newer(v, seen) && !newer(v, cur)).sort((a, b) => (newer(a, b) ? -1 : 1)).map((v) => ({ v, items: NEWS[v] }));
+}
 function state() {
   return {
+    news: newsFor(),
     version: app.getVersion(), premiere: bridge.connected, premiereInfo: bridge.info, helper: helper.available,
     lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, how: lib.how, error: lib.error },
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
@@ -523,6 +531,7 @@ function showDash() {
   const keep = () => { clearTimeout(bt); bt = setTimeout(() => { if (!dash || dash.isDestroyed() || dash.isMinimized()) return; C.dashBounds = Object.assign(dash.isMaximized() ? (C.dashBounds || dash.getNormalBounds()) : dash.getBounds(), { max: dash.isMaximized() }); config.save(); }, 400); };
   dash.on("move", keep); dash.on("resize", keep);
   dash.on("closed", () => { dash = null; }); // fechou = sai da memória; o app continua na bandeja
+  dash.on("minimize", () => { if (C.prefs.minToTray !== false && tray) setTimeout(() => { if (dash && !dash.isDestroyed()) dash.hide(); }, 10); });
 }
 function premiereRectDip(pm) {
   try { return screen.screenToDipRect(null, { x: pm.x, y: pm.y, width: pm.w, height: pm.h }); } catch (e) { return null; }
@@ -627,6 +636,8 @@ function createTray() {
 app.on("second-instance", () => showDash());
 app.on("window-all-closed", (e) => { /* fica na bandeja */ });
 app.whenReady().then(() => {
+  // primeira vez: não há novidades a mostrar (os primeiros passos aparecem). Quem já usava antes desta tela vê as da versão nova.
+  if (!C.prefs.seenVersion) { C.prefs.seenVersion = C.prefs.onboarded ? "0.1.9" : app.getVersion(); config.save(); }
   Menu.setApplicationMenu(null);
   applier = new Applier({ helper, bridge, config, screen, shotsDir: path.join(DATA, "diagnostico"), log: () => {} });
   bridge.on("error", (e) => note({ ok: false, at: Date.now(), msg: "A porta do ForeverDeck está ocupada (" + e.code + "). Outro ForeverDeck aberto?" }));
@@ -640,7 +651,8 @@ app.whenReady().then(() => {
   createTray();
   armKeys(); checkPP(); setInterval(checkPP, 30000);
   updater.start();
-  const hidden = process.argv.includes("--hidden") || (C.prefs.startHidden && app.getLoginItemSettings().wasOpenedAtLogin);
+  // escondido só quando abre junto com o Windows; instalar, atualizar ou abrir pelo atalho sempre mostra a janela
+  const hidden = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin;
   if (!hidden) showDash();
 });
 app.on("will-quit", () => { helper.stop(); config.save(true); });

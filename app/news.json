@@ -1,0 +1,17 @@
+{
+  "0.1.10": [
+    "Depois de instalar ou atualizar, a janela abre (não fica mais escondida na bandeja).",
+    "Nova opção: minimizar leva para a bandeja. O X também leva, para as teclas continuarem funcionando.",
+    "ForeverDeck by revmpt no topo e um cartão Sobre nas Configurações.",
+    "Esta janelinha de novidades, uma vez só a cada versão."
+  ],
+  "0.1.9": [
+    "Sons: início e fim de cada som (Automático, Sem corte ou Manual com agulhas; I e O tocando).",
+    "O corte vale também ao arrastar o som para a timeline.",
+    "Espaço toca e pausa, setas trocam de som, estrela de favorito e os mais usados no topo."
+  ],
+  "0.1.8": [
+    "Sons: ondas novas, agulha andando, clique na onda para pular, menu do botão direito com volume.",
+    "Sons novos na pasta aparecem sozinhos."
+  ]
+}

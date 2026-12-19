@@ -6,7 +6,7 @@ const K = require("./keys");
 
 const DEFAULTS = {
   prefs: {
-    startWithWindows: false, startHidden: true, autoUpdate: true,
+    startWithWindows: false, minToTray: true, autoUpdate: true,
     target: "auto",           // auto = selecionado na agulha > começa no corte > embaixo da agulha | mouse = sob o mouse
     audioTrack: "auto",       // auto = abaixo de todo áudio que não é SFX | "1".."n" = a partir dessa faixa
     volumeDb: -6, trimSilence: true,
@@ -18,7 +18,8 @@ const DEFAULTS = {
     keepShots: false,
     skipVersion: "",          // versão que a pessoa mandou pular
     keysPaused: false,        // "Pausar atalhos" na bandeja
-    onboarded: false          // já viu os primeiros passos
+    onboarded: false,         // já viu os primeiros passos
+    seenVersion: ""           // última versão cujas novidades a pessoa já viu
   },
   favorites: {},              // id -> ordem
   hidden: {},                 // id -> true
@@ -42,7 +43,7 @@ function create(dir) {
   try { data = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { data = {}; }
   for (const k of Object.keys(DEFAULTS)) {
     if (data[k] === undefined) data[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
-    else if (k === "prefs") data.prefs = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.prefs)), data.prefs);
+    else if (k === "prefs") { data.prefs = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.prefs)), data.prefs); delete data.prefs.startHidden; }
   }
   // versões antigas: "começa na agulha" e "selecionado" viraram o automático; a A2 fixa (padrão antigo) também
   const P = data.prefs;

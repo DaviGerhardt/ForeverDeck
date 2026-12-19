@@ -96,8 +96,8 @@ Name: "{autodesktop}\ForeverDeck"; Filename: "{app}\ForeverDeck.exe"; WorkingDir
 
 [Run]
 Filename: "{app}\ForeverDeck.exe"; Description: "Abrir o ForeverDeck agora"; Flags: nowait postinstall skipifsilent
-; atualização automática: abre o app de novo, na bandeja
-Filename: "{app}\ForeverDeck.exe"; Parameters: "--hidden"; Flags: nowait runasoriginaluser; Check: Relancar
+; atualização automática: abre o app de novo, com a janela aberta
+Filename: "{app}\ForeverDeck.exe"; Flags: nowait runasoriginaluser; Check: Relancar
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

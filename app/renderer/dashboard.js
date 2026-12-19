@@ -224,14 +224,19 @@ function updateRow() {
   const btn = U.status === "ready" ? '<button class="btn" data-act="upinstall">Instalar agora</button><button class="btn" data-act="upskip">Pular esta versão</button>'
     : U.status === "available" ? '<button class="btn" data-act="upcheck">Baixar</button><button class="btn" data-act="upskip">Pular esta versão</button>'
     : '<button class="btn" data-act="upcheck"' + (U.status === "checking" || U.status === "downloading" ? " disabled" : "") + ">Procurar atualização</button>";
-  return '<div class="opt"><span><b>ForeverDeck ' + E(S.version) + "</b><small>" + txt + "</small></span>" + btn + "</div>";
+  return U.status && U.status !== "idle" ? '<div class="opt"><span><b>Atualização</b><small>' + txt + "</small></span>" + (U.status === "ready" || U.status === "available" ? btn : "") + "</div>" : "";
+}
+function updateBtns() {
+  const U = S.update || {};
+  return U.status === "ready" || U.status === "available" ? "" : '<button class="btn" data-act="upcheck"' + (U.status === "checking" || U.status === "downloading" ? " disabled" : "") + ">Procurar atualização</button>";
 }
 function viewCfg() {
   const P = S.prefs;
   const at = [["auto", "Automático (abaixo do áudio do vídeo)"]].concat(Array.from({ length: 8 }, (_, i) => [String(i + 1), "A partir da A" + (i + 1)]));
   const file = S.lib.file ? S.lib.file.split(/[\\/]/).slice(-4).join(" › ") : "";
   const groups = [
-    ["Geral", tgl("startWithWindows", "Iniciar com o Windows", "Desligado por padrão", S.startWithWindows) + tgl("startHidden", "Iniciar escondido na bandeja", "Fica só o ícone perto do relógio", P.startHidden)],
+    ["Geral", tgl("startWithWindows", "Iniciar com o Windows", "Quando o computador liga, abre escondido perto do relógio, pronto para as teclas", S.startWithWindows) +
+      tgl("minToTray", "Minimizar leva para a bandeja", "Some da barra de tarefas e fica perto do relógio. O X também leva, para as teclas continuarem funcionando", P.minToTray !== false)],
     ["Aplicação", sel("target", "Onde aplicar", "Automático: o clipe selecionado na agulha; sem seleção, o que começa no corte (o de cima)", P.target, [["auto", "Automático"], ["mouse", "Clipe sob o mouse"]])],
     ["Sons", '<div class="opt"><span><b>Volume padrão</b><small>Cada som pode ter o seu</small></span><input class="num" type="number" step="0.5" min="-30" max="6" data-num="volumeDb" value="' + P.volumeDb + '" aria-label="Volume padrão em dB"></div>' +
       tgl("trimSilence", "Cortar silêncio inicial", "Na dúvida, não corta: começos baixinhos ficam intactos", P.trimSilence) +
@@ -240,9 +245,11 @@ function viewCfg() {
       '<button class="btn" data-act="pickpresets">Trocar</button>' + (P.presetFile ? '<button class="btn" data-act="autopresets">Automático</button>' : "") + "</div>" +
       '<div class="opt"><span><b>Recuperar backup</b><small>As 10 últimas versões dos seus presets ficam guardadas</small></span><button class="btn" data-act="restore">Recuperar</button></div>'],
     ["Suas configurações", '<div class="opt"><span><b>Levar para outro PC</b><small>Favoritos, atalhos, sons e volumes num arquivo só</small></span><button class="btn" data-act="exportcfg">Exportar</button><button class="btn" data-act="importcfg">Importar</button></div>'],
-    ["Atualizações", updateRow() + tgl("autoUpdate", "Atualizar sozinho", "Baixa em segundo plano e instala quando o Premiere fechar", P.autoUpdate)]
   ];
-  return '<div class="pane scroll' + FA() + '"><h1>Configurações</h1>' + groups.map(([t, h], i) => '<section class="group' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 50 + 'ms"><h2>' + t + "</h2>" + h + "</section>").join("") +
+  const about = '<section class="group about' + (ui.anim ? " in" : "") + '"><div class="ab">' + '<svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#7d9bff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="15" rx="3"/><path d="M8 3h10a3 3 0 0 1 3 3v11"/><path d="M7.5 12.5l2 2 3.5-4"/></svg>' +
+    "<span><b>ForeverDeck</b><small>by revmpt · versão " + E(S.version) + "</small></span>" + updateBtns() + "</div>" + updateRow() +
+    tgl("autoUpdate", "Atualizar sozinho", "Baixa em segundo plano e instala quando o Premiere fechar", P.autoUpdate) + "</section>";
+  return '<div class="pane scroll' + FA() + '"><h1>Configurações</h1>' + about + groups.map(([t, h], i) => '<section class="group' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 50 + 'ms"><h2>' + t + "</h2>" + h + "</section>").join("") +
     '<p class="hint">by revmpt · <a href="#" data-act="diag">pasta de diagnóstico</a></p></div>';
 }
 
@@ -260,13 +267,21 @@ function onboarding() {
     '</ol><div class="row2" style="justify-content:flex-end"><button class="btn primary" data-act="obdone">' + (S.premiere ? "Pronto" : "Fazer depois") + "</button></div></div></div>";
 }
 
+// ---------- novidades (uma vez só, depois de atualizar) ----------
+function newsBox() {
+  if (ui.ob || ui.newsDone || !S.news || !S.news.length) return "";
+  const list = S.news.map((n) => '<div class="nv"><span class="k">VERSÃO ' + E(n.v) + "</span><ul>" + n.items.map((t) => "<li>" + E(t) + "</li>").join("") + "</ul></div>").join("");
+  return '<div class="obk show"><div class="obc fade" role="dialog" aria-label="Novidades"><h2>Novidades</h2><p class="sub">O que mudou desde a última vez que você abriu.</p>' + list +
+    '<div class="row2" style="justify-content:flex-end"><button class="btn primary" data-act="newsdone">Entendi</button></div></div></div>';
+}
+
 // ---------- desenhar ----------
 function render(keepFocus) {
   if (!S) return;
   const st = $("status"); st.className = "status click" + (S.premiere ? " on" : ""); st.title = S.premiere ? "" : "Como abrir o painel";
   const stxt = S.premiere ? "Premiere conectado" : "Abra o painel no Premiere"; if ($("statusText").textContent !== stxt) $("statusText").textContent = stxt;
   if (ui.ob == null) { ui.ob = !S.prefs.onboarded; if (ui.ob) ui.anim = true; }
-  put("ob", onboarding());
+  put("ob", onboarding() || newsBox());
   put("nav", navHtml());
   const v = { lib: viewLib, sons: viewSons, keys: viewKeys, cfg: viewCfg }[ui.tab]();
   const fid = document.activeElement && document.activeElement.id;
@@ -304,7 +319,7 @@ document.addEventListener("click", async (e) => {
   const row = e.target.closest("[data-ssel]");
   if (row && !e.target.closest("button")) { ui.anim = false; ui.ssel = ui.ssel === row.dataset.ssel ? null : row.dataset.ssel; render(true); return; }
   if (e.target.closest("#status")) { ui.ob = true; render(true); return; }
-  if (e.target.classList.contains("obk")) { ui.ob = false; render(true); return; }
+  if (e.target.classList.contains("obk")) { if (!ui.ob && S.news && S.news.length) return newsDone(); ui.ob = false; render(true); return; }
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
   if (d.win) return window.fd.win(d.win);
@@ -344,6 +359,7 @@ document.addEventListener("click", async (e) => {
     case "restore": { const r = await window.fd.restoreBackup(); if (r.ok) toast("Cópia salva na Área de Trabalho"); else if (!r.cancel) toast(r.error, true); break; }
     case "showpresets": window.fd.reveal(S.lib.file); break;
     case "test": { toast("Aplicando no Premiere…"); const r = await window.fd.run(ui.sel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
+    case "newsdone": newsDone(); break;
     case "obdone": ui.ob = false; if (!S.prefs.onboarded) await window.fd.set("pref", "onboarded", true); render(true); break;
     case "diag": window.fd.reveal(S.log && S.log.find((l) => l.dir) ? S.log.find((l) => l.dir).dir : ""); break;
   }
@@ -389,6 +405,7 @@ document.addEventListener("keydown", async (e) => {
   if (r.premiere && r.premiere.length) msg += ". No Premiere ela fazia: " + r.premiere.join(", ") + ". Com o Premiere na frente, vale a do ForeverDeck.";
   toast(msg); render(true);
 }, true);
+function newsDone() { ui.newsDone = true; render(true); window.fd.set("pref", "seenVersion", S.version); }
 // ---------- menu do botão direito (sons) ----------
 let cmSeq = 0;
 function openCm(path, anchor, x, y) {

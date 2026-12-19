@@ -1,4 +1,4 @@
 {
-  "version": "0.1.9",
-  "notes": "Aba Sons: início e fim de cada som (Automático, Sem corte ou Manual com agulhas para arrastar, ou I e O tocando), o corte também vale ao arrastar para a timeline, Espaço toca e pausa, setas trocam de som, favoritos com estrela e os mais usados no topo."
+  "version": "0.1.10",
+  "notes": "Depois de instalar ou atualizar, a janela abre. Nova opção: minimizar leva para a bandeja. ForeverDeck by revmpt no topo, cartão Sobre nas Configurações e novidades depois de cada atualização."
 }
