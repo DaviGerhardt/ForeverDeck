@@ -56,6 +56,8 @@ static class W {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+    [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
 }
 
@@ -672,6 +674,10 @@ static class Macro {
         Program.MouseBtn(0x04);
     }
     public static void Run(Dictionary<string, object> r, Dictionary<string, object> o) {
+        W.timeBeginPeriod(1); // pausas de 1 ms de verdade (sem isso o Windows arredonda para ~15 ms)
+        try { RunIn(r, o); } finally { W.timeEndPeriod(1); }
+    }
+    static void RunIn(Dictionary<string, object> r, Dictionary<string, object> o) {
         T = Stopwatch.StartNew(); Steps = new List<object>(); o["steps"] = Steps;
         Hw = Program.S(r, "hwnd");
         long hv; long.TryParse(Hw, out hv); var main = new IntPtr(hv);
@@ -765,7 +771,7 @@ static class Macro {
             GP(rx, ry, "arrastar"); GP(dx, dy, "arrastar");
             DragFast(rx, ry, dx, dy, sc4);
             St("arrastado");
-            Thread.Sleep(40);
+            Thread.Sleep(25);
             string why = Program.Guard(Hw, int.MinValue, 0);
             if (why != null) { typed = false; throw new Stop("depois", "Depois de soltar o preset apareceu algo no Premiere (" + why + "). Não mexi em mais nada. Se for um diálogo, clique em Cancelar."); }
             // 6) limpa a busca
