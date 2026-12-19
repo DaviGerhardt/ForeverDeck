@@ -24,6 +24,8 @@ FD.icon = {
 FD.svg = (d, size, extra) => '<svg aria-hidden="true" width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ' + (extra || "") + '><path d="' + d + '"/></svg>';
 // forma de onda calculada na hora (só na memória, nunca no disco)
 FD.waves = new Map();
+FD.waveDone = new Map(); // já calculadas: entram direto no HTML, sem piscar
+FD.waveReady = (file, n) => FD.waveDone.get(file + "|" + n) || null;
 FD.actx = null;
 FD.wave = async (file, n) => {
   const key = file + "|" + n;
@@ -35,7 +37,9 @@ FD.wave = async (file, n) => {
     const d = buf.getChannelData(0), step = Math.max(1, Math.floor(d.length / n)), out = [];
     let max = 0;
     for (let i = 0; i < n; i++) { let m = 0; for (let j = i * step, e = Math.min(d.length, j + step); j < e; j++) { const v = Math.abs(d[j]); if (v > m) m = v; } out.push(m); if (m > max) max = m; }
-    return { bars: out.map((v) => (max ? v / max : 0)), dur: buf.duration * 1000 };
+    const w = { bars: out.map((v) => (max ? v / max : 0)), dur: buf.duration * 1000 };
+    FD.waveDone.set(key, w); if (FD.waveDone.size > 300) FD.waveDone.delete(FD.waveDone.keys().next().value);
+    return w;
   })();
   FD.waves.set(key, p);
   if (FD.waves.size > 300) FD.waves.delete(FD.waves.keys().next().value);

@@ -1,4 +1,4 @@
 {
-  "version": "0.1.6",
-  "notes": "Aba Sons com pastas como os bins do Premiere, busca e modo estreito para o segundo monitor; a janela abre onde você deixou. Instalador com escolha de pasta, resumo e opção de atualizar/reparar ou desinstalar."
+  "version": "0.1.7",
+  "notes": "Corrige a dashboard piscando quando chegam atualizações sozinhas (ao adicionar pasta de sons, durante a análise dos sons)."
 }

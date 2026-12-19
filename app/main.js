@@ -183,7 +183,16 @@ function state() {
     startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
   };
 }
-function push() { for (const w of [dash, palette]) if (w && !w.isDestroyed()) w.webContents.send("state", state()); }
+// junta atualizações seguidas (análise dos sons, por exemplo) numa só: no máximo ~8 por segundo
+let pushT = null, pushAt = 0;
+function push() {
+  if (pushT) return;
+  pushT = setTimeout(() => {
+    pushT = null; pushAt = Date.now();
+    const st = state();
+    for (const w of [dash, palette]) if (w && !w.isDestroyed()) w.webContents.send("state", st);
+  }, Math.max(0, 120 - (Date.now() - pushAt)));
+}
 ipcMain.handle("state", () => state());
 
 // ---------- executar um item (preset, som ou efeito) ----------

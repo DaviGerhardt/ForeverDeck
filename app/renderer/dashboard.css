@@ -133,7 +133,7 @@ select,.num{height:36px;border-radius:9px;background:#1b1e25;border:1px solid #2
 .note{padding:10px 14px;border-radius:12px;background:#1a1d24;border:1px solid var(--line);font-size:13px;color:var(--muted)}
 .note.bad{border-color:#5a3a2a;color:#f0b890;background:#21180f}
 .status.click{cursor:pointer}
-.obk{position:fixed;inset:0;background:rgba(8,9,12,.62);display:flex;align-items:center;justify-content:center;z-index:50;animation:fadeIn .2s ease}
+.obk{position:fixed;inset:0;background:rgba(8,9,12,.62);display:flex;align-items:center;justify-content:center;z-index:50}.obk.show{animation:fadeIn .2s ease}
 .obc{width:min(560px,92vw);padding:26px 28px 22px;border-radius:18px;background:var(--panel);border:1px solid var(--line2);box-shadow:0 30px 80px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:14px}
 .obc h2{font-size:20px;font-weight:700;margin:0}.obc .sub{margin:-8px 0 0;color:var(--muted);font-size:13px}
 .obc ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}

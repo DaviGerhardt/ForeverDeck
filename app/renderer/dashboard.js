@@ -17,11 +17,18 @@ function presetById(id) { return S.lib.presets.find((p) => p.id === id); }
 function soundByPath(p) { return S.sounds.find((s) => s.path === p); }
 function sndDb(s) { const m = S.soundMeta[s.path]; return m && m.volumeDb != null ? m.volumeDb : S.prefs.volumeDb; }
 const pad = (n) => String(n).padStart(2, "0");
+// animação só quando você navega (trocar de aba, abrir pasta…); atualizações que chegam sozinhas não piscam a tela
+const FA = () => (ui.anim ? " fade" : "");
+// troca o HTML só quando mudou de verdade
+const last = {};
+function put(id, html) { if (last[id] === html) return false; last[id] = html; $(id).innerHTML = html; return true; }
+// onda pronta entra direto no HTML (sem piscar vazia antes)
+function waveNow(file, n, start, cls) { const w = FD.waveReady(file, n); return w ? FD.waveHtml(w, start, cls) : ""; }
 
 // ---------- navegação ----------
-function nav() {
+function navHtml() {
   const tabs = [["lib", "Biblioteca", S.lib.presets.length], ["sons", "Sons", S.sounds.length], ["keys", "Atalhos", Object.keys(S.keys || {}).filter((k) => S.keys[k] !== "busca" && S.keys[k] !== "repetir").length], ["cfg", "Configurações", ""]];
-  $("nav").innerHTML = tabs.map(([id, label, n]) => '<button class="nav' + (ui.tab === id ? " on" : "") + '" data-tab="' + id + '">' + FD.svg(FD.icon[id]) + "<span>" + label + '</span><span class="n">' + n + "</span></button>").join("") +
+  return tabs.map(([id, label, n]) => '<button class="nav' + (ui.tab === id ? " on" : "") + '" data-tab="' + id + '">' + FD.svg(FD.icon[id]) + "<span>" + label + '</span><span class="n">' + n + "</span></button>").join("") +
     '<div class="quick">Busca rápida no Premiere<span>' + (keyOf("busca") ? FD.kbd(keyOf("busca")) : "sem tecla") + "</span><small>" + (S.prefs.keysPaused ? "Atalhos pausados (bandeja)." : "Com o Premiere na frente. Digitando num campo, a tecla digita normal.") + "</small></div>";
 }
 
@@ -52,7 +59,7 @@ function viewLib() {
       '<span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + '</span><span class="keycell">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
   }).join("");
   const err = S.lib.error ? '<div class="empty">' + E(S.lib.error) + '<br><br><button class="btn" data-act="pickpresets">Escolher arquivo de presets</button></div>' : "";
-  return '<div class="view fade"><div class="head"><div class="title"><h1>Biblioteca</h1><span class="sub">' + S.lib.presets.length + " presets lidos do Premiere" + (S.lib.version ? " " + E(S.lib.version) : "") + '</span><span class="grow"></span><button class="mini" data-act="reload">Ler de novo</button></div>' +
+  return '<div class="view' + FA() + '"><div class="head"><div class="title"><h1>Biblioteca</h1><span class="sub">' + S.lib.presets.length + " presets lidos do Premiere" + (S.lib.version ? " " + E(S.lib.version) : "") + '</span><span class="grow"></span><button class="mini" data-act="reload">Ler de novo</button></div>' +
     '<label class="search">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 17) + '<input id="q" placeholder="Filtrar presets…" value="' + E(ui.q) + '" aria-label="Filtrar presets"></label>' +
     '<div class="chips">' + chips.map(([id, l]) => '<button class="chip' + (ui.chip === id ? " on" : "") + '" data-chip="' + id + '">' + l + "</button>").join("") + "</div></div>" +
     '<div class="list scroll">' + (err || rows || '<div class="empty">Nada por aqui.</div>') + "</div></div>";
@@ -62,9 +69,9 @@ function soundDetail(s) {
   const trim = S.prefs.trimSilence && s.status === "trim" && !s.noTrim ? s.startMs : 0;
   const p = presetById(ui.sel);
   const st = s.noTrim ? "Você escolheu não cortar" : s.status === "trim" ? "Silêncio inicial cortado · " + s.startMs + " ms" : s.status === "check" ? "Começo baixinho: não corta" : s.status === "clean" ? "Já começa no som" : s.status === "error" ? "Não consegui abrir este arquivo" : "Analisando…";
-  return '<div class="dwrap fade"><div class="dh"><span style="display:flex;gap:6px"><span class="k">SOM</span></span><h2>' + E(s.name) + '</h2><span class="sub">' + E((s.folder.length ? s.folder.join(" › ") + " · " : "") + s.file) + "</span></div>" +
+  return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">SOM</span></span><h2>' + E(s.name) + '</h2><span class="sub">' + E((s.folder.length ? s.folder.join(" › ") + " · " : "") + s.file) + "</span></div>" +
     '<div class="snd"><div class="sndh"><button class="play" data-play="' + E(s.path) + '" data-start="' + trim + '" data-db="' + v + '" aria-label="Ouvir no volume escolhido">' + FD.svg(FD.icon.play, 13, 'fill="currentColor" stroke="none"') + "</button><b>" + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</b></div>" +
-    '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '"></div>' +
+    '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '">' + waveNow(s.path, 48, trim) + "</div>" +
     '<span class="trim">' + E(st) + "</span>" +
     '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
     '<div class="row2">' + (own ? '<button class="mini" data-svoldef="' + E(s.path) + '">Usar o padrão (' + FD.db(S.prefs.volumeDb) + ")</button>" : "") +
@@ -82,12 +89,12 @@ function detail() {
     const meta = soundByPath(s.path) || {}, trim = S.prefs.trimSilence && meta.status === "trim" && !meta.noTrim ? meta.startMs : 0;
     const v = s.volumeDb != null ? s.volumeDb : S.prefs.volumeDb;
     return '<div class="snd"><div class="sndh"><button class="play" data-play="' + E(s.path) + '" data-start="' + trim + '" data-db="' + v + '" aria-label="Ouvir no volume escolhido">' + FD.svg(FD.icon.play, 13, 'fill="currentColor" stroke="none"') + "</button><b>" + E(s.path.split(/[\\/]/).pop()) + '</b><button class="x" data-unsound="' + i + '" aria-label="Remover som">' + FD.svg("M6 6l12 12M18 6L6 18", 14) + "</button></div>" +
-      '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '"></div>' +
+      '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + trim + '">' + waveNow(s.path, 48, trim) + "</div>" +
       (trim ? '<span class="trim">Silêncio inicial cortado · ' + trim + " ms</span>" : meta.status === "check" ? '<span class="trim">Começo baixinho: não corta</span>' : "") +
       '<label class="vol"><span><span>Volume</span><b>' + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-vol="' + i + '"></label>' +
       '<div class="kv"><span>Faixa</span><span><b>' + (S.prefs.audioTrack === "auto" ? "Automática" : "A" + S.prefs.audioTrack) + '</b> <span style="color:var(--muted)">· ' + (S.prefs.audioTrack === "auto" ? "abaixo do áudio do vídeo" : "desce se ocupada") + "</span></span></div></div>";
   }).join("");
-  return '<div class="dwrap fade"><div class="dh"><span style="display:flex;gap:6px"><span class="k">PRESET</span><span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + "</span></span><h2>" + E(p.name) + '</h2><span class="sub">Presets › ' + E(p.folder.concat(p.name).join(" › ")) + '</span></div><div class="fx">' + fx + "</div>" +
+  return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">PRESET</span><span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + "</span></span><h2>" + E(p.name) + '</h2><span class="sub">Presets › ' + E(p.folder.concat(p.name).join(" › ")) + '</span></div><div class="fx">' + fx + "</div>" +
     '<section class="sec"><h3>Tecla</h3><div class="row2">' + keyBtn(p.id) + "</div>" +
     '<p class="hint" style="margin:0">Funciona com o Premiere na frente. Digitando num campo, a tecla digita normal.</p>' +
     '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' +
@@ -111,7 +118,7 @@ function sndRow(s, i) {
   return '<div class="srow' + (ui.anim && i < 24 ? " in" : "") + (on ? " on" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 24) * 18 + 'ms">' +
     '<button class="pl" data-play="' + E(s.path) + '" data-start="' + start + '" data-db="' + sndDb(s) + '" aria-label="Ouvir prévia">' + FD.svg(FD.icon.play, 14, 'fill="currentColor" stroke="none"') + "</button>" +
     '<span class="nm"><b>' + E(s.name) + "</b><small>" + E((ui.sq ? (s.folder.join(" › ") || baseName(s.root)) + " · " : "") + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : s.file)) + "</small></span>" +
-    '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + start + '" data-cls="' + (s.status === "check" ? "r" : "") + '"></div>' +
+    '<div class="wave" data-wave="' + E(s.path) + '" data-start="' + start + '" data-cls="' + (s.status === "check" ? "r" : "") + '">' + waveNow(s.path, 40, start, s.status === "check" ? "r" : "") + "</div>" +
     '<span class="st ' + c + '">' + l + "</span>" + (own ? '<span class="db">' + FD.db(S.soundMeta[s.path].volumeDb) + "</span>" : "") +
     '<span class="grip" aria-hidden="true">' + FD.svg("M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", 16) + "</span></div>" +
     (on ? sndInline(s) : "");
@@ -119,7 +126,7 @@ function sndRow(s, i) {
 // controles do som dentro da lista (aparecem quando a janela está estreita e o painel da direita some)
 function sndInline(s) {
   const v = sndDb(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
-  return '<div class="sx fade"><label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
+  return '<div class="sx' + FA() + '"><label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
     '<div class="row2">' + (own ? '<button class="mini" data-svoldef="' + E(s.path) + '">Usar o padrão</button>' : "") + '<button class="btn" data-act="insertsound">Inserir na agulha</button></div></div>';
 }
 function viewSons() {
@@ -158,7 +165,7 @@ function viewSons() {
     crumbs = parts.map(([go, nm], i) => i === parts.length - 1 ? '<span class="crumb on">' + E(nm) + "</span>" : '<button class="crumb" data-sdir="' + E(go) + '">' + E(nm) + "</button>").join('<span class="sepr">›</span>');
   }
   const folders = roots.map((f, i) => '<span class="folder" title="' + E(f) + '">' + E(baseName(f)) + '<button class="x" data-unfolder="' + i + '" aria-label="Tirar pasta">' + FD.svg("M6 6l12 12M18 6L6 18", 13) + "</button></span>").join("");
-  return '<div class="pane sons fade"><div class="title"><h1>Sons</h1><span class="sub">Arraste para a timeline · nada é copiado</span></div>' +
+  return '<div class="pane sons' + FA() + '"><div class="title"><h1>Sons</h1><span class="sub">Arraste para a timeline · nada é copiado</span></div>' +
     '<div class="folders">' + folders + '<button class="btn" data-act="addfolder">' + (roots.length ? "Adicionar pasta" : "Escolher a pasta de sons") + "</button>" +
     (roots.length ? '<button class="btn" data-act="importfolder"' + (S.importing ? " disabled" : "") + ">" + (S.importing ? "Importando… " + S.importing.done + "/" + S.importing.total : "Importar no Premiere") + "</button>" : "") + "</div>" +
     (S.sounds.length ? '<div class="cards"><span class="card"><b>' + st.trim + '</b> com silêncio cortado</span><span class="card"><b>' + st.clean + '</b> já começam no som</span><span class="card warn"><b>' + st.check + "</b> para verificar</span>" + (st.wait ? '<span class="card"><b>' + st.wait + "</b> analisando</span>" : "") + "</div>" : "") +
@@ -175,7 +182,7 @@ function viewKeys() {
     return row(id, i + 2, p ? E(FD.fxLine(p)) + (it.sounds && it.sounds.length ? " + som" : "") + (it.oldKey ? " · veio do Preset Pilot" : "") : "Não existe mais no Premiere"); }).join("");
   const log = (S.log || []).map((l) => '<div><b class="' + (l.ok ? "good" : "bad") + '">' + (l.ok ? "OK" : "Falhou") + "</b><span>" + E(l.msg) + "</span><small>" + (l.ms ? l.ms + " ms" : "") + "</small></div>").join("");
   const warn = S.ppRunning ? '<div class="note bad">O Preset Pilot está aberto. Feche ele (perto do relógio) para as teclas não aplicarem duas vezes.</div>' : S.prefs.keysPaused ? '<div class="note">Atalhos pausados. Para voltar, desmarque “Pausar atalhos” no ícone perto do relógio.</div>' : "";
-  return '<div class="pane scroll fade"><div class="title"><h1>Atalhos</h1><span class="sub">Com o Premiere na frente · digitando num campo, a tecla digita normal</span></div>' + warn +
+  return '<div class="pane scroll' + FA() + '"><div class="title"><h1>Atalhos</h1><span class="sub">Com o Premiere na frente · digitando num campo, a tecla digita normal</span></div>' + warn +
     '<div style="display:flex;flex-direction:column;gap:6px">' + row("busca", 0, "Abre a busca em cima do Premiere") + row("repetir", 1, "Aplica de novo o último") + rows + "</div>" +
     (list.length ? "" : '<p class="hint" style="margin:0">Para dar uma tecla a um preset, escolha ele na Biblioteca e clique em “Escolher tecla”.</p>') +
     "<h3>Últimas aplicações</h3>" + (log ? '<div class="log">' + log + "</div>" : '<p class="hint" style="margin:0">Nada aplicado ainda.</p>') + "</div>";
@@ -210,7 +217,7 @@ function viewCfg() {
       (S.presetPilot ? '<div class="opt"><span><b>Preset Pilot</b><small>' + (S.ppImported ? "Favoritos e atalhos já trazidos" : "Traz seus favoritos e os presets que tinham tecla") + '</small></span><button class="btn" data-act="ppimport">' + (S.ppImported ? "Trazer de novo" : "Trazer") + "</button></div>" : "")],
     ["Atualizações", updateRow() + tgl("autoUpdate", "Atualizar sozinho", "Baixa em segundo plano e instala quando o Premiere fechar", P.autoUpdate)]
   ];
-  return '<div class="pane scroll fade"><h1>Configurações</h1>' + groups.map(([t, h], i) => '<section class="group' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 50 + 'ms"><h2>' + t + "</h2>" + h + "</section>").join("") +
+  return '<div class="pane scroll' + FA() + '"><h1>Configurações</h1>' + groups.map(([t, h], i) => '<section class="group' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 50 + 'ms"><h2>' + t + "</h2>" + h + "</section>").join("") +
     '<p class="hint">by revmpt · <a href="#" data-act="diag">pasta de diagnóstico</a></p></div>';
 }
 
@@ -220,7 +227,7 @@ function onboarding() {
   if (!ui.ob) return "";
   const nk = Object.keys(S.keys || {}).filter((k) => S.keys[k] !== "busca" && S.keys[k] !== "repetir").length;
   const step = (ok, t, h, extra) => '<li class="' + (ok ? "ok" : "") + '"><i>' + (ok ? FD.svg("M5 12.5l4.5 4.5L19 7.5", 14) : "") + "</i><span><b>" + t + "</b><small>" + h + "</small>" + (extra || "") + "</span></li>";
-  return '<div class="obk"><div class="obc fade" role="dialog" aria-label="Primeiros passos"><h2>Primeiros passos</h2><p class="sub">Uma vez só. Cada passo fica verde sozinho.</p><ol>' +
+  return '<div class="obk' + (ui.anim ? " show" : "") + '"><div class="obc' + FA() + '" role="dialog" aria-label="Primeiros passos"><h2>Primeiros passos</h2><p class="sub">Uma vez só. Cada passo fica verde sozinho.</p><ol>' +
     step(S.premiere, "Abra o painel no Premiere", S.premiere ? "Premiere conectado." : "No Premiere: <b>Janela › Extensões › ForeverDeck</b>. Encaixe o painel num canto, pequeno mesmo, e deixe ele lá. Ele volta sozinho nas próximas vezes.") +
     step(S.lib.presets.length > 0, "Seus presets", S.lib.presets.length ? S.lib.presets.length + " presets achados sozinhos." : "Não achei o arquivo de presets do Premiere.", S.lib.presets.length ? "" : '<button class="mini" data-act="pickpresets">Escolher arquivo</button>') +
     step(nk > 0 && !S.ppRunning, "Teclas", (nk ? nk + " presets com tecla" + (S.ppImported ? ", as mesmas do Preset Pilot" : "") + "." : "Dê uma tecla aos presets na Biblioteca (“Escolher tecla”).") + (S.ppRunning ? " <b>Feche o Preset Pilot</b> (perto do relógio) para os dois não aplicarem juntos." : "") + " Funcionam com o Premiere na frente; digitando num campo, a tecla digita normal.") +
@@ -232,26 +239,28 @@ function onboarding() {
 function render(keepFocus) {
   if (!S) return;
   const st = $("status"); st.className = "status click" + (S.premiere ? " on" : ""); st.title = S.premiere ? "" : "Como abrir o painel";
-  if (ui.ob == null) ui.ob = !S.prefs.onboarded;
-  $("ob").innerHTML = onboarding();
-  $("statusText").textContent = S.premiere ? "Premiere conectado" : "Abra o painel no Premiere";
-  nav();
+  const stxt = S.premiere ? "Premiere conectado" : "Abra o painel no Premiere"; if ($("statusText").textContent !== stxt) $("statusText").textContent = stxt;
+  if (ui.ob == null) { ui.ob = !S.prefs.onboarded; if (ui.ob) ui.anim = true; }
+  put("ob", onboarding());
+  put("nav", navHtml());
   const v = { lib: viewLib, sons: viewSons, keys: viewKeys, cfg: viewCfg }[ui.tab]();
   const fid = document.activeElement && document.activeElement.id;
   const focus = keepFocus && (fid === "q" || fid === "sq") ? fid : null;
   const caret = focus ? document.activeElement.selectionStart : 0;
   const scroller = $("main").querySelector(".scroll"), top = scroller ? scroller.scrollTop : 0;
-  $("main").innerHTML = v;
-  if (keepFocus) { const sc = $("main").querySelector(".scroll"); if (sc) sc.scrollTop = top; }
+  if (put("main", v)) {
+    if (keepFocus) { const sc = $("main").querySelector(".scroll"); if (sc) sc.scrollTop = top; }
+    if (focus && $(focus)) { const q = $(focus); q.focus(); q.setSelectionRange(caret, caret); }
+  }
   document.querySelector(".body").classList.toggle("wide", !(ui.tab === "lib" || (ui.tab === "sons" && ui.ssel && soundByPath(ui.ssel))));
   document.querySelector(".body").classList.toggle("sonsmode", ui.tab === "sons");
-  const dsc = $("detail").scrollTop; $("detail").innerHTML = detail(); $("detail").scrollTop = dsc;
-  if (focus && $(focus)) { const q = $(focus); q.focus(); q.setSelectionRange(caret, caret); }
+  const dsc = $("detail").scrollTop; if (put("detail", detail())) $("detail").scrollTop = dsc;
   drawWaves();
   ui.anim = false;
 }
 function drawWaves() {
   document.querySelectorAll("[data-wave]").forEach((el) => {
+    if (el.firstChild) return; // já desenhada
     const n = el.closest(".srow") ? 40 : 48;
     FD.wave(el.dataset.wave, n).then((w) => { el.innerHTML = FD.waveHtml(w, +el.dataset.start, el.dataset.cls); }).catch(() => {});
   });
