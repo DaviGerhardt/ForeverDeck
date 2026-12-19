@@ -36,9 +36,14 @@ t("sons: varre pastas e reaproveita a análise", () => {
   assert.strictEqual(list.length, 1); assert.deepStrictEqual(list[0].folder, ["Impactos"]);
   const f = list[0].path;
   const cache = { [f]: { size: list[0].size, mtime: list[0].mtime, startMs: 40, durMs: 500, status: "trim" }, "C:/sumiu.wav": { size: 1, mtime: 1 } };
-  const r = sounds.merge(list, cache);
-  assert.deepStrictEqual(Object.keys(r.fresh), [f]); assert.deepStrictEqual(r.pending, []);
+  // análise antiga (sem o volume medido): o corte continua valendo e ele mede de novo
+  let r = sounds.merge(list, cache);
+  assert.deepStrictEqual(Object.keys(r.fresh), [f]); assert.deepStrictEqual(r.pending, [f]);
   assert.strictEqual(list[0].startMs, 40);
+  // com o volume medido: nada para analisar
+  cache[f].lvl = -12;
+  r = sounds.merge(list, cache);
+  assert.deepStrictEqual(r.pending, []); assert.strictEqual(list[0].lvl, -12);
 });
 t("configurações: padrões seguros", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fd-"));
