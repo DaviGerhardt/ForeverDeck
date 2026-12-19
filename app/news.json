@@ -1,4 +1,9 @@
 {
+  "0.1.15": [
+    "Aplicar preset ficou rápido: cerca de 0,4 s, sem você ver o mouse andar, testado no Premiere.",
+    "As abas que estavam na frente (Properties, Easify, Graphics Templates…) voltam sozinhas, e o foco volta para a timeline.",
+    "Nunca aperta tecla de painel com um campo de texto em foco (nada de “%” digitado sem querer)."
+  ],
   "0.1.14": [
     "Janela encolhe por etapas: primeiro o menu vira ícones, depois o painel da direita sai. A lista não fica mais espremida."
   ],
