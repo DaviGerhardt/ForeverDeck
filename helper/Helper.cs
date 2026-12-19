@@ -36,7 +36,13 @@ static class W {
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+    [DllImport("user32.dll", EntryPoint = "SendInput")] static extern uint SendInputRaw(uint n, INPUT[] inputs, int size);
+    // marca o que este processo manda: o hook ignora só as teclas do próprio ForeverDeck e aceita as do Stream Deck, macros etc.
+    public static readonly IntPtr Mark = new IntPtr(0x46440000 + (System.Diagnostics.Process.GetCurrentProcess().Id & 0xFFFF));
+    public static uint SendInput(uint n, INPUT[] inputs, int size) {
+        for (int i = 0; i < inputs.Length; i++) { if (inputs[i].type == 1) inputs[i].u.ki.dwExtraInfo = Mark; else inputs[i].u.mi.dwExtraInfo = Mark; }
+        return SendInputRaw(n, inputs, size);
+    }
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO info);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -111,7 +117,7 @@ static class HotKeys {
     static IntPtr Proc(int code, IntPtr w, IntPtr l) {
         if (code < 0) return W.CallNextHookEx(hook, code, w, l);
         var k = (W.KBD)Marshal.PtrToStructure(l, typeof(W.KBD));
-        if ((k.flags & 0x10) != 0) return W.CallNextHookEx(hook, code, w, l); // tecla mandada por programa (inclusive o próprio ForeverDeck)
+        if ((k.flags & 0x10) != 0 && k.extra == W.Mark) return W.CallNextHookEx(hook, code, w, l); // tecla mandada pelo próprio ForeverDeck (Stream Deck e macros passam)
         int msg = w.ToInt32(); bool up = msg == 0x101 || msg == 0x105; int vk = (int)k.vk;
         var ev = new Ev { vk = vk, scan = (int)k.scan, flags = k.flags, up = up };
         lock (L) {
