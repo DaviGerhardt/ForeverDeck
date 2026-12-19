@@ -662,9 +662,28 @@ static class Macro {
         for (int y = 0; y < h; y++) { int c = 0; for (int x = 0; x < tw; x++) if (t.M[y * tw + x]) c++; if (c > tw * 7 / 10) for (int x = 0; x < tw; x++) t.M[y * tw + x] = false; }
         return t;
     }
-    // acha a aba guardada na fileira de agora (pelo desenho do nome) e clica nela
+    static void Wheel(int x, int y, int delta) {
+        W.SetCursorPos(x, y); Thread.Sleep(2);
+        var i = new W.INPUT { type = 0 }; i.u.mi = new W.MOUSEINPUT { dwFlags = 0x0800, mouseData = unchecked((uint)delta) };
+        W.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(W.INPUT)));
+    }
+    // acha a aba guardada na fileira de agora (pelo desenho do nome) e clica nela;
+    // se a fileira rolou e a aba sumiu, rola as abas com a rodinha até ela aparecer
     static void ClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
         if (t == null) return;
+        int[] dirs = { 0, -120, -120, -120, 120, 120, 120, 120, 120, 120 };
+        int k;
+        for (k = 0; k < dirs.Length; k++) {
+            if (dirs[k] != 0) {
+                int wx = t.S[0] + t.S[2] / 2, wy = t.S[1] + t.Cy;
+                if (Program.Guard(Hw, wx, wy) != null) return;
+                Wheel(wx, wy, dirs[k]); Thread.Sleep(30);
+            }
+            if (TryClickTab(t, sc, label, o)) { if (k > 0) o["wheel_" + label] = k; return; }
+        }
+        St(label + ": aba não está visível");
+    }
+    static bool TryClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
         int st; var now = Px(t.S[0], t.S[1], t.S[2], t.S[3], out st);
         var m = TextMask(now, st, t.S[2], t.S[3]);
         int w = t.S[2], bestX = -1; double best = 0;
@@ -675,11 +694,12 @@ static class Macro {
             double sco = any > 0 ? (double)both / any : 0; if (sco > best) { best = sco; bestX = x0; }
         }
         o["tabScore_" + label] = Math.Round(best, 2);
-        if (bestX < 0 || best < 0.55) { St(label + ": aba não está visível"); return; }
+        if (bestX < 0 || best < 0.55) return false;
         int cx = t.S[0] + bestX + (int)Math.Round(8 * sc), cy = t.S[1] + t.Cy;
-        if (Program.Guard(Hw, cx, cy) != null) return;
+        if (Program.Guard(Hw, cx, cy) != null) return true;
         W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04);
         o["tab_" + label] = new[] { cx, cy }; St(label + ": aba de volta");
+        return true;
     }
     static int[] FieldRect(int[] fx, int sx, int sy, double sc) {
         int h = (int)Math.Round(13 * sc);
