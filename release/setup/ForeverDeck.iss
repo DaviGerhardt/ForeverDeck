@@ -76,6 +76,8 @@ Type: filesandordirs; Name: "{app}\resources\app"
 Type: filesandordirs; Name: "{userappdata}\Adobe\CEP\extensions\ForeverDeck"
 
 [Files]
+; quadros do redemoinho girando (só para a tela do instalador; ficam no topo para abrir rápido)
+Source: "anim\*.bmp"; Flags: dontcopy
 Source: "{#SrcDir}\*"; DestDir: "{app}"; Excludes: "resources\panel\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SrcDir}\resources\panel\*"; DestDir: "{userappdata}\Adobe\CEP\extensions\ForeverDeck"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -104,11 +106,126 @@ Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{userappdata}\Adobe\CEP\extensions\ForeverDeck"
 
 [Code]
+const
+  QUADROS = 36;
+type
+  TQuadros = array of TBitmap;
 var
   ModoPage: TInputOptionWizardPage;
   DesinstStr, VersaoAnt: String;
   Lixo: Boolean;
   Desinstalou: Boolean;
+  // animação: o redemoinho do logo gira
+  GrandeQ, PequenoQ: TQuadros;
+  Grande, Pequeno: TBitmapImage;
+  GW, GH, GX0, GY0, GX1, GY1: Integer;
+  Quadro, Passo, Conta: Integer;
+  Relogio: LongWord;
+
+function SetTimer(hWnd, nIDEvent, uElapse, lpTimerFunc: LongWord): LongWord; external 'SetTimer@user32.dll stdcall';
+function KillTimer(hWnd, uIDEvent: LongWord): BOOL; external 'KillTimer@user32.dll stdcall';
+
+function Dois(N: Integer): String;
+begin
+  Result := IntToStr(N);
+  if N < 10 then Result := '0' + Result;
+end;
+
+// carrega os quadros de um tamanho; qualquer falha = sem animação (o instalador segue igual)
+function Carregar(Pre: String; var L: TQuadros): Boolean;
+var I: Integer; F: String;
+begin
+  Result := False;
+  try
+    SetArrayLength(L, QUADROS);
+    for I := 0 to QUADROS - 1 do
+    begin
+      F := Pre + '-' + Dois(I) + '.bmp';
+      ExtractTemporaryFile(F);
+      L[I] := TBitmap.Create;
+      L[I].LoadFromFile(ExpandConstant('{tmp}\') + F);
+    end;
+    Result := True;
+  except
+    SetArrayLength(L, 0);
+  end;
+end;
+
+procedure PorGrande(Base: TBitmapImage);
+begin
+  if Grande = nil then Exit;
+  Grande.Parent := Base.Parent;
+  Grande.SetBounds(Base.Left + (GX0 * Base.Width) div GW, Base.Top + (GY0 * Base.Height) div GH,
+    ((GX1 - GX0) * Base.Width) div GW, ((GY1 - GY0) * Base.Height) div GH);
+  Grande.BringToFront;
+end;
+
+procedure Girar(H, Msg, Id, Tempo: LongWord);
+begin
+  try
+    Conta := Conta + 1;
+    if Conta < Passo then Exit;
+    Conta := 0;
+    Quadro := (Quadro + 1) mod QUADROS;
+    if (Grande <> nil) and Grande.Parent.Visible then Grande.Bitmap.Assign(GrandeQ[Quadro]);
+    if (Pequeno <> nil) and Pequeno.Parent.Visible then Pequeno.Bitmap.Assign(PequenoQ[Quadro]);
+  except
+    KillTimer(0, Relogio);
+    Relogio := 0;
+  end;
+end;
+
+procedure IniciarAnimacao();
+var B: TBitmapImage; W, S: Integer;
+begin
+  try
+    B := WizardForm.WizardBitmapImage;
+    W := B.Width;
+    if W <= 170 then begin GW := 164; GH := 314; GX0 := 41; GY0 := 69; GX1 := 137; GY1 := 174; end
+    else if W <= 250 then begin GW := 246; GH := 471; GX0 := 58; GY0 := 104; GX1 := 206; GY1 := 259; end
+    else begin GW := 328; GH := 628; GX0 := 79; GY0 := 138; GX1 := 274; GY1 := 347; end;
+    if Carregar('w' + IntToStr(GW), GrandeQ) then
+    begin
+      Grande := TBitmapImage.Create(WizardForm);
+      Grande.Stretch := True;
+      Grande.Bitmap.Assign(GrandeQ[0]);
+      PorGrande(B);
+    end;
+    W := WizardForm.WizardSmallBitmapImage.Width;
+    if W <= 60 then S := 55 else if W <= 90 then S := 82 else S := 110;
+    if Carregar('s' + IntToStr(S), PequenoQ) then
+    begin
+      Pequeno := TBitmapImage.Create(WizardForm);
+      Pequeno.Parent := WizardForm.WizardSmallBitmapImage.Parent;
+      Pequeno.Stretch := True;
+      Pequeno.SetBounds(WizardForm.WizardSmallBitmapImage.Left, WizardForm.WizardSmallBitmapImage.Top,
+        WizardForm.WizardSmallBitmapImage.Width, WizardForm.WizardSmallBitmapImage.Height);
+      Pequeno.Bitmap.Assign(PequenoQ[0]);
+      Pequeno.BringToFront;
+    end;
+    if (Grande = nil) and (Pequeno = nil) then Exit;
+    // 1 volta a cada 3,6 segundos; instalando, 2 vezes mais rápido
+    Passo := 2;
+    Relogio := SetTimer(0, 0, 50, CreateCallback(@Girar));
+  except
+    Grande := nil;
+    Pequeno := nil;
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpFinished then PorGrande(WizardForm.WizardBitmapImage2)
+  else if CurPageID = wpWelcome then PorGrande(WizardForm.WizardBitmapImage);
+  if Pequeno <> nil then Pequeno.Visible := WizardForm.WizardSmallBitmapImage.Visible;
+  if CurPageID = wpInstalling then Passo := 1 else Passo := 2;
+end;
+
+procedure DeinitializeSetup();
+begin
+  if Relogio <> 0 then KillTimer(0, Relogio);
+  Relogio := 0;
+end;
 
 // já tem um ForeverDeck instalado? (o mesmo AppId do [Setup])
 function JaInstalado(): Boolean;
@@ -128,6 +245,7 @@ procedure InitializeWizard();
 var Sub: String;
 begin
   if WizardSilent() then Exit;
+  IniciarAnimacao();
   if not JaInstalado() then Exit;
   if VersaoAnt <> '' then Sub := 'Instalado: versão ' + VersaoAnt + '   ·   Este instalador: versão {#AppVer}'
   else Sub := 'Este instalador: versão {#AppVer}';

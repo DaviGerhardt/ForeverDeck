@@ -1,0 +1,47 @@
+name: Testar instalador (rascunho, nao publica)
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['release/**', '.github/workflows/teste-instalador.yml']
+
+jobs:
+  teste:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar o ForeverDeck
+        shell: pwsh
+        run: ./release/build-release.ps1
+      - name: Montar o instalador (.exe)
+        shell: pwsh
+        run: ./release/build-setup.ps1
+      - name: Testar o instalador (silencioso)
+        shell: pwsh
+        run: ./release/test-setup.ps1
+      - name: Fotos da tela do instalador aberto
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $ver = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force fotos | Out-Null
+          $p = Start-Process "out/ForeverDeck-Setup-v$ver.exe" -PassThru
+          function Foto($n) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("fotos/$n.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          Start-Sleep 6
+          foreach ($i in 1..4) { Foto "boasvindas-$i"; Start-Sleep -Milliseconds 300 }
+          $sh = New-Object -ComObject WScript.Shell
+          $null = $sh.AppActivate($p.Id); Start-Sleep 1
+          $sh.SendKeys('~'); Start-Sleep 2
+          foreach ($i in 1..3) { Foto "pagina2-$i"; Start-Sleep -Milliseconds 300 }
+          $p.Refresh(); "Ainda aberto: $(-not $p.HasExited)"
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fotos
+          path: fotos
