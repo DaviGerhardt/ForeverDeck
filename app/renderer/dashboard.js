@@ -250,7 +250,7 @@ function sel(key, label, hint, val, options) { return '<div class="opt"><span><b
 function updateRow() {
   const U = S.update || {}, v = E(U.version || "");
   const txt = { checking: "Procurando…", uptodate: "Você está na versão mais nova", available: "Versão " + v + " disponível", downloading: "Baixando a versão " + v + "… " + (U.progress || 0) + "%",
-    ready: "Versão " + v + " pronta para instalar" + (S.premiere ? ". Feche o Premiere antes de atualizar" : ""), installing: "Instalando…", skipped: "Versão " + v + " pulada", error: E(U.error || "") }[U.status] || "Versão " + E(S.version);
+    ready: "Versão " + v + " disponível" + (S.premiere ? ". Feche o Premiere antes de atualizar" : ""), installing: "Instalando…", skipped: "Versão " + v + " pulada", error: E(U.error || "") }[U.status] || "Versão " + E(S.version);
   const btn = U.status === "ready" ? '<button class="btn" data-act="upinstall">Atualizar agora</button><button class="btn" data-act="upskip">Pular esta versão</button>'
     : U.status === "available" ? '<button class="btn" data-act="upcheck">Baixar</button><button class="btn" data-act="upskip">Pular esta versão</button>'
     : '<button class="btn" data-act="upcheck"' + (U.status === "checking" || U.status === "downloading" ? " disabled" : "") + ">Procurar atualização</button>";
@@ -383,7 +383,7 @@ function updPill() {
   if (U.status !== "ready" && U.status !== "installing") return "";
   if (U.status === "installing") return '<span class="updp in"><i></i><span>Instalando a versão ' + E(U.version) + "…</span></span>";
   if (ui.updLater === U.version) return "";
-  return '<span class="updp in"><i></i><span><b>Versão ' + E(U.version) + " pronta</b>" + (S.premiere ? "<small> · feche o Premiere antes</small>" : "") + '</span><button class="later" data-act="uplater">Depois</button><button data-act="upinstall">Atualizar agora</button></span>';
+  return '<span class="updp in"><i></i><span><b>Versão ' + E(U.version) + " disponível</b>" + (S.premiere ? "<small> · feche o Premiere antes</small>" : "") + '</span><button class="later" data-act="uplater">Depois</button><button data-act="upinstall">Atualizar agora</button></span>';
 }
 // ---------- novidades (uma vez só, depois de atualizar) ----------
 function newsBox() {

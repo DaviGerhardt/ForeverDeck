@@ -39,7 +39,7 @@ const bridge = new Bridge();
 const helper = new Helper(HELPER);
 let applier = null;
 const updater = new Updater({ config, isPremiereOpen: async () => { try { return !!(await helper.cmd("premiere")).found; } catch (e) { return true; } } });
-updater.on("state", (st) => { push(); if (st.status === "ready" && tray) try { tray.displayBalloon({ title: "ForeverDeck", content: "Versão " + st.version + " pronta. Abra o ForeverDeck e clique em Atualizar agora quando quiser." }); } catch (e) {} });
+updater.on("state", (st) => { push(); if (st.status === "ready" && tray) try { tray.displayBalloon({ title: "ForeverDeck", content: "Versão " + st.version + " disponível. Abra o ForeverDeck e clique em Atualizar agora quando quiser." }); } catch (e) {} });
 ipcMain.handle("update", async (e, what) => {
   if (what === "check") { await updater.check(true); return updater.state; }
   if (what === "install") return updater.installNow();
