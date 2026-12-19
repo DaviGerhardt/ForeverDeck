@@ -80,11 +80,11 @@ class Applier {
       const sc = this.scaleAt(pm.x + 10, pm.y + 10);
       const args = { hwnd: pm.hwnd, name: preset.name, idx, minText: Math.max(10, Math.min(60, preset.name.length * 3)), sc,
         mode: mode === "mouse" ? "pt" : "ec", tx: cursor.x, ty: cursor.y, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
-      if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec;
+      if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
       const m = await this.helper.cmd("macro", args, 9000);
       step("macro", { ok: m.ok, ms: m.ms, passos: m.steps, recal: !!m.recal, etapa: m.stage, linhas: m.bands, texto: m.textPx, de: m.from, para: m.to });
       if (m.fx) {
-        P.layout = { win: pm.w + "x" + pm.h, fx: m.fx, ec: m.ec || L.ec || null };
+        P.layout = { win: pm.w + "x" + pm.h, fx: m.fx, ec: m.ec || L.ec || null, tl: m.tl || L.tl || null };
         if (m.syo) P.searchClick = { x: args.sxo, y: m.syo };
         this.config.save();
       }
