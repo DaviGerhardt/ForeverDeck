@@ -220,8 +220,8 @@ function sel(key, label, hint, val, options) { return '<div class="opt"><span><b
 function updateRow() {
   const U = S.update || {}, v = E(U.version || "");
   const txt = { checking: "Procurando…", uptodate: "Você está na versão mais nova", available: "Versão " + v + " disponível", downloading: "Baixando a versão " + v + "… " + (U.progress || 0) + "%",
-    ready: "Versão " + v + " pronta: entra sozinha quando você fechar o Premiere", installing: "Instalando…", skipped: "Versão " + v + " pulada", error: E(U.error || "") }[U.status] || "Versão " + E(S.version);
-  const btn = U.status === "ready" ? '<button class="btn" data-act="upinstall">Instalar agora</button><button class="btn" data-act="upskip">Pular esta versão</button>'
+    ready: "Versão " + v + " pronta para instalar" + (S.premiere ? ". Feche o Premiere antes de atualizar" : ""), installing: "Instalando…", skipped: "Versão " + v + " pulada", error: E(U.error || "") }[U.status] || "Versão " + E(S.version);
+  const btn = U.status === "ready" ? '<button class="btn" data-act="upinstall">Atualizar agora</button><button class="btn" data-act="upskip">Pular esta versão</button>'
     : U.status === "available" ? '<button class="btn" data-act="upcheck">Baixar</button><button class="btn" data-act="upskip">Pular esta versão</button>'
     : '<button class="btn" data-act="upcheck"' + (U.status === "checking" || U.status === "downloading" ? " disabled" : "") + ">Procurar atualização</button>";
   return U.status && U.status !== "idle" ? '<div class="opt"><span><b>Atualização</b><small>' + txt + "</small></span>" + (U.status === "ready" || U.status === "available" ? btn : "") + "</div>" : "";
@@ -337,7 +337,8 @@ function updPill() {
   const U = S.update || {};
   if (U.status !== "ready" && U.status !== "installing") return "";
   if (U.status === "installing") return '<span class="updp in"><i></i><span>Instalando a versão ' + E(U.version) + "…</span></span>";
-  return '<span class="updp in" title="A versão nova já foi baixada. Ela entra sozinha quando você fechar o Premiere."><i></i><span><b>Versão ' + E(U.version) + ' pronta</b><small> · entra quando o Premiere fechar</small></span><button data-act="upinstall">Instalar agora</button></span>';
+  if (ui.updLater === U.version) return "";
+  return '<span class="updp in"><i></i><span><b>Versão ' + E(U.version) + " pronta</b>" + (S.premiere ? "<small> · feche o Premiere antes</small>" : "") + '</span><button class="later" data-act="uplater">Depois</button><button data-act="upinstall">Atualizar agora</button></span>';
 }
 // ---------- novidades (uma vez só, depois de atualizar) ----------
 function newsBox() {
@@ -442,6 +443,7 @@ document.addEventListener("click", async (e) => {
     case "importcfg": { const r = await window.fd.configImport(); if (r && r.ok) toast(r.msg); else if (r && r.error) toast(r.error, true); break; }
     case "upcheck": { const r = await window.fd.update("check"); if (r.status === "uptodate") toast("Você está na versão mais nova"); else if (r.status === "error") toast(r.error, true); break; }
     case "upinstall": { const r = await window.fd.update("install"); if (!r.ok) toast(r.error, true); break; }
+    case "uplater": ui.updLater = S.update && S.update.version; render(true); break;
     case "upskip": await window.fd.update("skip"); toast("Essa versão não vai mais aparecer"); break;
     case "restore": { const r = await window.fd.restoreBackup(); if (r.ok) toast("Cópia salva na Área de Trabalho"); else if (!r.cancel) toast(r.error, true); break; }
     case "showpresets": window.fd.reveal(S.lib.file); break;

@@ -1,4 +1,8 @@
 {
+  "0.1.20": [
+    "A atualização não instala mais sozinha: quando a versão nova estiver pronta, aparece no topo “Atualizar agora” ou “Depois”.",
+    "Com o Premiere aberto, ele avisa para fechar o Premiere antes de atualizar."
+  ],
   "0.1.19": [
     "Atualização automática de verdade: o app procura versão nova a cada 30 minutos e sempre que você abre a janela dele, e mostra no topo quando a versão nova estiver pronta."
   ],

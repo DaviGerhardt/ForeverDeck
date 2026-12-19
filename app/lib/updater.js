@@ -1,6 +1,6 @@
 "use strict";
 // Atualizações pelo GitHub (Releases do ForeverDeck). Sem cache: o instalador vai para a pasta temporária
-// e é apagado depois. Instala só com o Premiere fechado, para nunca atrapalhar uma edição.
+// e é apagado depois. Nunca instala sozinho: só quando a pessoa clica em "Atualizar agora", e só com o Premiere fechado.
 const E = () => require("electron"); // só dentro do app (os testes rodam sem ele)
 const fs = require("fs");
 const os = require("os");
@@ -70,17 +70,11 @@ class Updater extends EventEmitter {
     fs.writeFileSync(out, buf);
     this.file = out;
     this.set({ status: "ready", progress: 100 });
-    this.whenPremiereClosed();
   }
-  // espera o Premiere fechar e instala sozinho (o app fecha, atualiza e abre de novo)
-  whenPremiereClosed() {
-    clearInterval(this.waitTimer);
-    const tryNow = async () => { if (!(await this.isPremiereOpen())) { clearInterval(this.waitTimer); this.install(); } };
-    this.waitTimer = setInterval(tryNow, 30e3); tryNow();
-  }
+  // só quando a pessoa clica em "Atualizar agora"
   async installNow() {
     if (this.state.status !== "ready") return { ok: false, error: "Nada para instalar." };
-    if (await this.isPremiereOpen()) return { ok: false, error: "Feche o Premiere: a atualização entra sozinha quando ele fechar." };
+    if (await this.isPremiereOpen()) return { ok: false, premiere: true, error: "O Premiere está aberto. Feche o Premiere e clique em Atualizar agora de novo (a atualização mexe no painel dele)." };
     this.install(); return { ok: true };
   }
   install() {
@@ -89,7 +83,7 @@ class Updater extends EventEmitter {
     // o instalador fecha o ForeverDeck, atualiza app e painel, e abre o app de novo (o app apaga o instalador da pasta temporária ao abrir)
     spawn(this.file, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   }
-  skip() { if (this.state.version) { this.prefs.skipVersion = this.state.version; this.config.save(); this.set({ status: "skipped" }); clearInterval(this.waitTimer); } }
+  skip() { if (this.state.version) { this.prefs.skipVersion = this.state.version; this.config.save(); this.set({ status: "skipped" }); } }
 }
 
 module.exports = { Updater, newer };
