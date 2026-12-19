@@ -1,4 +1,8 @@
 {
+  "0.1.22": [
+    "Efeitos e transições do Premiere na Biblioteca: busque “cross dissolve”, favorite e ponha tecla, como num preset.",
+    "O botão da prévia nivelada (abaixar só na escuta os sons muito altos) virou um ícone ao lado do volume."
+  ],
   "0.1.21": [
     "Busca pela tecla: digite “4” e o preset da tecla 4 aparece primeiro, na Biblioteca e no Shift + Espaço (vale “alt 3” também).",
     "Volume de reprodução na aba Sons: muda só o que você ouve no app, nunca o som que vai para o Premiere.",

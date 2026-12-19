@@ -14,6 +14,9 @@ function keyBtn(id) {
     (k && !cap ? '<button class="mini" data-unkey="' + E(id) + '">Tirar</button>' : "");
 }
 function presetById(id) { return S.lib.presets.find((p) => p.id === id); }
+// efeitos e transições do Premiere (nativos e de terceiros), na Biblioteca junto com os presets
+function fxById(id) { return /^[et]:/.test(id || "") ? (S.effects || []).find((e) => e.id === id) : null; }
+function fxSub(e) { return (e.t === "transicao" ? "Transição de " : "Efeito de ") + (e.kind === "a" ? "áudio" : "vídeo") + (e.t === "transicao" ? " · entra no corte" : " · valores padrão"); }
 function soundByPath(p) { return S.sounds.find((s) => s.path === p); }
 function sndDb(s) { const m = S.soundMeta[s.path]; return m && m.volumeDb != null ? m.volumeDb : S.prefs.volumeDb; }
 const pad = (n) => String(n).padStart(2, "0");
@@ -35,7 +38,8 @@ function navHtml() {
 // ---------- biblioteca ----------
 function libRows() {
   const q = FD.norm(ui.q.trim());
-  let L = S.lib.presets.slice();
+  const fxOnly = ui.chip === "efeito" || ui.chip === "transicao";
+  let L = fxOnly ? [] : S.lib.presets.slice();
   const kh = (p) => (q && FD.keyHit(keyOf(p.id), ui.q) ? 1 : 0); // o preset da tecla digitada vem primeiro
   if (q) L = L.filter((p) => kh(p) || FD.norm(p.name).includes(q) || FD.norm(p.folder.join(" ")).includes(q));
   if (ui.chip === "fav") L = L.filter((p) => S.favorites[p.id] != null);
@@ -45,12 +49,22 @@ function libRows() {
   if (ui.chip === "key") L = L.filter((p) => keyOf(p.id));
   const fav = (p) => (S.favorites[p.id] != null ? 1 : 0), use = (p) => (S.uses[p.id] ? S.uses[p.id].n : 0);
   L.sort((a, b) => kh(b) - kh(a) || fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
+  // efeitos e transições: no filtro deles, nos favoritos, nos com atalho e, em "Todos", quando você busca
+  let F = (S.effects || []).filter((e) => !S.hidden[e.id]);
+  if (fxOnly) F = F.filter((e) => e.t === ui.chip);
+  else if (ui.chip === "fav") F = F.filter((e) => S.favorites[e.id] != null);
+  else if (ui.chip === "key") F = F.filter((e) => keyOf(e.id));
+  else if (ui.chip !== "all" || !q) F = [];
+  if (q) F = F.filter((e) => kh(e) || FD.norm(e.name).includes(q));
+  F.sort((a, b) => kh(b) - kh(a) || fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
+  L.fx = F;
   return L;
 }
 function viewLib() {
   const L = libRows();
-  if (!ui.sel || !presetById(ui.sel)) ui.sel = L[0] ? L[0].id : null;
-  const chips = [["all", "Todos"], ["fav", "Favoritos"], ["video", "Vídeo"], ["audio", "Áudio"], ["sfx", "Com som"], ["key", "Com atalho"]];
+  const F = L.fx || [];
+  if (!ui.sel || !(L.some((p) => p.id === ui.sel) || F.some((e) => e.id === ui.sel))) ui.sel = L[0] ? L[0].id : F[0] ? F[0].id : null;
+  const chips = [["all", "Todos"], ["fav", "Favoritos"], ["video", "Vídeo"], ["audio", "Áudio"], ["sfx", "Com som"], ["key", "Com atalho"], ["efeito", "Efeitos"], ["transicao", "Transições"]];
   const rows = L.map((p, i) => {
     const f = S.favorites[p.id] != null, sl = keyOf(p.id), it = S.items[p.id], snd = it && it.sounds && it.sounds.length;
     return '<div class="row' + (ui.anim ? " in" : "") + (ui.sel === p.id ? " on" : "") + '" style="animation-delay:' + Math.min(i, 14) * 22 + 'ms">' +
@@ -58,12 +72,26 @@ function viewLib() {
       '<button class="pick" data-sel="' + E(p.id) + '"><span class="names"><b>' + E(p.name) + "</b><small>" + E((p.folder.length ? p.folder.join(" › ") + " · " : "") + FD.fxLine(p)) + "</small></span>" +
       (snd ? '<span style="color:var(--sfx)" title="Tem som junto">' + FD.svg(FD.icon.sons, 16) + "</span>" : "") +
       '<span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + '</span><span class="keycell' + (sl && ui.q.trim() && FD.keyHit(sl, ui.q) ? " hit" : "") + '">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
+  }).join("") + (F.length && L.length ? '<div class="lsep">Efeitos e transições do Premiere</div>' : "") + F.slice(0, 600).map((e, j) => {
+    const i = L.length + j, f = S.favorites[e.id] != null, sl = keyOf(e.id);
+    return '<div class="row' + (ui.anim ? " in" : "") + (ui.sel === e.id ? " on" : "") + '" style="animation-delay:' + Math.min(i, 14) * 22 + 'ms">' +
+      '<button class="star' + (f ? " on" : "") + '" data-fav="' + E(e.id) + '" aria-label="' + (f ? "Tirar dos favoritos" : "Favoritar") + '">' + FD.svg(FD.icon.star, 17, 'fill="' + (f ? "currentColor" : "none") + '"') + "</button>" +
+      '<button class="pick" data-sel="' + E(e.id) + '"><span class="names"><b>' + E(e.name) + "</b><small>" + E(fxSub(e)) + "</small></span>" +
+      '<span class="tag fx' + (e.t === "transicao" ? " tr" : "") + '">' + (e.t === "transicao" ? "Transição" : "Efeito") + '</span><span class="keycell' + (sl && ui.q.trim() && FD.keyHit(sl, ui.q) ? " hit" : "") + '">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
   }).join("");
+  const fxEmpty = (ui.chip === "efeito" || ui.chip === "transicao") && !(S.effects || []).length ? '<div class="empty">Abra o painel do ForeverDeck no Premiere: a lista de efeitos e transições vem de lá.</div>' : "";
   const err = S.lib.error ? '<div class="empty">' + E(S.lib.error) + '<br><br><button class="btn" data-act="pickpresets">Escolher arquivo de presets</button></div>' : "";
   return '<div class="view' + FA() + '"><div class="head"><div class="title"><h1>Biblioteca</h1><span class="sub">' + S.lib.presets.length + " presets lidos do Premiere" + (S.lib.version ? " " + E(S.lib.version) : "") + '</span><span class="grow"></span><button class="mini" data-act="reload">Ler de novo</button></div>' +
-    '<label class="search">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 17) + '<input id="q" placeholder="Filtrar presets…" value="' + E(ui.q) + '" aria-label="Filtrar presets"></label>' +
+    '<label class="search">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 17) + '<input id="q" placeholder="Buscar presets, efeitos e transições…" value="' + E(ui.q) + '" aria-label="Buscar presets, efeitos e transições"></label>' +
     '<div class="chips">' + chips.map(([id, l]) => '<button class="chip' + (ui.chip === id ? " on" : "") + '" data-chip="' + id + '">' + l + "</button>").join("") + "</div></div>" +
-    '<div class="list scroll">' + (err || rows || '<div class="empty">Nada por aqui.</div>') + "</div></div>";
+    '<div class="list scroll">' + (err || rows || fxEmpty || '<div class="empty">Nada por aqui.</div>') + "</div></div>";
+}
+function fxDetail(e) {
+  const tr = e.t === "transicao";
+  return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">' + (tr ? "TRANSIÇÃO" : "EFEITO") + '</span><span class="tag fx' + (tr ? " tr" : "") + '">' + (e.kind === "a" ? "Áudio" : "Vídeo") + "</span></span><h2>" + E(e.name) + '</h2><span class="sub">' + E(fxSub(e)) + "</span></div>" +
+    '<section class="sec"><h3>Tecla</h3><div class="row2">' + keyBtn(e.id) + "</div>" +
+    '<p class="hint" style="margin:0">' + (tr ? "Entra no corte da agulha, com a duração padrão do Premiere." : "Entra no clipe da agulha com os valores padrão do Premiere. Para usar valores seus, salve um preset no Premiere.") + "</p>" +
+    '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section></div>';
 }
 function soundDetail(s) {
   const dur = s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "";
@@ -74,6 +102,7 @@ function soundDetail(s) {
 }
 function detail() {
   if (ui.tab === "sons") { const s = ui.ssel && soundByPath(ui.ssel); return s ? soundDetail(s) : ""; }
+  if (ui.tab === "lib" && fxById(ui.sel)) return fxDetail(fxById(ui.sel));
   const p = presetById(ui.sel);
   if (ui.tab !== "lib" || !p) return "";
   const it = S.items[p.id] || {}, sounds = it.sounds || [];
@@ -281,7 +310,7 @@ function playVolBox() {
     '<button class="spk" data-act="pvmute" aria-label="' + (v > 0 ? "Silenciar a reprodução" : "Voltar o som da reprodução") + '">' + FD.svg(spkIcon(v), 16) + "</button>" +
     '<input type="range" min="0" max="1" step="0.01" value="' + v + '" data-pvol="1" aria-label="Volume de reprodução" style="--v:' + Math.round(v * 100) + '%">' +
     '<b class="pvn">' + Math.round(v * 100) + "%</b>" +
-    '<button class="calm' + (calm ? " on" : "") + '" data-act="pvcalm" title="Sem susto: abaixa só na prévia os sons muito altos. O som no Premiere continua igual.">Sem susto</button></div>';
+    '<button class="calm' + (calm ? " on" : "") + '" data-act="pvcalm" aria-label="Prévia nivelada" title="Prévia nivelada' + (calm ? " (ligada)" : " (desligada)") + ': abaixa só na escuta os sons muito altos. O som no Premiere continua igual.">' + FD.svg("M4 5h16M6 9v10M10 9v6M14 9v8M18 9v4", 15) + "</button></div>";
 }
 // som anexado ao preset: guarda na hora e mostra "Salvo" por um instante
 function flashSaved() { ui.savedAt = Date.now(); render(true); setTimeout(() => render(true), 1650); }
@@ -462,7 +491,7 @@ document.addEventListener("click", async (e) => {
     case "upcheck": { const r = await window.fd.update("check"); if (r.status === "uptodate") toast("Você está na versão mais nova"); else if (r.status === "error") toast(r.error, true); break; }
     case "upinstall": { const r = await window.fd.update("install"); if (!r.ok) toast(r.error, true); break; }
     case "pvmute": { const v = S.prefs.playVolume != null ? S.prefs.playVolume : 1; const nv = v > 0 ? 0 : (ui.pvBack || 0.8); if (v > 0) ui.pvBack = v; setLocal("playVolume", nv); FD.pv.vol = nv; FD.applyVol(); render(true); await window.fd.set("pref", "playVolume", nv); break; }
-    case "pvcalm": { const c = S.prefs.calmPreview === false; setLocal("calmPreview", c); FD.pv.calm = c; FD.applyVol(); render(true); toast(c ? "Sem susto ligado: os sons muito altos tocam mais baixo só na prévia." : "Sem susto desligado: a prévia toca no volume do som."); await window.fd.set("pref", "calmPreview", c); break; }
+    case "pvcalm": { const c = S.prefs.calmPreview === false; setLocal("calmPreview", c); FD.pv.calm = c; FD.applyVol(); render(true); toast(c ? "Prévia nivelada ligada: os sons muito altos tocam mais baixo só na escuta." : "Prévia nivelada desligada: a escuta toca no volume do som."); await window.fd.set("pref", "calmPreview", c); break; }
     case "uplater": ui.updLater = S.update && S.update.version; render(true); break;
     case "upskip": await window.fd.update("skip"); toast("Essa versão não vai mais aparecer"); break;
     case "restore": { const r = await window.fd.restoreBackup(); if (r.ok) toast("Cópia salva na Área de Trabalho"); else if (!r.cancel) toast(r.error, true); break; }

@@ -344,5 +344,13 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 .pvol input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#e7e9ed;box-shadow:0 1px 4px rgba(0,0,0,.5);transition:transform .15s var(--spring)}
 .pvol input[type=range]:hover::-webkit-slider-thumb,.pvol input[type=range]:active::-webkit-slider-thumb{transform:scale(1.2)}
 .pvol .pvn{min-width:34px;font-size:12px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
-.pvol .calm{height:24px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:600;color:var(--faint);background:#1b1e25;border:1px solid var(--line2);transition:background .2s,color .2s,border-color .2s}
-.pvol .calm.on{background:rgba(76,195,138,.12);border-color:rgba(76,195,138,.35);color:var(--ok)}
+.pvol .calm{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--faint);transition:background .2s,color .2s,transform .2s var(--spring)}
+.pvol .calm:hover{background:var(--raised);color:var(--fg)}.pvol .calm:active{transform:scale(.9)}
+.pvol .calm.on{color:var(--ok);background:rgba(76,195,138,.12)}
+.tag.fx{background:#16302c;color:#8fdccb}.tag.fx.tr{background:#2a1f3a;color:#c9a8ff}
+.lsep{display:flex;align-items:center;gap:10px;padding:14px 10px 6px;font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.lsep::after{content:"";flex:1;height:1px;background:var(--line2)}
+/* filtros da Biblioteca numa linha só (desliza para o lado se não couber) */
+.view .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);padding-right:24px}
+.view .chips::-webkit-scrollbar{display:none}
+.view .chips .chip{flex:none}
