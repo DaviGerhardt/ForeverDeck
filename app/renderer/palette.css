@@ -28,3 +28,6 @@ html,body{background:transparent}
 .ns kbd{font-family:inherit;font-size:11px;font-weight:600;line-height:1;color:#c3c8d1;background:#1d2027;border:1px solid #2a2e37;border-bottom-width:2px;border-radius:6px;padding:3px 6px}
 .ns kbd+kbd{margin-left:1px}.ns kbd:last-of-type{margin-right:5px}
 .busy .res{opacity:.5;pointer-events:none;transition:opacity .2s}
+.kc{display:flex;align-items:center;gap:3px;font-size:11px;color:#8d939e}
+.kc.hit kbd{background:#1d2440;border-color:#3a4a8a;color:#c9d5ff;animation:pop .4s var(--spring) both}
+@keyframes pop{0%{transform:scale(.84)}100%{transform:scale(1)}}

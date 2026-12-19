@@ -36,8 +36,11 @@ function merge(list, cache) {
   const pending = [];
   for (const s of list) {
     const c = cache[s.path];
-    if (c && c.size === s.size && c.mtime === s.mtime) { fresh[s.path] = c; Object.assign(s, { startMs: c.startMs, durMs: c.durMs, status: c.status }); }
-    else pending.push(s.path);
+    if (c && c.size === s.size && c.mtime === s.mtime) {
+      fresh[s.path] = c; Object.assign(s, { startMs: c.startMs, durMs: c.durMs, status: c.status, lvl: c.lvl });
+      // análise antiga, sem o volume medido: o corte continua valendo e ele mede de novo, uma vez, em segundo plano
+      if (c.lvl == null && c.status !== "error") pending.push(s.path);
+    } else pending.push(s.path);
   }
   return { fresh, pending }; // o que não está mais na pasta sai da análise sozinho
 }

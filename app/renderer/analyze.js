@@ -13,6 +13,11 @@ function analyze(buf) {
   }
   const db = (v) => (v > 0 ? 20 * Math.log10(v) : -120);
   const durMs = Math.round((n / sr) * 1000);
+  const lvl = level(buf);
+  const r = cut();
+  r.lvl = lvl;
+  return r;
+  function cut() {
   if (!peaks.length) return { startMs: 0, durMs, status: "clean" };
   const loud = Math.max(...peaks);
   if (db(loud) < -50) return { startMs: 0, durMs, status: "check" }; // arquivo quase mudo: não mexe
@@ -32,6 +37,19 @@ function analyze(buf) {
   const slowRise = next.length > 20 && Math.max(...next.slice(0, 20)) < db(loud) - 30;
   if (slowRise || beforeMax > thr - 3) return { startMs: 0, durMs, status: "check" };
   return { startMs: Math.max(0, startMs - MARGIN_MS), durMs, status: "trim" };
+  }
+}
+// volume do som para a prévia: o trecho de 100 ms mais forte (média dos canais), em dB
+function level(buf) {
+  const sr = buf.sampleRate, n = buf.length, ch = buf.numberOfChannels, win = Math.max(1, Math.round(sr * 0.1));
+  const data = []; for (let c = 0; c < ch; c++) data.push(buf.getChannelData(c));
+  let best = 0;
+  for (let i = 0; i < n; i += win) {
+    const e = Math.min(n, i + win); let sum = 0;
+    for (let c = 0; c < ch; c++) { const d = data[c]; for (let j = i; j < e; j += 2) sum += d[j] * d[j]; }
+    const ms = sum / (Math.ceil((e - i) / 2) * ch); if (ms > best) best = ms;
+  }
+  return best > 0 ? Math.round(10 * Math.log10(best) * 10) / 10 : -120;
 }
 
 window.fd.onAnalyze(async (job) => {

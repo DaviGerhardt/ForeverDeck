@@ -218,7 +218,7 @@ function state() {
     news: newsFor(),
     version: app.getVersion(), premiere: bridge.connected, premiereInfo: bridge.info, helper: helper.available,
     lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, how: lib.how, error: lib.error },
-    sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
+    sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, lvl: s.lvl, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
     prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, ppRunning, pmKeys,
     startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0

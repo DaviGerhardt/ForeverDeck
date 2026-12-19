@@ -36,14 +36,15 @@ function navHtml() {
 function libRows() {
   const q = FD.norm(ui.q.trim());
   let L = S.lib.presets.slice();
-  if (q) L = L.filter((p) => FD.norm(p.name).includes(q) || FD.norm(p.folder.join(" ")).includes(q));
+  const kh = (p) => (q && FD.keyHit(keyOf(p.id), ui.q) ? 1 : 0); // o preset da tecla digitada vem primeiro
+  if (q) L = L.filter((p) => kh(p) || FD.norm(p.name).includes(q) || FD.norm(p.folder.join(" ")).includes(q));
   if (ui.chip === "fav") L = L.filter((p) => S.favorites[p.id] != null);
   if (ui.chip === "video") L = L.filter((p) => !p.audio);
   if (ui.chip === "audio") L = L.filter((p) => p.audio);
   if (ui.chip === "sfx") L = L.filter((p) => S.items[p.id] && S.items[p.id].sounds && S.items[p.id].sounds.length);
   if (ui.chip === "key") L = L.filter((p) => keyOf(p.id));
   const fav = (p) => (S.favorites[p.id] != null ? 1 : 0), use = (p) => (S.uses[p.id] ? S.uses[p.id].n : 0);
-  L.sort((a, b) => fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
+  L.sort((a, b) => kh(b) - kh(a) || fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
   return L;
 }
 function viewLib() {
@@ -56,7 +57,7 @@ function viewLib() {
       '<button class="star' + (f ? " on" : "") + '" data-fav="' + E(p.id) + '" aria-label="' + (f ? "Tirar dos favoritos" : "Favoritar") + '">' + FD.svg(FD.icon.star, 17, 'fill="' + (f ? "currentColor" : "none") + '"') + "</button>" +
       '<button class="pick" data-sel="' + E(p.id) + '"><span class="names"><b>' + E(p.name) + "</b><small>" + E((p.folder.length ? p.folder.join(" › ") + " · " : "") + FD.fxLine(p)) + "</small></span>" +
       (snd ? '<span style="color:var(--sfx)" title="Tem som junto">' + FD.svg(FD.icon.sons, 16) + "</span>" : "") +
-      '<span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + '</span><span class="keycell">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
+      '<span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + '</span><span class="keycell' + (sl && ui.q.trim() && FD.keyHit(sl, ui.q) ? " hit" : "") + '">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
   }).join("");
   const err = S.lib.error ? '<div class="empty">' + E(S.lib.error) + '<br><br><button class="btn" data-act="pickpresets">Escolher arquivo de presets</button></div>' : "";
   return '<div class="view' + FA() + '"><div class="head"><div class="title"><h1>Biblioteca</h1><span class="sub">' + S.lib.presets.length + " presets lidos do Premiere" + (S.lib.version ? " " + E(S.lib.version) : "") + '</span><span class="grow"></span><button class="mini" data-act="reload">Ler de novo</button></div>' +
@@ -191,7 +192,7 @@ function viewSons() {
     crumbs = parts.map(([go, nm], i) => i === parts.length - 1 ? '<span class="crumb on">' + E(nm) + "</span>" : '<button class="crumb" data-sdir="' + E(go) + '">' + E(nm) + "</button>").join('<span class="sepr">›</span>');
   }
   const folders = roots.map((f, i) => '<span class="folder" title="' + E(f) + '">' + E(baseName(f)) + '<button class="x" data-unfolder="' + i + '" aria-label="Tirar pasta">' + FD.svg("M6 6l12 12M18 6L6 18", 13) + "</button></span>").join("");
-  return '<div class="pane sons' + FA() + '"><div class="title"><h1>Sons</h1><span class="sub">Arraste para a timeline · nada é copiado</span></div>' +
+  return '<div class="pane sons' + FA() + '"><div class="title"><h1>Sons</h1><span class="sub">Arraste para a timeline · nada é copiado</span><span class="grow"></span>' + playVolBox() + "</div>" +
     '<div class="folders">' + folders + '<button class="btn" data-act="addfolder">' + (roots.length ? "Adicionar pasta" : "Escolher a pasta de sons") + "</button>" +
     (roots.length ? '<button class="btn" data-act="importfolder"' + (S.importing ? " disabled" : "") + ">" + (S.importing ? "Importando… " + S.importing.done + "/" + S.importing.total : "Importar no Premiere") + "</button>" : "") + "</div>" +
     (S.sounds.length ? '<div class="sstat"><span>' + S.sounds.length + " sons</span><span>" + st.trim + " com silêncio cortado</span>" + (st.check ? '<button class="sfil' + (ui.sfilter ? " on" : "") + '" data-sfilter="1">' + (ui.sfilter ? "Mostrar todos" : st.check + " para conferir") + "</button>" : "") + (st.wait ? "<span>" + st.wait + " analisando…</span>" : "") + "</div>" : "") +
@@ -268,6 +269,20 @@ function onboarding() {
     '</ol><div class="row2" style="justify-content:flex-end"><button class="btn primary" data-act="obdone">' + (S.premiere ? "Pronto" : "Fazer depois") + "</button></div></div></div>";
 }
 
+// volume de reprodução: só o que você ouve no app (aba Sons, painel do preset e Shift + Espaço)
+function spkIcon(v) {
+  if (v <= 0) return "M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6";
+  return "M4 9h4l5-4v14l-5-4H4z" + (v > 0.02 ? "M16.5 9.5a3.5 3.5 0 0 1 0 5" : "") + (v > 0.5 ? "M19 7a7 7 0 0 1 0 10" : "");
+}
+function setLocal(k, v) { ui.local = ui.local || {}; ui.local[k] = { v, t: Date.now() }; S.prefs[k] = v; }
+function playVolBox() {
+  const v = S.prefs.playVolume != null ? S.prefs.playVolume : 1, calm = S.prefs.calmPreview !== false;
+  return '<div class="pvol" title="Volume de reprodução: só o que você ouve aqui no app. Não muda o volume do som no Premiere.">' +
+    '<button class="spk" data-act="pvmute" aria-label="' + (v > 0 ? "Silenciar a reprodução" : "Voltar o som da reprodução") + '">' + FD.svg(spkIcon(v), 16) + "</button>" +
+    '<input type="range" min="0" max="1" step="0.01" value="' + v + '" data-pvol="1" aria-label="Volume de reprodução" style="--v:' + Math.round(v * 100) + '%">' +
+    '<b class="pvn">' + Math.round(v * 100) + "%</b>" +
+    '<button class="calm' + (calm ? " on" : "") + '" data-act="pvcalm" title="Sem susto: abaixa só na prévia os sons muito altos. O som no Premiere continua igual.">Sem susto</button></div>';
+}
 // som anexado ao preset: guarda na hora e mostra "Salvo" por um instante
 function flashSaved() { ui.savedAt = Date.now(); render(true); setTimeout(() => render(true), 1650); }
 async function attachSounds(files) {
@@ -355,6 +370,9 @@ const endSlide = () => { if (!ui.sliding) return; ui.sliding = false; if (ui.sli
 window.addEventListener("pointerup", endSlide, true); window.addEventListener("pointercancel", endSlide, true); window.addEventListener("blur", endSlide);
 function render(keepFocus) {
   if (!S) return;
+  // o que você acabou de mudar vale até o app confirmar que salvou (senão uma atualização no meio traz o valor antigo)
+  for (const k in ui.local || {}) { const l = ui.local[k]; if (Date.now() - l.t < 2500) S.prefs[k] = l.v; else delete ui.local[k]; }
+  FD.usePrefs(S);
   if (ui.sliding) { ui.slideRender = true; return; }
   const st = $("status"); st.className = "status click" + (S.premiere ? " on" : ""); st.title = S.premiere ? "" : "Como abrir o painel";
   const stxt = S.premiere ? "Premiere conectado" : "Abra o painel no Premiere"; if ($("statusText").textContent !== stxt) $("statusText").textContent = stxt;
@@ -443,6 +461,8 @@ document.addEventListener("click", async (e) => {
     case "importcfg": { const r = await window.fd.configImport(); if (r && r.ok) toast(r.msg); else if (r && r.error) toast(r.error, true); break; }
     case "upcheck": { const r = await window.fd.update("check"); if (r.status === "uptodate") toast("Você está na versão mais nova"); else if (r.status === "error") toast(r.error, true); break; }
     case "upinstall": { const r = await window.fd.update("install"); if (!r.ok) toast(r.error, true); break; }
+    case "pvmute": { const v = S.prefs.playVolume != null ? S.prefs.playVolume : 1; const nv = v > 0 ? 0 : (ui.pvBack || 0.8); if (v > 0) ui.pvBack = v; setLocal("playVolume", nv); FD.pv.vol = nv; FD.applyVol(); render(true); await window.fd.set("pref", "playVolume", nv); break; }
+    case "pvcalm": { const c = S.prefs.calmPreview === false; setLocal("calmPreview", c); FD.pv.calm = c; FD.applyVol(); render(true); toast(c ? "Sem susto ligado: os sons muito altos tocam mais baixo só na prévia." : "Sem susto desligado: a prévia toca no volume do som."); await window.fd.set("pref", "calmPreview", c); break; }
     case "uplater": ui.updLater = S.update && S.update.version; render(true); break;
     case "upskip": await window.fd.update("skip"); toast("Essa versão não vai mais aparecer"); break;
     case "restore": { const r = await window.fd.restoreBackup(); if (r.ok) toast("Cópia salva na Área de Trabalho"); else if (!r.cancel) toast(r.error, true); break; }
@@ -468,6 +488,13 @@ document.addEventListener("input", async (e) => {
   if (t.id === "q") { ui.q = t.value; render(true); return; }
   if (t.id === "sq") { ui.sq = t.value; render(true); return; }
   if (t.id === "pq") { if (ui.pick) { ui.pick.q = t.value; render(true); } return; }
+  if (t.dataset.pvol) {
+    const v = parseFloat(t.value); setLocal("playVolume", v); FD.pv.vol = v; FD.applyVol();
+    t.style.setProperty("--v", Math.round(v * 100) + "%");
+    const box = t.closest(".pvol"); box.querySelector(".pvn").textContent = Math.round(v * 100) + "%"; box.querySelector(".spk").innerHTML = FD.svg(spkIcon(v), 16);
+    clearTimeout(t._t); t._t = setTimeout(() => window.fd.set("pref", "playVolume", v), 250);
+    return;
+  }
   if (t.dataset.vol != null) {
     const it = S.items[ui.sel] || {}; const l = (it.sounds || []).map((s) => Object.assign({}, s)); l[+t.dataset.vol].volumeDb = parseFloat(t.value);
     t.closest(".vol").querySelector("b").textContent = FD.db(parseFloat(t.value));

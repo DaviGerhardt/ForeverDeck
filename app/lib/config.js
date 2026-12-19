@@ -10,6 +10,8 @@ const DEFAULTS = {
     target: "auto",           // auto = selecionado na agulha > começa no corte > embaixo da agulha | mouse = sob o mouse
     audioTrack: "auto",       // auto = abaixo de todo áudio que não é SFX | "1".."n" = a partir dessa faixa
     volumeDb: -6, trimSilence: true,
+    playVolume: 1,            // volume de reprodução: só o que você ouve no app (0..1), nunca muda o som no Premiere
+    calmPreview: true,        // prévia sem susto: abaixa só na prévia os sons muito altos
     soundFolders: [],
     presetFile: "",           // escolhido à mão (vazio = automático)
     // aprendidos sozinhos (não aparecem na tela):

@@ -32,23 +32,25 @@ function compute() {
   let L = items().filter((x) => st.f === "all" || x.t === st.f).map((x) => {
     const u = S.uses[x.id] || { n: 0, last: 0 };
     const days = u.last ? (Date.now() - u.last) / 864e5 : 999;
-    return Object.assign(x, { sc: score(x.n, q), fav: S.favorites[x.id] != null, favOrder: S.favorites[x.id] || 0, freq: u.n ? u.n * Math.pow(0.5, days / 14) : 0, uses: u.n, learn: learned[x.id] || 0 });
+    const kh = q && x.slot && FD.keyHit(x.slot, st.q) ? 1 : 0;
+    return Object.assign(x, { kh, sc: kh ? 5 : score(x.n, q), fav: S.favorites[x.id] != null, favOrder: S.favorites[x.id] || 0, freq: u.n ? u.n * Math.pow(0.5, days / 14) : 0, uses: u.n, learn: learned[x.id] || 0 });
   }).filter((x) => x.sc > 0);
   if (!q) L = L.filter((x) => x.fav || x.uses > 0);
-  const grp = (x) => (x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2);
+  const grp = (x) => (x.kh ? -1 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2);
   L.sort((a, b) => grp(a) - grp(b) || b.learn - a.learn || (a.fav && b.fav ? a.favOrder - b.favOrder : 0) || b.freq - a.freq || b.sc - a.sc || FD.cmp(a.n, b.n));
   st.list = L.slice(0, 40);
   st.act = Math.min(st.act, Math.max(0, st.list.length - 1));
 }
 function render(anim) {
   if (!S) return;
+  FD.usePrefs(S);
   compute();
   $("filters").innerHTML = ORDER.map((f) => '<button class="f' + (st.f === f ? " on" : "") + '" data-f="' + f + '">' + LABEL[f] + "</button>").join("");
   const q = FD.norm(st.q.trim());
-  let last = -1, html = "", i = 0;
-  const heads = ["Favoritos", "Mais usados", "Outros resultados"];
+  let last = null, html = "", i = 0;
+  const heads = { "-1": "Pela tecla", 0: "Favoritos", 1: "Mais usados", 2: "Outros resultados" };
   for (const x of st.list) {
-    const g = x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2;
+    const g = x.kh ? -1 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2;
     if (g !== last) { html += '<div class="h' + (g === 2 ? " o" : "") + '">' + heads[g] + "</div>"; last = g; }
     const at = q ? FD.norm(x.n).indexOf(q) : -1;
     const name = at >= 0 ? E(x.n.slice(0, at)) + "<b>" + E(x.n.slice(at, at + q.length)) + "</b>" + E(x.n.slice(at + q.length)) : E(x.n);
@@ -56,7 +58,7 @@ function render(anim) {
       (x.t === "preset" ? "" : '<span class="ic ' + x.t + '">' + FD.svg(x.t === "som" ? FD.icon.sons : x.t === "transicao" ? FD.icon.trans : FD.icon.efeito, 17) + "</span>") +
       '<span class="tx"><span>' + name + "</span><small>" + E(x.meta) + "</small></span>" +
       (x.fav ? '<span class="bd fav">★</span>' : x.uses ? '<span class="bd">' + x.uses + "×</span>" : "") +
-      (x.slot ? FD.kbd(x.slot) : "") + "</button>";
+      (x.slot ? '<span class="kc' + (x.kh ? " hit" : "") + '">' + FD.kbd(x.slot) + "</span>" : "") + "</button>";
     i++;
   }
   $("res").innerHTML = html || '<div class="none">' + (q ? "Nada encontrado para “" + E(st.q) + "”" : "Favorite presets ou use alguns: eles aparecem aqui sem digitar nada.") + "</div>";
