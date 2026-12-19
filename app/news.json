@@ -1,4 +1,8 @@
 {
+  "0.1.36": [
+    "Som arrastado da aba Sons vai direto para a bin ForeverDeck SFX no projeto. Só o item novo muda de bin; nada é apagado.",
+    "Depois de desfazer tudo junto com Ctrl+Z, o Ctrl+Shift+Z refaz tudo junto também (só se no seu Premiere ele for Refazer)."
+  ],
   "0.1.35": [
     "A pasta do PC aparece ao lado do título, sem o X. Para parar de usar, é no botão direito, com 2 cliques. Os sons ficam no PC.",
     "\"Importar no Premiere\" saiu do topo e foi para o botão direito de cada pasta (do PC ou do ForeverDeck). Só a pasta que você escolher vai para o projeto.",

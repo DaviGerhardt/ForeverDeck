@@ -91,4 +91,13 @@ function panelCheck(presetFile) {
   });
   return Object.assign(base, { known: true, ok: rows.every((r) => r.ok), rows });
 }
-module.exports = { parse, conflicts, pretty, fileFor, panelCheck, activeFile, NEED };
+// Ctrl+Z é Desfazer e Ctrl+Shift+Z é Refazer no conjunto de atalhos ativo? (só lê)
+// Sem certeza = false: aí o ForeverDeck não manda Ctrl+Z/Ctrl+Shift+Z extras, para nunca fazer outra coisa no lugar.
+function undoCheck(presetFile) {
+  const a = activeFile(presetFile);
+  if (!a.file) { const def = !a.none && (!a.name || /premiere pro default/i.test(a.name)); return { undo: def, redo: def }; }
+  let t; try { t = fs.readFileSync(a.file, "utf8"); } catch (e) { return { undo: false, redo: false }; }
+  const items = globalItems(t), is = (combo, cmd) => items.some((x) => x.combo === K.normalize(combo) && x.cmd === cmd) && !items.some((x) => x.combo === K.normalize(combo) && x.cmd !== cmd);
+  return { undo: is("Ctrl+Z", "cmd.edit.undo"), redo: is("Ctrl+Shift+Z", "cmd.edit.redo") };
+}
+module.exports = { parse, conflicts, pretty, fileFor, panelCheck, activeFile, undoCheck, NEED };

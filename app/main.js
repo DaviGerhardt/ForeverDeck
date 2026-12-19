@@ -346,7 +346,11 @@ async function run(id, opts) {
       }
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
     } else throw new Error("Item desconhecido.");
-    if (hist > 1) helper.cmd("undoGroup", { n: hist - 1, ms: 120000 }).catch(() => {});
+    if (hist > 1) {
+      // só agrupa se Ctrl+Z/Ctrl+Shift+Z são mesmo Desfazer/Refazer no seu Premiere
+      let u = { undo: false, redo: false }; try { u = kys.undoCheck(lib.file); } catch (e) {}
+      if (u.undo) helper.cmd("undoGroup", { n: hist - 1, ms: 120000, redo: u.redo ? 1 : 0 }).catch(() => {});
+    }
     const u = C.uses[id] || { n: 0 }; u.n++; u.last = Date.now(); C.uses[id] = u;
     if (opts.query) { const k = opts.query.toLowerCase().slice(0, 12); C.learned[k] = C.learned[k] || {}; C.learned[k][id] = (C.learned[k][id] || 0) + 1; }
     C.last = id; config.save();

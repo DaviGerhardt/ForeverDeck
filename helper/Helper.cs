@@ -86,8 +86,9 @@ static class HotKeys {
     // Se a PRÓXIMA coisa que você fizer for Ctrl+Z no Premiere, mandamos esses Ctrl+Z extras juntos.
     // Qualquer outra tecla ou clique do mouse cancela, para nunca desfazer algo seu.
     // Depois de desfazer tudo junto, o Ctrl+Shift+Z (refazer) também refaz tudo junto, e assim por diante.
-    static int groupN; static long groupUntil; static bool groupRedo;
-    public static void Group(int n, int ms) { lock (L) { groupN = Math.Max(0, Math.Min(20, n)); groupUntil = Clock.ElapsedMilliseconds + ms; groupRedo = false; } }
+    // groupRedo: o próximo agrupado é o refazer; redoOk: Ctrl+Shift+Z é mesmo Refazer no Premiere (o app confere)
+    static int groupN; static long groupUntil; static bool groupRedo, redoOk;
+    public static void Group(int n, int ms, bool redo) { lock (L) { groupN = Math.Max(0, Math.Min(20, n)); groupUntil = Clock.ElapsedMilliseconds + ms; groupRedo = false; redoOk = redo; } }
     static IntPtr MProc(int code, IntPtr w, IntPtr l) {
         if (code >= 0) { int m = w.ToInt32(); if (m == 0x201 || m == 0x204 || m == 0x207 || m == 0x20A) lock (L) groupN = 0; }
         return W.CallNextHookEx(mhook, code, w, l);
@@ -98,7 +99,8 @@ static class HotKeys {
         Thread.Sleep(60);
         if (Quick() != null || Writing() != null) return;
         for (int i = 0; i < n; i++) { if (Quick() != null) return; Program.Keys(redo ? "ctrl+shift+z" : "ctrl+z"); Thread.Sleep(140); }
-        lock (L) { groupN = n; groupUntil = Clock.ElapsedMilliseconds + 120000; groupRedo = !redo; }
+        // desfez tudo: o Ctrl+Shift+Z seguinte refaz tudo (se for Refazer no Premiere); refez tudo: o Ctrl+Z seguinte desfaz tudo
+        lock (L) { if (!redo && !redoOk) return; groupN = n; groupUntil = Clock.ElapsedMilliseconds + 120000; groupRedo = !redo; }
     }
     static readonly Stopwatch Clock = Stopwatch.StartNew();
     public static Action<Dictionary<string, object>> Emit = (d) => { };
@@ -278,7 +280,7 @@ static class Program {
         switch (S(r, "cmd")) {
             case "ping": o["pong"] = true; break;
             case "running": { var f = new List<string>(); foreach (var n in S(r, "names").Split(',')) { if (n.Length == 0) continue; try { if (Process.GetProcessesByName(n).Length > 0) f.Add(n); } catch { } } o["found"] = f.ToArray(); break; }
-            case "undoGroup": HotKeys.Group(I(r, "n", 0), I(r, "ms", 120000)); break;
+            case "undoGroup": HotKeys.Group(I(r, "n", 0), I(r, "ms", 120000), I(r, "redo", 0) == 1); break;
             case "hotkeys": { object l; r.TryGetValue("list", out l); HotKeys.Set(l, I(r, "on", 1) == 1); break; }
             case "fg": Fg(o); break;
             case "premiere": Premiere(o); break;

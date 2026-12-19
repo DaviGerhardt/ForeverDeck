@@ -300,6 +300,17 @@ pr.push((async () => {
   fs.writeFileSync(path.join(dir, "Adobe Premiere Pro Prefs"), "<x><FE.Prefs.Shortcuts.Filename>Adobe Premiere Pro Default.kys</FE.Prefs.Shortcuts.Filename></x>");
   assert.ok(kys.panelCheck(pf).ok);
   assert.ok(!kys.panelCheck("").known);
+  // Ctrl+Z / Ctrl+Shift+Z: só agrupa quando são mesmo Desfazer e Refazer
+  const ck = (n, cmd, sh) => it(n, "z", cmd, sh).replace("<modifier.ctrl>false", "<modifier.ctrl>true");
+  assert.deepStrictEqual(kys.undoCheck(pf), { undo: true, redo: true }, "conjunto padrão embutido");
+  fs.writeFileSync(path.join(dir, "Adobe Premiere Pro Prefs"), "<x><FE.Prefs.Shortcuts.Filename>[Custom].kys</FE.Prefs.Shortcuts.Filename></x>");
+  fs.writeFileSync(path.join(dir, "Win", "[Custom].kys"), kfile(ck(1, "cmd.edit.undo", false) + ck(2, "cmd.edit.redo")));
+  assert.deepStrictEqual(kys.undoCheck(pf), { undo: true, redo: true });
+  fs.writeFileSync(path.join(dir, "Win", "[Custom].kys"), kfile(ck(1, "cmd.edit.undo", false) + ck(2, "cmd.sequence.razorateditline")));
+  assert.deepStrictEqual(kys.undoCheck(pf), { undo: true, redo: false }, "Ctrl+Shift+Z com outra função: não refaz agrupado");
+  fs.writeFileSync(path.join(dir, "Win", "[Custom].kys"), kfile(ck(2, "cmd.edit.redo")));
+  assert.deepStrictEqual(kys.undoCheck(pf), { undo: false, redo: true }, "sem Ctrl+Z = Desfazer: não agrupa nada");
+  assert.deepStrictEqual(kys.undoCheck(""), { undo: false, redo: false });
   console.log("ok - atalhos dos painéis: Shift+3/5/7 conferidos no conjunto ativo do Premiere");
   n++;
 })();
