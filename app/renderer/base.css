@@ -1,6 +1,6 @@
 /* ForeverDeck - by revmpt. Visual do mockup aprovado. Animações sempre ligadas (não dependem da configuração do Windows). */
 :root{--bg:#0f1115;--side:#0b0c10;--panel:#12141a;--card:#13151b;--raised:#181b22;--line:#1f232b;--line2:#262a33;--fg:#e7e9ed;--muted:#a0a6b1;--faint:#7d8390;
---accent:#7d9bff;--on-accent:#0c1430;--sel:#1a1e2b;--sel-line:#34407a;--ok:#4cc38a;--warn:#f0c38e;--sfx:#f0a35e;--danger:#f07a7a;
+--accent:#7d9bff;--on-accent:#0c1430;--sel:#1a1e2b;--sel-line:#34407a;--ok:#4cc38a;--warn:#f0c38e;--sfx:#a98bff;--sfx2:#c9b8ff;--danger:#f07a7a;
 --ease:cubic-bezier(.22,1,.36,1);--spring:cubic-bezier(.34,1.45,.64,1);
 --ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--display:"Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box}

@@ -306,6 +306,15 @@ async function run(id, opts) {
           throw new Error(p.name + " foi aplicado, mas o som falhou (" + why + "). Confira a timeline.");
         }
         msg += " + som na " + r.track;
+        // vários clipes: um som no começo de cada um (sorteia a variação de novo para cada)
+        const more = (res.starts || []).slice(1);
+        let extra = 0;
+        for (const at of more) {
+          const s2 = pick(it.sounds), a2 = soundArgs(s2.path, s2.volumeDb);
+          const r2 = await bridge.call("fd_sound", [s2.path, at, a2.start, a2.dur, String(C.prefs.audioTrack), a2.db, a2.end, a2.fi, a2.fo]);
+          if (r2 && r2.ok) extra++;
+        }
+        if (more.length) msg += extra === more.length ? " (em cada clipe)" : " · som em " + (extra + 1) + " de " + (more.length + 1) + " clipes";
       }
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0, steps: res.steps });
     } else if (id.startsWith("s:")) {
@@ -322,12 +331,12 @@ async function run(id, opts) {
         if (!tg || !tg.ok) throw new Error((tg && tg.err) || "Nenhum clipe na agulha.");
         const r = await bridge.call("fd_effect", [name, kind]);
         if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar o efeito.");
-        msg = name + " aplicado em " + tg.name;
+        msg = name + " aplicado em " + (r.of > 1 ? r.n + (r.n < r.of ? " de " + r.of : "") + " clipes" : tg.name);
       } else {
         const fr = (C.items[id] && +C.items[id].frames) || 0;
         const r = await bridge.call("fd_transition", [name, kind, fr]);
         if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar a transição.");
-        msg = name + (fr ? " (" + fr + " frames)" : "") + " no corte de " + r.clip + (fr && r.exact === false ? " · com a duração padrão (o Premiere não aceitou a escolhida)" : "");
+        msg = name + (fr ? " (" + fr + " frames)" : "") + (r.n > 1 ? " em " + r.n + " cortes" : " no corte de " + r.clip) + (fr && r.exact === false ? " · com a duração padrão (o Premiere não aceitou a escolhida)" : "");
       }
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
     } else throw new Error("Item desconhecido.");

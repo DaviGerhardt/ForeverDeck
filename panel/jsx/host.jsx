@@ -3,6 +3,7 @@
 
 var FD_BIN = "ForeverDeck SFX";
 var FD_TARGET = null; // último clipe escolhido como alvo
+var FD_PICKED = []; // todos os alvos (vários clipes selecionados)
 
 function fd_q(s) { return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, "\\n") + '"'; }
 function fd_json(o) {
@@ -46,12 +47,12 @@ function fd_target(mode, track, kind) {
         var t = seq.getPlayerPosition().seconds, tol = fd_frameSec(seq) * 0.5;
         var isA = kind === "audio", tracks = isA ? seq.audioTracks : seq.videoTracks;
         var picked = [], how = "", ti = -1;
-        var sel = seq.getSelection();
-        for (var b = 0; b < sel.length; b++) {
-            var c0 = sel[b];
-            if (c0 && c0.mediaType === (isA ? "Audio" : "Video") && fd_touches(c0, t, tol)) picked.push(c0);
-        }
-        if (picked.length) how = picked.length > 1 ? picked.length + " selecionados" : "selecionado";
+        var sel = seq.getSelection(), mine = [];
+        for (var b = 0; b < sel.length; b++) { var c0 = sel[b]; if (c0 && c0.mediaType === (isA ? "Audio" : "Video")) mine.push(c0); }
+        // 2+ clipes selecionados: seleção de propósito, vale onde estiverem. 1 só: vale se estiver na agulha
+        // (seleção esquecida longe da agulha é ignorada).
+        if (mine.length > 1) { picked = mine.slice(); picked.sort(function (x, y) { return x.start.seconds - y.start.seconds; }); how = picked.length + " selecionados"; }
+        else if (mine.length === 1 && fd_touches(mine[0], t, tol)) { picked = mine; how = "selecionado"; }
         if (!picked.length) {
             for (var i = tracks.numTracks - 1; i >= 0 && !picked.length; i--) { if (fd_locked(tracks[i])) continue; var c1 = fd_clipAt(tracks[i], t, tol, true); if (c1) { picked.push(c1); ti = i; how = "corte"; } }
         }
@@ -61,7 +62,7 @@ function fd_target(mode, track, kind) {
         if (!picked.length) return fd_fail("Não há clipe na agulha. Pare a agulha num corte ou em cima do clipe.");
         fd_deselectAll(seq);
         for (var k = 0; k < picked.length; k++) picked[k].setSelected(true, k === picked.length - 1);
-        FD_TARGET = picked[0];
+        FD_TARGET = picked[0]; FD_PICKED = picked;
         if (ti < 0) { for (var x = 0; x < tracks.numTracks && ti < 0; x++) for (var y = 0; y < tracks[x].clips.numItems; y++) if (tracks[x].clips[y].nodeId === FD_TARGET.nodeId) { ti = x; break; } }
         var sg = fd_sig(FD_TARGET);
         return fd_ok({ name: FD_TARGET.name, count: picked.length, track: (isA ? "A" : "V") + (ti >= 0 ? ti + 1 : "?"), how: how, start: FD_TARGET.start.seconds, comps: sg.comps, keys: sg.keys, sig: sg.sig });
@@ -96,6 +97,18 @@ function fd_comps() {
     try { if (!FD_TARGET) return fd_fail("sem alvo"); return fd_ok(fd_sig(FD_TARGET)); } catch (e) { return fd_fail(e); }
 }
 
+// vários clipes: seleciona só o i-ésimo (o Effect Controls mostra ele) e devolve a impressão digital dele
+function fd_pickOne(i) {
+    try {
+        var c = FD_PICKED[Number(i)]; if (!c) return fd_fail("clipe " + (Number(i) + 1) + " não existe mais");
+        fd_deselectAll(fd_seq()); c.setSelected(true, true); FD_TARGET = c;
+        var sg = fd_sig(c);
+        return fd_ok({ name: c.name, start: c.start.seconds, comps: sg.comps, keys: sg.keys, sig: sg.sig });
+    } catch (e) { return fd_fail(e); }
+}
+function fd_reselect() {
+    try { for (var i = 0; i < FD_PICKED.length; i++) { try { FD_PICKED[i].setSelected(true, i === FD_PICKED.length - 1); } catch (e1) {} } return fd_ok({ n: FD_PICKED.length }); } catch (e) { return fd_fail(e); }
+}
 function fd_playhead() { try { return fd_ok({ t: fd_seq().getPlayerPosition().seconds }); } catch (e) { return fd_fail(e); } }
 
 // ---------- sons ----------
@@ -366,12 +379,15 @@ function fd_effect(name, kind) {
         var isA = kind === "audio";
         var fx = isA ? qe.project.getAudioEffectByName(name) : qe.project.getVideoEffectByName(name);
         if (!fx) return fd_fail("Efeito não encontrado: " + name);
-        var m = fd_qeItem(FD_TARGET, isA); if (!m) return fd_fail("Não achei o clipe para o efeito.");
-        var before = FD_TARGET.components.numItems;
-        if (isA) m.qi.addAudioEffect(fx); else m.qi.addVideoEffect(fx);
-        var after = FD_TARGET.components.numItems;
-        if (!(after > before)) return fd_fail("O Premiere não aplicou o efeito " + name + ".");
-        return fd_ok({ comps: after });
+        var list = FD_PICKED.length ? FD_PICKED : [FD_TARGET], n = 0;
+        for (var i = 0; i < list.length; i++) {
+            var c = list[i], m = fd_qeItem(c, isA); if (!m) continue;
+            var before = c.components.numItems;
+            if (isA) m.qi.addAudioEffect(fx); else m.qi.addVideoEffect(fx);
+            if (c.components.numItems > before) n++;
+        }
+        if (!n) return fd_fail("O Premiere não aplicou o efeito " + name + ".");
+        return fd_ok({ n: n, of: list.length });
     } catch (e) { return fd_fail(e); }
 }
 // Transição no corte da agulha: no começo do clipe que começa ali (fica centralizada no corte)
@@ -382,27 +398,45 @@ function fd_transition(name, kind, frames) {
         var tr = isA ? qe.project.getAudioTransitionByName(name) : qe.project.getVideoTransitionByName(name);
         if (!tr) return fd_fail("Transição não encontrada: " + name);
         var t = seq.getPlayerPosition().seconds, tol = fd_frameSec(seq) * 0.5;
-        var tracks = isA ? seq.audioTracks : seq.videoTracks, clip = null, atStart = true;
-        var sel = seq.getSelection();
-        for (var b = 0; b < sel.length && !clip; b++) { var c0 = sel[b]; if (c0 && c0.mediaType === (isA ? "Audio" : "Video")) { if (Math.abs(c0.start.seconds - t) <= tol) clip = c0; else if (Math.abs(c0.end.seconds - t) <= tol) { clip = c0; atStart = false; } } }
-        for (var i = tracks.numTracks - 1; i >= 0 && !clip; i--) { if (fd_locked(tracks[i])) continue; var c1 = fd_clipAt(tracks[i], t, tol, true); if (c1) clip = c1; }
-        if (!clip) return fd_fail("Pare a agulha num corte para pôr a transição.");
-        var m = fd_qeItem(clip, isA); if (!m) return fd_fail("Não achei o clipe para a transição.");
-        var count = function () { try { return m.track.transitions.numItems; } catch (e) { return -1; } };
-        var before = count();
+        var tracks = isA ? seq.audioTracks : seq.videoTracks, jobs = [], how = "", i, j;
+        var sel = seq.getSelection(), mine = [], selId = {};
+        for (i = 0; i < sel.length; i++) { var c0 = sel[i]; if (c0 && c0.mediaType === (isA ? "Audio" : "Video")) { mine.push(c0); selId[c0.nodeId] = true; } }
+        var trackOf = function (c) { for (var a = 0; a < tracks.numTracks; a++) for (var b = 0; b < tracks[a].clips.numItems; b++) if (tracks[a].clips[b].nodeId === c.nodeId) return tracks[a]; return null; };
+        var near = function (track, at, wantEnd) { for (var k = 0; k < track.clips.numItems; k++) { var x = track.clips[k]; if (Math.abs((wantEnd ? x.end.seconds : x.start.seconds) - at) <= tol) return x; } return null; };
+        if (mine.length > 1) {
+            // vários selecionados: em todos os cortes entre eles e os vizinhos (como o "aplicar transição à seleção" do Premiere)
+            how = mine.length + " selecionados";
+            for (i = 0; i < mine.length; i++) {
+                var c = mine[i], track = trackOf(c); if (!track || fd_locked(track)) continue;
+                if (near(track, c.start.seconds, true)) jobs.push({ c: c, s: true });
+                var nx = near(track, c.end.seconds, false); if (nx && !selId[nx.nodeId]) jobs.push({ c: c, s: false });
+            }
+            if (!jobs.length) for (i = 0; i < mine.length; i++) jobs.push({ c: mine[i], s: true }); // sem vizinhos: no começo de cada um
+        } else {
+            if (mine.length === 1) { var c1 = mine[0]; if (Math.abs(c1.start.seconds - t) <= tol) jobs.push({ c: c1, s: true }); else if (Math.abs(c1.end.seconds - t) <= tol) jobs.push({ c: c1, s: false }); }
+            for (j = tracks.numTracks - 1; j >= 0 && !jobs.length; j--) { if (fd_locked(tracks[j])) continue; var c2 = fd_clipAt(tracks[j], t, tol, true); if (c2) jobs.push({ c: c2, s: true }); }
+        }
+        if (!jobs.length) return fd_fail("Pare a agulha num corte (ou selecione os clipes) para pôr a transição.");
         var fps = Math.round(1 / fd_frameSec(seq)), dur = "00:00:01:00", fr = Math.round(Number(frames) || 0);
         var p2 = function (n) { return (n < 10 ? "0" : "") + n; };
         if (fr > 0 && fps > 0) dur = "00:00:" + p2(Math.floor(fr / fps)) + ":" + p2(fr % fps); // duração escolhida, em frames
-        var tries = [
-            function () { m.qi.addTransition(tr, atStart, dur, "00:00:00:00", 0.5, false, true); },
-            function () { m.qi.addTransition(tr, atStart, dur); },
-            function () { m.qi.addTransition(tr, atStart); }
-        ];
-        for (var k = 0; k < tries.length; k++) {
-            try { tries[k](); } catch (e1) { continue; }
-            if (before < 0 || count() > before) return fd_ok({ clip: clip.name, fps: fps, frames: fr, exact: k === 0 });
+        var done = 0, exact = true, first = "";
+        for (i = 0; i < jobs.length; i++) {
+            var m = fd_qeItem(jobs[i].c, isA); if (!m) continue;
+            var count = function () { try { return m.track.transitions.numItems; } catch (e) { return -1; } };
+            var before = count(), s0 = jobs[i].s;
+            var tries = [
+                function () { m.qi.addTransition(tr, s0, dur, "00:00:00:00", 0.5, false, true); },
+                function () { m.qi.addTransition(tr, s0, dur); },
+                function () { m.qi.addTransition(tr, s0); }
+            ];
+            for (var k = 0; k < tries.length; k++) {
+                try { tries[k](); } catch (e1) { continue; }
+                if (before < 0 || count() > before) { done++; if (k > 0) exact = false; if (!first) first = jobs[i].c.name; break; }
+            }
         }
-        return fd_fail("O Premiere não aplicou a transição " + name + " (o clipe precisa de sobra de mídia no corte?).");
+        if (!done) return fd_fail("O Premiere não aplicou a transição " + name + " (o clipe precisa de sobra de mídia no corte?).");
+        return fd_ok({ clip: first, n: done, of: jobs.length, how: how, fps: fps, frames: fr, exact: exact });
     } catch (e) { return fd_fail(e); }
 }
 

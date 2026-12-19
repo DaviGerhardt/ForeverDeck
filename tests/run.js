@@ -167,8 +167,10 @@ function fakeRun(scn) {
     return {};
   } };
   let calls = 0;
-  const bridge = { call: async (fn) => {
-    if (fn === "fd_target") return scn.noTarget ? { ok: false, err: "Não há clipe na agulha." } : { ok: true, name: "c", track: "V1", comps: 2, keys: 0, sig: "a", start: 1 };
+  const bridge = { call: async function (fn) {
+    if (fn === "fd_target") return scn.noTarget ? { ok: false, err: "Não há clipe na agulha." } : { ok: true, name: "c", track: "V1", comps: 2, keys: 0, sig: "a", start: 1, count: scn.count || 1 };
+    if (fn === "fd_pickOne") { calls = 0; scn.picks = (scn.picks || []).concat([arguments[1][0]]); return { ok: true, name: "c", comps: 2, keys: 0, sig: "a", start: 1 + arguments[1][0] * 5 }; }
+    if (fn === "fd_reselect") { scn.reselected = true; return { ok: true }; }
     calls++; const ch = typeof scn.changes === "function" ? scn.changes(calls) : scn.changes; return { ok: true, comps: 2, keys: ch ? 3 : 0, sig: ch ? "b" : "a" };
   } };
   const config = { data: { prefs: JSON.parse(JSON.stringify(Config.DEFAULTS.prefs)) }, saved: 0, save() { this.saved++; } };
@@ -177,6 +179,14 @@ function fakeRun(scn) {
 }
 const preset = lib.presets.find((p) => p.name === "Zoom Teste 120");
 const pr = [];
+pr.push((async () => {
+  // vários clipes selecionados: um por vez (o Effect Controls só mostra um), e a seleção volta inteira
+  const scn = { changes: true, count: 3 }, r = fakeRun(scn);
+  const res = await r.ap.apply(preset, lib, {});
+  assert.strictEqual(r.sent.filter((x) => x.c === "macro").length, 3);
+  assert.deepStrictEqual(scn.picks, [0, 1, 2]); assert.ok(scn.reselected);
+  assert.deepStrictEqual(res.starts, [1, 6, 11]); assert.ok(!res.warn);
+})());
 pr.push((async () => {
   // 1) caminho feliz: uma macro só, com a linha certa e o modo Effect Controls; posições guardadas
   const r = fakeRun({ changes: true });

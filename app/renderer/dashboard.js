@@ -134,7 +134,7 @@ function fxDetail(e) {
   return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">' + (tr ? "TRANSIÇÃO" : "EFEITO") + '</span><span class="tag fx' + (tr ? " tr" : "") + '">' + (e.kind === "a" ? "Áudio" : "Vídeo") + "</span></span><h2>" + E(e.name) + '</h2><span class="sub">' + E(fxSub(e)) + "</span></div>" +
     '<section class="sec"><h3>Tecla' + (Date.now() - (ui.savedAt || 0) < 1600 ? '<span class="saved">' + FD.svg("M5 12.5l4.5 4.5L19 7.5", 11) + "Salvo</span>" : "") + '</h3><div class="row2">' + keyBtn(e.id) + "</div>" +
     (tr ? trDur(e) : "") +
-    '<p class="hint" style="margin:0">' + (tr ? "Entra no corte da agulha" + (trFrames(e) ? ", com " + trFrames(e) + " frames." : ", com a duração padrão (1 s).") : "Entra no clipe da agulha com os valores padrão do Premiere. Para usar valores seus, salve um preset no Premiere.") + "</p>" +
+    '<p class="hint" style="margin:0">' + (tr ? "Entra no corte da agulha, ou em todos os cortes dos clipes selecionados" + (trFrames(e) ? ", com " + trFrames(e) + " frames." : ", com a duração padrão (1 s).") : "Entra nos clipes selecionados (ou no da agulha) com os valores padrão do Premiere. Para usar valores seus, salve um preset no Premiere.") + "</p>" +
     '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' + secBox(e.id) + "</div>";
 }
 function soundDetail(s) {
@@ -186,6 +186,8 @@ const isFav = (s) => S.favorites[s.id] != null;
 function sndSort(L) { const u = (s) => (S.uses[s.id] && S.uses[s.id].n) || 0; return L.slice().sort((a, b) => (isFav(b) - isFav(a)) || (u(b) - u(a)) || FD.cmp(a.name, b.name)); }
 function starBtn(s) { const f = isFav(s); return '<button class="star' + (f ? " on" : "") + '" data-fav="' + E(s.id) + '" aria-label="' + (f ? "Tirar dos favoritos" : "Favoritar") + '" title="' + (f ? "Tirar dos favoritos" : "Favoritar: fica no topo") + '">' + FD.svg(FD.icon.star, 15) + "</button>"; }
 function sndPlayBtn(s, cls, size) { const t = sndTrim(s); return '<button class="' + cls + '" data-play="' + E(s.path) + '" data-start="' + t.start + '" data-end="' + t.end + '" data-db="' + sndDb(s) + '" aria-label="Tocar ou pausar (Espaço)">' + FD.playIcon(size) + "</button>"; }
+// curva do fade (sobe rápido e assenta suave, como o ouvido percebe); o fade out é o espelho
+const FADE_SVG = (k) => '<span class="fdz ' + k + '"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="sh" d="M0 0H100C62 2 28 30 0 100Z"/><path class="ln" d="M0 100C28 30 62 2 100 0"/></svg></span>';
 // onda; no editor ganha os quadradinhos de fade nas pontas, e no modo manual as agulhas de início e fim
 function sndWave(s, n, edit) {
   const t = sndTrim(s), man = edit && t.mode === "manual" && s.durMs > 0, a = man ? 0 : t.start, b = man ? 0 : t.end, cls = s.status === "check" && t.mode === "auto" ? "r" : "";
@@ -195,7 +197,7 @@ function sndWave(s, n, edit) {
   const pin = t.start, pout = t.end || dur;
   return '<div class="wedit' + (man ? " man" : "") + '" data-edit="' + E(s.path) + '" data-dur="' + dur + '" style="--in:' + pc(pin) + ";--out:" + pc(pout) + ";--fi:" + pc(f.fi) + ";--fo:" + pc(f.fo) + '">' + w +
     (man ? '<span class="shade a"></span><span class="shade b"></span>' : "") +
-    '<span class="fdz fi"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 100L100 0"/></svg></span><span class="fdz fo"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 0L100 100"/></svg></span>' +
+    FADE_SVG("fi") + FADE_SVG("fo") +
     '<span class="fh fhi' + (f.fi ? " on" : "") + '" data-f="in" title="Fade in · arraste (duplo clique zera)"></span><span class="fh fho' + (f.fo ? " on" : "") + '" data-f="out" title="Fade out · arraste (duplo clique zera)"></span>' +
     (man ? '<span class="hd hin" data-h="in" title="Início · arraste (ou I tocando)"></span><span class="hd hout" data-h="out" title="Fim · arraste (ou O tocando)"></span>' : "") + "</div>";
 }
@@ -232,19 +234,22 @@ function sndRow(s, i) {
     (on ? sndInline(s) : "");
 }
 // lista (padrão) ou ícones, como no painel Projeto do Premiere: só a onda e o nome
-const sView = () => S.prefs.soundView || "list";
+const sView = () => (S.prefs.soundView === "list" || !S.prefs.soundView ? "list" : "grid");
+const sZoom = () => Math.max(110, Math.min(320, +S.prefs.soundZoom || (S.prefs.soundView === "gridl" ? 230 : 150)));
 function viewSeg() {
   const v = sView(), b = (k, d, t) => '<button class="' + (v === k ? "on" : "") + '" data-sview="' + k + '" title="' + t + '" aria-label="' + t + '">' + FD.svg(d, 15) + "</button>";
-  return '<div class="vseg" role="group" aria-label="Visualização">' + b("list", "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01", "Lista") +
-    b("grid", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", "Ícones pequenos") + b("gridl", "M4 4h16v7H4zM4 13h16v7H4z", "Ícones grandes") + "</div>";
+  // zoom dos ícones, como o controle do painel Projeto do Premiere
+  const z = v === "grid" ? '<label class="zoom" title="Tamanho dos ícones">' + FD.svg("M4 7h6v6H4z", 12) + '<input type="range" min="110" max="320" step="2" value="' + sZoom() + '" data-szoom="1" style="--v:' + (((sZoom() - 110) / 210) * 100).toFixed(1) + '%" aria-label="Tamanho dos ícones">' + FD.svg("M3 4h14v14H3z", 15) + "</label>" : "";
+  return '<div class="vbar">' + z + '<div class="vseg" role="group" aria-label="Visualização">' + b("list", "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01", "Lista") +
+    b("grid", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", "Ícones") + "</div></div>";
 }
 function sndList(L) {
-  const v = sView();
-  if (v === "list") return L.map(sndRow).join("");
-  return '<div class="tiles ' + v + '">' + L.map(sndTile).join("") + "</div>";
+  if (sView() === "list") return L.map(sndRow).join("");
+  const z = sZoom();
+  return '<div class="tiles" style="--tw:' + z + "px;--th:" + Math.round(z * 0.46) + 'px">' + L.map(sndTile).join("") + "</div>";
 }
 function sndTile(s, i) {
-  const on = ui.ssel === s.path, fav = isFav(s), big = sView() === "gridl";
+  const on = ui.ssel === s.path, fav = isFav(s), big = sZoom() > 200;
   return '<div class="tile' + (ui.anim && i < 40 ? " in" : "") + (on ? " on" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 40) * 14 + 'ms">' +
     '<div class="tw">' + sndWave(s, big ? 90 : 56, false) + sndPlayBtn(s, "pl tpl", 12) + (fav ? '<span class="tfav">' + FD.svg(FD.icon.star, 11) + "</span>" : "") + "</div>" +
     '<span class="tn"><b title="' + E(s.name) + '">' + E(s.name) + "</b><small>" + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</small></span></div>";
@@ -596,6 +601,13 @@ document.addEventListener("input", async (e) => {
   if (t.id === "q") { ui.q = t.value; render(true); return; }
   if (t.id === "sq") { ui.sq = t.value; render(true); return; }
   if (t.id === "pq") { if (ui.pick) { ui.pick.q = t.value; render(true); } return; }
+  if (t.dataset.szoom) {
+    const z = Math.round(+t.value); setLocal("soundZoom", z);
+    t.style.setProperty("--v", (((z - 110) / 210) * 100).toFixed(1) + "%");
+    const g = $("main").querySelector(".tiles"); if (g) { g.style.setProperty("--tw", z + "px"); g.style.setProperty("--th", Math.round(z * 0.46) + "px"); }
+    clearTimeout(t._t); t._t = setTimeout(() => window.fd.set("pref", "soundZoom", z), 250);
+    return;
+  }
   if (t.dataset.pvol) {
     const v = parseFloat(t.value); setLocal("playVolume", v); FD.pv.vol = v; FD.applyVol();
     t.style.setProperty("--v", Math.round(v * 100) + "%");

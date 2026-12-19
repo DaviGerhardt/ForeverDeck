@@ -81,29 +81,56 @@ class Applier {
       const args = { hwnd: pm.hwnd, name: preset.name, idx, minText: Math.max(10, Math.min(60, preset.name.length * 3)), sc,
         mode: mode === "mouse" ? "pt" : "ec", tx: cursor.x, ty: cursor.y, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
       if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
-      const m = await this.helper.cmd("macro", args, 9000);
-      step("macro", { ok: m.ok, ms: m.ms, passos: m.steps, recal: !!m.recal, etapa: m.stage, linhas: m.bands, texto: m.textPx, de: m.from, para: m.to });
-      if (m.fx) {
-        P.layout = { win: pm.w + "x" + pm.h, fx: m.fx, ec: m.ec || L.ec || null, tl: m.tl || L.tl || null };
-        if (m.syo) P.searchClick = { x: args.sxo, y: m.syo };
-        this.config.save();
-      }
-      if (!m.ok) { keep = true; if (m.stage === "ec" || m.stage === "fx") { P.layout = null; this.config.save(); } throw new Error(m.error || "Não consegui aplicar."); }
-      if (m.warn) result.warn = m.warn;
-      if (tgt) {
-        // confere o clipe assim que o Premiere registrar (sem esperar à toa)
-        let now = null, changed = false;
-        for (let i = 0; i < 10 && !changed; i++) {
-          await sleep(i ? 70 : 40);
-          now = await this.bridge.call("fd_comps", []);
-          changed = !!(now && (now.comps !== tgt.comps || now.keys !== tgt.keys || now.sig !== tgt.sig));
+      // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
+      // aplica e no fim devolve a seleção inteira
+      const multi = tgt && tgt.count > 1;
+      const one = async (base, i) => {
+        const m = await this.helper.cmd("macro", Object.assign({}, args), 9000);
+        step("macro" + (multi ? " " + (i + 1) : ""), { ok: m.ok, ms: m.ms, passos: m.steps, recal: !!m.recal, etapa: m.stage, linhas: m.bands, texto: m.textPx, de: m.from, para: m.to });
+        if (m.fx) {
+          P.layout = { win: pm.w + "x" + pm.h, fx: m.fx, ec: m.ec || L.ec || null, tl: m.tl || L.tl || null };
+          if (m.syo) P.searchClick = { x: args.sxo, y: m.syo };
+          this.config.save();
+          args.fx = m.fx; if (m.ec) args.ec = m.ec; if (m.tl) args.tl = m.tl;
         }
-        step("conferência", { antes: [tgt.comps, tgt.keys], depois: now && [now.comps, now.keys], mudou: changed });
-        if (!changed) {
-          keep = true; result.unchanged = true;
-          result.warn = "Não deu para confirmar que o preset entrou (o clipe ficou igual). Se ele já tinha esse preset, está tudo certo.";
+        if (!m.ok) { keep = true; if (m.stage === "ec" || m.stage === "fx") { P.layout = null; this.config.save(); } throw new Error((multi && i ? "Apliquei em " + i + " de " + tgt.count + " clipes e parei: " : "") + (m.error || "Não consegui aplicar.")); }
+        if (m.warn) result.warn = m.warn;
+        if (base) {
+          // confere o clipe assim que o Premiere registrar (sem esperar à toa)
+          let now = null, changed = false;
+          for (let k = 0; k < 10 && !changed; k++) {
+            await sleep(k ? 70 : 40);
+            now = await this.bridge.call("fd_comps", []);
+            changed = !!(now && (now.comps !== base.comps || now.keys !== base.keys || now.sig !== base.sig));
+          }
+          step("conferência" + (multi ? " " + (i + 1) : ""), { antes: [base.comps, base.keys], depois: now && [now.comps, now.keys], mudou: changed });
+          return changed;
         }
+        return true;
+      };
+      if (multi) {
+        result.starts = [];
+        let fails = 0;
+        try {
+          for (let i = 0; i < tgt.count; i++) {
+            const b = await this.bridge.call("fd_pickOne", [i]);
+            if (!b || !b.ok) throw new Error((b && b.err) || "Não consegui selecionar o clipe " + (i + 1) + ".");
+            if (i) await sleep(60);
+            if (!(await one(b, i))) fails++;
+            result.starts.push(b.start);
+          }
+        } finally { try { await this.bridge.call("fd_reselect", []); } catch (e) {} }
+        if (fails) { keep = true; result.unchanged = fails === tgt.count; result.warn = "Em " + fails + " de " + tgt.count + " clipes não deu para confirmar que o preset entrou (se já tinham esse preset, está tudo certo)."; }
         result.start = tgt.start;
+      } else {
+        const changed = await one(tgt, 0);
+        if (tgt) {
+          if (!changed) {
+            keep = true; result.unchanged = true;
+            result.warn = "Não deu para confirmar que o preset entrou (o clipe ficou igual). Se ele já tinha esse preset, está tudo certo.";
+          }
+          result.start = tgt.start;
+        }
       }
       ok = true;
       return Object.assign(result, { ok: true, steps, ms: Date.now() - t0, target: tgt });

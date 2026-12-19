@@ -1,4 +1,11 @@
 {
+  "0.1.26": [
+    "Vários clipes selecionados: preset, efeito e transição entram em todos (cada clipe com o seu som junto). Sem seleção, continua valendo o corte da agulha.",
+    "Transições do Premiere em vários cortes de uma vez, nos clipes selecionados.",
+    "Barra de zoom na aba Sons em ícones, como no painel Projeto do Premiere.",
+    "Fade mais bonito: curva suave e uma bolinha discreta que aparece ao passar o mouse.",
+    "Roxo no lugar do laranja nos sons."
+  ],
   "0.1.25": [
     "O som junto entra logo abaixo do áudio do vídeo na agulha (A4 livre vai para A4; ocupada naquele trecho, A5). Música em outro ponto da sequência não empurra mais para baixo.",
     "Ctrl+Z: o som não deixa mais passos invisíveis no topo do histórico do Premiere.",
