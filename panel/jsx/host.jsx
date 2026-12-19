@@ -295,7 +295,38 @@ function fd_clipsOf(path) {
             var tr = seq.audioTracks[t];
             for (var i = 0; i < tr.clips.numItems; i++) { var c = tr.clips[i], pi = null; try { pi = c.projectItem; } catch (e) {} try { if (pi && fd_norm(pi.getMediaPath()) === target) out.push(String(c.nodeId)); } catch (e2) {} }
         }
-        return fd_ok({ ids: out.join(",") });
+        var its = []; fd_walkItems(app.project.rootItem, target, its, 0);
+        var iid = []; for (var k = 0; k < its.length; k++) iid.push(String(its[k].c.nodeId));
+        return fd_ok({ ids: out.join(","), items: iid.join(",") });
+    } catch (e) { return fd_fail(e); }
+}
+// itens do projeto com esse arquivo (com a bin onde estão), em todas as bins
+function fd_walkItems(bin, target, out, depth) {
+    if (depth > 14 || !bin || !bin.children) return;
+    for (var i = 0; i < bin.children.numItems; i++) {
+        var c = bin.children[i]; if (!c) continue;
+        try {
+            if (c.type === ProjectItemType.BIN) fd_walkItems(c, target, out, depth + 1);
+            else if (c.type === ProjectItemType.CLIP && fd_norm(c.getMediaPath()) === target) out.push({ c: c, p: bin });
+        } catch (e) {}
+    }
+}
+// som arrastado: o item NOVO que o Premiere criou vai para a bin ForeverDeck SFX (como no "Inserir na agulha").
+// Itens que já estavam no projeto antes do arrasto nunca saem do lugar. Nada é apagado.
+function fd_binNew(path, before) {
+    try {
+        var target = fd_norm(path), old = {}, its = [], i;
+        var list = String(before || "").split(","); for (i = 0; i < list.length; i++) if (list[i]) old[list[i]] = true;
+        fd_walkItems(app.project.rootItem, target, its, 0);
+        var fresh = []; for (i = 0; i < its.length; i++) if (!old[String(its[i].c.nodeId)]) fresh.push(its[i]);
+        if (!fresh.length) return fd_ok({ n: 0 });
+        if (fresh.length > 3) return fd_fail("itens novos demais: não mexi em nada");
+        var bin = fd_bin(), n = 0;
+        for (i = 0; i < fresh.length; i++) {
+            if (fresh[i].p && fresh[i].p.nodeId === bin.nodeId) { n++; continue; }
+            try { fresh[i].c.moveBin(bin); n++; } catch (e2) {}
+        }
+        return fd_ok({ n: n, found: fresh.length });
     } catch (e) { return fd_fail(e); }
 }
 // Corta o clipe recém-solto: tira o começo/fim e deixa o ataque onde você soltou.

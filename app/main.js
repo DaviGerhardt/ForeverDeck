@@ -540,10 +540,10 @@ ipcMain.handle("reload", () => { loadPresets(true); loadSounds(); push(); return
 // Arrastar da aba Sons: o Premiere importa o arquivo sozinho (entra em 0 dB). Para o som entrar no volume
 // escolhido, o app anota os clipes desse som antes (ao apertar o mouse na linha) e, depois de soltar,
 // aplica o volume só no clipe novo.
-const dragSnap = new Map(); // arquivo -> { at, p: Promise<ids|null> }
+const dragSnap = new Map(); // arquivo -> { at, p: Promise<{ ids, items }|null> }
 ipcMain.on("dragprep", (e, file) => {
   if (!sfx.some((s) => s.path === file) || !bridge.connected) return;
-  dragSnap.set(file, { at: Date.now(), p: bridge.call("fd_clipsOf", [file]).then((r) => (r && r.ok ? r.ids : null)).catch(() => null) });
+  dragSnap.set(file, { at: Date.now(), p: bridge.call("fd_clipsOf", [file]).then((r) => (r && r.ok ? { ids: r.ids, items: r.items } : null)).catch(() => null) });
 });
 ipcMain.on("drag", (e, file, more) => {
   if (!sfx.some((s) => s.path === file)) return;
@@ -560,18 +560,29 @@ ipcMain.on("drag", (e, file, more) => {
 async function dragFix(file, idsP) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const sa = soundArgs(file), db = Math.abs(sa.db) > 0.01 ? sa.db : "";
-  if (db === "" && !sa.start && !sa.end && !sa.fi && !sa.fo) return; // nada a mudar
   const before = await Promise.race([idsP, sleep(4000).then(() => null)]);
   if (before === null) return; // sem a foto de antes, não mexe em nada
+  // 1) o item novo vai para a bin ForeverDeck SFX (só se a foto de antes tem a lista de itens: versão nova do painel)
+  let binned = typeof before.items !== "string";
+  // 2) volume, corte e fades só no clipe novo
+  let fixed = db === "" && !sa.start && !sa.end && !sa.fi && !sa.fo;
   for (const wait of [600, 1200, 2500, 5000]) {
+    if (binned && fixed) return;
     await sleep(wait);
-    let r = null; try { r = await bridge.call("fd_fixNew", [file, before, db, sa.start, sa.end, sa.fi, sa.fo]); } catch (x) { return; }
-    if (!r || !r.ok) { if (r && r.err) note({ ok: false, at: Date.now(), msg: "Som arrastado: " + r.err }); return; }
-    if (r.n) {
-      const parts = [];
-      if (db !== "") parts.push((Math.round(db * 10) / 10).toString().replace(".", ",") + " dB");
-      if (sa.start || sa.end) parts.push(r.trimmed ? "cortado" : "sem o corte (não consegui cortar este clipe)");
-      note({ ok: !(sa.start || sa.end) || !!r.trimmed, at: Date.now(), msg: (soundOf(file) || { name: "Som" }).name + " arrastado para a " + r.track + (parts.length ? " · " + parts.join(" · ") : "") }); return;
+    if (!binned) {
+      let r = null; try { r = await bridge.call("fd_binNew", [file, before.items]); } catch (x) { binned = true; }
+      if (!r || !r.ok || r.n > 0) binned = true;
+    }
+    if (!fixed) {
+      let r = null; try { r = await bridge.call("fd_fixNew", [file, before.ids, db, sa.start, sa.end, sa.fi, sa.fo]); } catch (x) { fixed = true; continue; }
+      if (!r || !r.ok) { fixed = true; if (r && r.err) note({ ok: false, at: Date.now(), msg: "Som arrastado: " + r.err }); continue; }
+      if (r.n) {
+        fixed = true;
+        const parts = [];
+        if (db !== "") parts.push((Math.round(db * 10) / 10).toString().replace(".", ",") + " dB");
+        if (sa.start || sa.end) parts.push(r.trimmed ? "cortado" : "sem o corte (não consegui cortar este clipe)");
+        note({ ok: !(sa.start || sa.end) || !!r.trimmed, at: Date.now(), msg: (soundOf(file) || { name: "Som" }).name + " arrastado para a " + r.track + (parts.length ? " · " + parts.join(" · ") : "") });
+      }
     }
   }
 }

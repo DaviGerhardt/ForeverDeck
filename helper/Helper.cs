@@ -85,17 +85,20 @@ static class HotKeys {
     // "um Ctrl+Z desfaz tudo": depois de aplicar, o app diz quantos passos extras ficaram no histórico.
     // Se a PRÓXIMA coisa que você fizer for Ctrl+Z no Premiere, mandamos esses Ctrl+Z extras juntos.
     // Qualquer outra tecla ou clique do mouse cancela, para nunca desfazer algo seu.
-    static int groupN; static long groupUntil;
-    public static void Group(int n, int ms) { lock (L) { groupN = Math.Max(0, Math.Min(20, n)); groupUntil = Clock.ElapsedMilliseconds + ms; } }
+    // Depois de desfazer tudo junto, o Ctrl+Shift+Z (refazer) também refaz tudo junto, e assim por diante.
+    static int groupN; static long groupUntil; static bool groupRedo;
+    public static void Group(int n, int ms) { lock (L) { groupN = Math.Max(0, Math.Min(20, n)); groupUntil = Clock.ElapsedMilliseconds + ms; groupRedo = false; } }
     static IntPtr MProc(int code, IntPtr w, IntPtr l) {
         if (code >= 0) { int m = w.ToInt32(); if (m == 0x201 || m == 0x204 || m == 0x207 || m == 0x20A) lock (L) groupN = 0; }
         return W.CallNextHookEx(mhook, code, w, l);
     }
-    static void UndoMore(int n) {
+    // manda os passos extras (desfazer ou refazer); só arma o próximo (refazer ou desfazer) se mandou todos
+    static void UndoMore(int n, bool redo) {
         Program.WaitKeysUp(1500);
         Thread.Sleep(60);
         if (Quick() != null || Writing() != null) return;
-        for (int i = 0; i < n; i++) { if (Quick() != null) return; Program.Keys("ctrl+z"); Thread.Sleep(140); }
+        for (int i = 0; i < n; i++) { if (Quick() != null) return; Program.Keys(redo ? "ctrl+shift+z" : "ctrl+z"); Thread.Sleep(140); }
+        lock (L) { groupN = n; groupUntil = Clock.ElapsedMilliseconds + 120000; groupRedo = !redo; }
     }
     static readonly Stopwatch Clock = Stopwatch.StartNew();
     public static Action<Dictionary<string, object>> Emit = (d) => { };
@@ -138,9 +141,9 @@ static class HotKeys {
         var ev = new Ev { vk = vk, scan = (int)k.scan, flags = k.flags, up = up };
         lock (L) {
             if (!up && groupN > 0 && vk != 0x10 && vk != 0x11 && vk != 0x12 && !(vk >= 0xA0 && vk <= 0xA5)) {
-                int g = groupN; groupN = 0;
-                if (vk == 0x5A && Clock.ElapsedMilliseconds < groupUntil && Mods() == CTRL && Quick() == null) {
-                    var th = new Thread(() => UndoMore(g)); th.IsBackground = true; th.Start();
+                int g = groupN; bool rd = groupRedo; groupN = 0;
+                if (vk == 0x5A && Clock.ElapsedMilliseconds < groupUntil && Mods() == (rd ? CTRL | SHIFT : CTRL) && Quick() == null) {
+                    var th = new Thread(() => UndoMore(g, rd)); th.IsBackground = true; th.Start();
                 }
             }
             if (pending) { Q.Enqueue(ev); Monitor.Pulse(L); return (IntPtr)1; }
