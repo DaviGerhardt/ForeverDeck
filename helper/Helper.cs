@@ -524,8 +524,9 @@ static class Macro {
     static bool Same(int[] a, int[] b) { if (a == null || b == null) return false; for (int i = 0; i < 4; i++) if (Math.Abs(a[i] - b[i]) > 6) return false; return true; }
 
     // painel em foco: a borda azul (dois traços horizontais longos alinhados)
-    static int[] FindPanel(W.RECT wr) {
-        int W0 = wr.R - wr.L, H0 = wr.B - wr.T, sb; var pb = Px(wr.L, wr.T, W0, H0, out sb);
+    static int[] FindPanel(W.RECT wr) { int sb; var pb = Px(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T, out sb); return FindPanelIn(pb, sb, wr); }
+    static int[] FindPanelIn(byte[] pb, int sb, W.RECT wr) {
+        int W0 = wr.R - wr.L, H0 = wr.B - wr.T;
         var segs = new List<int[]>();
         for (int y = 0; y < H0; y++) {
             int run = 0, start = 0;
@@ -543,12 +544,22 @@ static class Macro {
         return new[] { best[0] + 3 + wr.L, best[1] + 3 + wr.T, best[2] - 3 + wr.L, best[3] - 3 + wr.T };
     }
     // a borda azul está onde o painel guardado fica? (confere só uma faixa fininha em cima)
-    static bool BorderAt(int[] p) {
-        int x = p[0] - 4, y = p[1] - 7, w = p[2] - p[0] + 8, h = 8, st;
+    // a borda azul está exatamente onde o painel guardado fica? (em cima e embaixo, e termina nas pontas certas)
+    static bool EdgeAt(int x0, int x1, int yc) {
+        int x = x0 - 18, y = yc - 4, w = x1 - x0 + 36, h = 9, st;
         var px = Px(x, y, w, h, out st);
-        for (int yy = 0; yy < h; yy++) { int n = 0; for (int xx = 0; xx < w; xx++) if (Blue(px, yy * st + xx * 3)) n++; if (n >= (p[2] - p[0]) * 0.8) return true; }
+        for (int yy = 0; yy < h; yy++) {
+            int n = 0, outL = 0, outR = 0;
+            for (int xx = 0; xx < w; xx++) {
+                if (!Blue(px, yy * st + xx * 3)) continue;
+                int ax = x + xx;
+                if (ax >= x0 && ax <= x1) n++; else if (ax < x0 - 8) outL++; else if (ax > x1 + 8) outR++;
+            }
+            if (n >= (x1 - x0) * 0.8 && outL < 3 && outR < 3) return true;
+        }
         return false;
     }
+    static bool BorderAt(int[] p) { return EdgeAt(p[0], p[2], p[1] - 3) && EdgeAt(p[0], p[2], p[3] + 3); }
     static bool WaitBorder(int[] p, int ms) {
         var t = Stopwatch.StartNew();
         do { if (BorderAt(p)) return true; Thread.Sleep(8); } while (t.ElapsedMilliseconds < ms);
@@ -630,7 +641,7 @@ static class Macro {
         GP(sx, sy, stage);
         Program.MouseBtn(0x02); Program.MouseBtn(0x04);
         var t = Stopwatch.StartNew();
-        while (t.ElapsedMilliseconds < 250) { if (CaretIn(R)) return true; Thread.Sleep(4); }
+        while (t.ElapsedMilliseconds < 110) { if (CaretIn(R)) return true; Thread.Sleep(3); }
         return false;
     }
     // aba da frente de uma moldura: o nome dela é branco (as outras são cinza). Guarda o "desenho" do nome,
@@ -757,10 +768,11 @@ static class Macro {
             // 1) painéis: confere os guardados; se o layout mudou, acha de novo
             bool okc = fx != null && (mode != "ec" || ec != null);
             LeaveField("start");
+            // foto de como estava antes de qualquer tecla (abas da frente), usada mesmo se o layout mudou
+            int fst0; var full0 = Px(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T, out fst0);
             if (okc) {
-                // como estava antes: aba da frente das duas molduras e se o foco estava na timeline
-                int st1; var sF = Strip(fx, sc); tabFx = ActiveTab(Px(sF[0], sF[1], sF[2], sF[3], out st1), st1, sF, sc);
-                if (ec != null) { var sE = Strip(ec, sc); tabEc = ActiveTab(Px(sE[0], sE[1], sE[2], sE[3], out st1), st1, sE, sc); }
+                int sq; var sF = Strip(fx, sc); tabFx = ActiveTab(Cut(full0, fst0, wr, sF, out sq), sq, sF, sc);
+                if (ec != null) { var sE = Strip(ec, sc); tabEc = ActiveTab(Cut(full0, fst0, wr, sE, out sq), sq, sE, sc); }
                 wasTl = tl != null && BorderAt(tl);
             }
             // se o Effect Controls / Effects já estão na frente, nem aperta a tecla do painel
@@ -768,8 +780,7 @@ static class Macro {
             if (okc) { if (SameTab(tabFx, FxTpl)) St("fx já na frente"); else { PanelKey("shift+7", "fx"); okc = WaitBorder(fx, 260); if (okc && FxTpl == null) FxTpl = NowTab(fx, sc); } }
             if (!okc) {
                 o["recal"] = true; St("procurando painéis");
-                int fst0; var full0 = Px(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T, out fst0);
-                var pre0 = FindPanel(wr);
+                var pre0 = FindPanelIn(full0, fst0, wr);
                 tl = KeyPanel("shift+3", wr, null, "tl");
                 wasTl = tl != null && pre0 != null && Same(pre0, tl);
                 fx = KeyPanel("shift+7", wr, tl, "fx");
@@ -789,10 +800,11 @@ static class Macro {
             o["fx"] = fx; if (ec != null) o["ec"] = ec; if (tl != null) o["tl"] = tl;
             St("painéis");
             // 2) busca do painel Effects (a altura guardada primeiro; procura as outras só se precisar)
-            var ys = new List<int> { syo }; foreach (var y in new[] { 58, 52, 64, 46, 70, 40 }) if (y != syo) ys.Add(y);
+            // alturas bem separadas uma da outra (nunca vira clique duplo)
+            var ys = new List<int> { syo }; foreach (var y in new[] { 52, 64, 40, 58, 46, 70, 34 }) if (y != syo && !ys.Contains(y)) ys.Add(y);
             bool focused = false;
             for (int k = 0; k < ys.Count && !focused; k++) {
-                if (k > 0) { Thread.Sleep(260); G("busca"); }
+                if (k > 0) { Thread.Sleep(70); G("busca"); }
                 sx = fx[0] + (int)Math.Round(sxo * sc); sy = fx[1] + (int)Math.Round(ys[k] * sc);
                 R = FieldRect(fx, sx, sy, sc);
                 focused = FocusField(sx, sy, R, sc4, "busca");

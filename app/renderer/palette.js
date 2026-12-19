@@ -56,7 +56,7 @@ function render(anim) {
       '<span class="ic ' + x.t + '">' + FD.svg(x.t === "preset" ? FD.icon.lib : x.t === "som" ? FD.icon.sons : x.t === "transicao" ? FD.icon.trans : FD.icon.efeito, 17) + "</span>" +
       '<span class="tx"><span>' + name + "</span><small>" + E(x.meta) + "</small></span>" +
       (x.fav ? '<span class="bd fav">★</span>' : x.uses ? '<span class="bd">' + x.uses + "×</span>" : "") +
-      (x.slot ? FD.kbd(x.slot) : "") + '<span class="en">↵</span></button>';
+      (x.slot ? FD.kbd(x.slot) : "") + "</button>";
     i++;
   }
   $("res").innerHTML = html || '<div class="none">' + (q ? "Nada encontrado para “" + E(st.q) + "”" : "Favorite presets ou use alguns: eles aparecem aqui sem digitar nada.") + "</div>";

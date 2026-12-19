@@ -576,7 +576,12 @@ ipcMain.handle("palette:run", async (e, id, opts) => {
   try { const pm = await helper.cmd("premiere"); if (pm.found) await helper.cmd("focus", { hwnd: pm.hwnd }); } catch (x) {}
   return run(id, opts);
 });
-ipcMain.on("palette:close", () => { if (palette) palette.hide(); });
+// Fechou com Esc: devolve o foco ao Premiere (senão o Windows deixa a tela sem dono e o próximo Shift+Espaço
+// não chega a ser visto como "Premiere na frente")
+ipcMain.on("palette:close", async () => {
+  if (palette) palette.hide();
+  try { const pm = await helper.cmd("premiere"); if (pm.found) await helper.cmd("focus", { hwnd: pm.hwnd }); } catch (x) {}
+});
 
 // ---------- teclas dos presets ----------
 // O ajudante vigia só as teclas escolhidas, só com o Premiere na frente e fora de campos de texto (ver Helper.cs).
