@@ -1,4 +1,7 @@
 {
+  "0.1.38": [
+    "Logo corrigido: a carta de trás aparecia cortada embaixo. Agora aparece inteira em todo lugar (app, barra de tarefas, bandeja e instalador)."
+  ],
   "0.1.37": [
     "Pastas de presets na Biblioteca, com subpastas, igual às pastas da aba Sons. Elas só agrupam aqui no ForeverDeck: nada muda no Premiere. Suas seções dos favoritos viraram pastas.",
     "Arraste um preset da Biblioteca e solte num clipe da timeline: ele entra nesse clipe. Soltou num clipe selecionado: entra em todos os selecionados. Arrastar para uma pasta também funciona.",
