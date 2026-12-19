@@ -90,7 +90,7 @@ function detail() {
     '<section class="sec"><h3>Tecla</h3><div class="row2">' + keyBtn(p.id) + "</div>" +
     '<p class="hint" style="margin:0">Funciona com o Premiere na frente. Digitando num campo, a tecla digita normal.</p>' +
     '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' +
-    '<section class="sec"><h3>Som junto</h3>' + snd + '<button class="btn ghost" data-act="addsound">' + (sounds.length ? "Adicionar variação (sorteada a cada uso)" : "Anexar som") + "</button></section></div>";
+    '<section class="sec"><h3>Som junto' + (Date.now() - (ui.savedAt || 0) < 1600 ? '<span class="saved">' + FD.svg("M5 12.5l4.5 4.5L19 7.5", 11) + "Salvo</span>" : "") + "</h3>" + snd + '<button class="btn ghost" data-act="addsound">' + (sounds.length ? "Adicionar variação (sorteada a cada uso)" : "Anexar som") + "</button></section></div>";
 }
 
 // ---------- sons ----------
@@ -262,11 +262,76 @@ function onboarding() {
   return '<div class="obk' + (ui.anim ? " show" : "") + '"><div class="obc' + FA() + '" role="dialog" aria-label="Primeiros passos"><h2>Primeiros passos</h2><p class="sub">Uma vez só. Cada passo fica verde sozinho.</p><ol>' +
     step(S.premiere, "Abra o painel no Premiere", S.premiere ? "Premiere conectado." : "No Premiere: <b>Janela › Extensões › ForeverDeck</b>. Encaixe o painel num canto, pequeno mesmo, e deixe ele lá. Ele volta sozinho nas próximas vezes.") +
     step(S.lib.presets.length > 0, "Seus presets", S.lib.presets.length ? S.lib.presets.length + " presets achados sozinhos." : "Não achei o arquivo de presets do Premiere.", S.lib.presets.length ? "" : '<button class="mini" data-act="pickpresets">Escolher arquivo</button>') +
+    pmKeysStep(step) +
     step(nk > 0 && !S.ppRunning, "Teclas", (nk ? nk + " presets com tecla" + (S.ppImported ? ", as mesmas do Preset Pilot" : "") + "." : "Dê uma tecla aos presets na Biblioteca (“Escolher tecla”).") + (S.ppRunning ? " <b>Feche o Preset Pilot</b> (perto do relógio) para os dois não aplicarem juntos." : "") + " Funcionam com o Premiere na frente; digitando num campo, a tecla digita normal.") +
     step(S.prefs.soundFolders.length > 0, "Sons (se quiser)", S.prefs.soundFolders.length ? S.sounds.length + " sons." : "Escolha a pasta dos seus efeitos sonoros.", S.prefs.soundFolders.length ? "" : '<button class="mini" data-act="addfolder">Escolher pasta</button>') +
     '</ol><div class="row2" style="justify-content:flex-end"><button class="btn primary" data-act="obdone">' + (S.premiere ? "Pronto" : "Fazer depois") + "</button></div></div></div>";
 }
 
+// som anexado ao preset: guarda na hora e mostra "Salvo" por um instante
+function flashSaved() { ui.savedAt = Date.now(); render(true); setTimeout(() => render(true), 1650); }
+async function attachSounds(files) {
+  const p = presetById(ui.sel); if (!p) return;
+  const it = S.items[ui.sel] || {}, have = new Set((it.sounds || []).map((x) => x.path.toLowerCase()));
+  const add = files.filter((f) => !have.has(f.toLowerCase()));
+  if (!add.length) { toast("Esse som já está neste preset."); return; }
+  await window.fd.set("item", ui.sel, { sounds: (it.sounds || []).concat(add.map((f) => ({ path: f, volumeDb: S.prefs.volumeDb }))) });
+  flashSaved();
+}
+// escolher som: a biblioteca de sons do próprio app (busca e prévia); "Procurar no PC…" para o resto
+function pickBox() {
+  if (!ui.pick) return "";
+  const q = FD.norm((ui.pick.q || "").trim());
+  const inPreset = new Set(((S.items[ui.pick.sel] || {}).sounds || []).map((x) => x.path));
+  let L = sndSort(S.sounds.filter((s) => !S.hidden[s.id] && (!q || FD.norm(s.name).indexOf(q) >= 0 || FD.norm(s.folder.join(" ")).indexOf(q) >= 0)));
+  const total = L.length; L = L.slice(0, 150);
+  const rows = L.map((s, i) => {
+    const t = FD.trimOf(s, S.soundMeta[s.path], S.prefs), db = (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb;
+    const has = inPreset.has(s.path);
+    return '<div class="pr' + (has ? " has" : "") + '" data-pickpath="' + E(s.path) + '" style="animation-delay:' + (ui.anim ? Math.min(i, 12) * 16 : 0) + 'ms">' +
+      '<button class="play" data-play="' + E(s.path) + '" data-start="' + t.start + '" data-end="' + t.end + '" data-db="' + db + '" aria-label="Ouvir">' + FD.playIcon(12) + "</button>" +
+      "<span><b>" + E(s.name) + "</b><small>" + E(s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</small></span>" +
+      (isFav(s) ? '<i class="pst">★</i>' : "") + '<i class="pgo">' + (has ? "no preset" : "Anexar") + "</i></div>";
+  }).join("");
+  const empty = !S.prefs.soundFolders.length
+    ? '<div class="pe">Você ainda não escolheu a pasta dos seus sons.<button class="btn" data-act="addfolder">Escolher a pasta de sons</button></div>'
+    : '<div class="pe">' + (q ? "Nada encontrado para “" + E(ui.pick.q) + "”." : "Nenhum som na pasta.") + "</div>";
+  return '<div class="obk' + (ui.anim ? " show" : "") + '" data-pickbg="1"><div class="obc sndpick' + FA() + '" role="dialog" aria-label="Anexar som">' +
+    '<div class="pkt"><h2>Anexar som</h2><button class="x" data-act="pickclose" aria-label="Fechar">' + FD.svg("M6 6l12 12M18 6L6 18", 15) + "</button></div>" +
+    '<label class="pqw">' + FD.svg("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5", 15) + '<input id="pq" placeholder="Buscar nos seus sons…" autocomplete="off" spellcheck="false" value="' + E(ui.pick.q || "") + '"></label>' +
+    '<div class="plist scroll">' + (rows || empty) + "</div>" +
+    '<div class="pf"><span>' + (total > 150 ? "Mostrando 150 de " + total + ". Busque para achar o resto." : total ? total + " sons" : "") + '</span><button class="lnk" data-act="pickpc">Procurar no PC…</button></div></div></div>';
+}
+// atalhos do Premiere que o ForeverDeck usa para abrir os painéis na hora de aplicar
+const PMK_FIND = { Timeline: "Timelines", "Effect Controls": "Effect Controls", Effects: "Effects" };
+function pmKeysStep(step) {
+  const K = S.pmKeys || { known: false, rows: [] };
+  const rows = K.rows && K.rows.length ? K.rows : [{ combo: "Shift+3", name: "Timeline" }, { combo: "Shift+5", name: "Effect Controls" }, { combo: "Shift+7", name: "Effects" }];
+  const bad = rows.filter((r) => K.known && !r.ok);
+  const ok = K.known && K.ok;
+  const hint = ok ? "Prontos. É com eles que o ForeverDeck abre os painéis na hora de aplicar."
+    : K.known ? "O ForeverDeck abre os painéis com estes atalhos. Arrume o que está em vermelho:"
+    : "Não consegui ler seus atalhos. Confira se no Premiere estão assim:";
+  const list = '<div class="pk">' + rows.map((r, i) => {
+    const st = !K.known ? "" : r.ok ? "ok" : "bad";
+    return '<div class="pkr ' + st + '" style="animation-delay:' + i * 80 + 'ms"><span class="kc">' + FD.kbd(r.combo) + "</span><span>abre o <b>" + E(r.name) + "</b></span><i>" + (st === "ok" ? FD.svg("M5 12.5l4.5 4.5L19 7.5", 12) : st === "bad" ? "!" : "") + "</i>" + (st === "bad" ? "<small>" + E(r.why) + "</small>" : "") + "</div>";
+  }).join("") + "</div>";
+  let how = "";
+  if (!ok) {
+    const fix = bad.length ? bad : rows;
+    const names = fix.map((r) => "<b>" + E(PMK_FIND[r.name] || r.name) + "</b>").join(fix.length > 1 ? " e " : "");
+    const keys = fix.length === 1 ? FD.kbd(fix[0].combo) : "o atalho de cada um (o da lista)";
+    how = '<div class="pkhow"><span><em>1</em>No Premiere: <b>Edit › Keyboard Shortcuts</b> (' + FD.kbd("Ctrl+Alt+K") + ")</span>" +
+      "<span><em>2</em>Busque " + names + " e clique no espaço do atalho</span>" +
+      "<span><em>3</em>Aperte " + keys + " e dê OK. Se avisar que a tecla já está em uso, aceite.</span></div>" +
+      '<button class="mini" data-act="pmkeys">Conferir de novo</button>';
+  }
+  return step(ok, "Atalhos do Premiere", hint, list + how);
+}
+function pmKeysPill() {
+  const K = S.pmKeys; if (!K || !K.known || K.ok || ui.ob) return "";
+  return '<span class="updp bad in"><i></i><span><b>Atalho do Premiere fora do padrão</b><small> · o preset não é aplicado</small></span><button data-act="obopen">Ver</button></span>';
+}
 // aviso no topo quando uma versão nova já foi baixada
 function updPill() {
   const U = S.update || {};
@@ -283,17 +348,26 @@ function newsBox() {
 }
 
 // ---------- desenhar ----------
+// enquanto um slider está sendo arrastado nada é redesenhado (senão o slider é trocado no meio e o arrasto se perde)
+document.addEventListener("pointerdown", (e) => { if (e.target && e.target.type === "range") ui.sliding = true; }, true);
+const endSlide = () => { if (!ui.sliding) return; ui.sliding = false; if (ui.slideRender) { ui.slideRender = false; render(true); } };
+window.addEventListener("pointerup", endSlide, true); window.addEventListener("pointercancel", endSlide, true); window.addEventListener("blur", endSlide);
 function render(keepFocus) {
   if (!S) return;
+  if (ui.sliding) { ui.slideRender = true; return; }
   const st = $("status"); st.className = "status click" + (S.premiere ? " on" : ""); st.title = S.premiere ? "" : "Como abrir o painel";
   const stxt = S.premiere ? "Premiere conectado" : "Abra o painel no Premiere"; if ($("statusText").textContent !== stxt) $("statusText").textContent = stxt;
   if (ui.ob == null) { ui.ob = !S.prefs.onboarded; if (ui.ob) ui.anim = true; }
-  put("ob", onboarding() || newsBox());
-  put("upd", updPill());
+  const pqA = document.activeElement && document.activeElement.id === "pq", pqC = pqA ? document.activeElement.selectionStart : 0, plT = $("ob").querySelector(".plist") ? $("ob").querySelector(".plist").scrollTop : 0;
+  if (put("ob", onboarding() || pickBox() || newsBox())) {
+    const pl = $("ob").querySelector(".plist"); if (pl && ui.pick && !ui.anim) pl.scrollTop = plT;
+    if (pqA && $("pq")) { $("pq").focus(); $("pq").setSelectionRange(pqC, pqC); }
+  }
+  put("upd", pmKeysPill() || updPill());
   put("nav", navHtml());
   const v = { lib: viewLib, sons: viewSons, keys: viewKeys, cfg: viewCfg }[ui.tab]();
   const fid = document.activeElement && document.activeElement.id;
-  const focus = keepFocus && (fid === "q" || fid === "sq") ? fid : null;
+  const focus = fid === "pq" || (keepFocus && (fid === "q" || fid === "sq")) ? fid : null;
   const caret = focus ? document.activeElement.selectionStart : 0;
   const scroller = $("main").querySelector(".scroll"), top = scroller ? scroller.scrollTop : 0;
   if (put("main", v)) {
@@ -327,6 +401,9 @@ document.addEventListener("click", async (e) => {
   const row = e.target.closest("[data-ssel]");
   if (row && !e.target.closest("button")) { ui.anim = false; ui.ssel = ui.ssel === row.dataset.ssel ? null : row.dataset.ssel; render(true); return; }
   if (e.target.closest("#status")) { ui.ob = true; render(true); return; }
+  const pr = e.target.closest("[data-pickpath]");
+  if (pr && !e.target.closest("button")) { const id = ui.pick && ui.pick.sel; ui.pick = null; if (FD.player) { FD.player.pause(); FD.player = null; } if (id) ui.sel = id; render(true); await attachSounds([pr.dataset.pickpath]); return; }
+  if (e.target.classList.contains("obk") && ui.pick && !ui.ob) { ui.pick = null; if (FD.player) { FD.player.pause(); FD.player = null; } render(true); return; }
   if (e.target.classList.contains("obk")) { if (!ui.ob && S.news && S.news.length) return newsDone(); ui.ob = false; render(true); return; }
   const b = e.target.closest("button"); if (!b) return;
   const d = b.dataset;
@@ -341,8 +418,8 @@ document.addEventListener("click", async (e) => {
   if (d.cm) return cmAct(d.cm);
   if (d.tmode) { const p = d.path; if (ui.cm) { ui.cm = null; renderCm(); } if (d.tmode === "manual") { ui.ssel = p; } await setTrim(p, d.tmode); render(true); return; }
   if (d.svoldef) { await window.fd.set("soundMeta", d.svoldef, { volumeDb: null }); return; }
-  if (d.unsound) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).slice(); l.splice(+d.unsound, 1); await window.fd.set("item", ui.sel, { sounds: l }); return; }
-  if (d.attach) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).concat([{ path: d.attach, volumeDb: S.prefs.volumeDb }]); await window.fd.set("item", ui.sel, { sounds: l }); toast("Som anexado a " + presetById(ui.sel).name); return; }
+  if (d.unsound) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).slice(); l.splice(+d.unsound, 1); await window.fd.set("item", ui.sel, { sounds: l }); flashSaved(); return; }
+  if (d.attach) { await attachSounds([d.attach]); return; }
   if (d.notrim) { const s = soundByPath(d.notrim); await window.fd.set("soundMeta", d.notrim, { noTrim: !s.noTrim }); return; }
   if (d.unfolder) { const l = S.prefs.soundFolders.slice(); l.splice(+d.unfolder, 1); await window.fd.set("pref", "soundFolders", l); return; }
   if (d.sdir) { const g = JSON.parse(d.sdir), old = sndDir(); const depth = (x) => (x ? x.parts.length + 1 : 0);
@@ -352,7 +429,9 @@ document.addEventListener("click", async (e) => {
   if (d.pref) { const key = d.pref, cur = key === "startWithWindows" ? S.startWithWindows : S.prefs[key]; await window.fd.set("pref", key, !cur); toast((cur ? "Desligado: " : "Ligado: ") + b.getAttribute("aria-label")); return; }
   switch (d.act) {
     case "reload": await window.fd.reload(); toast("Presets e sons lidos de novo"); break;
-    case "addsound": { const files = await window.fd.pickSounds(); if (!files.length) break; const it = S.items[ui.sel] || {}; await window.fd.set("item", ui.sel, { sounds: (it.sounds || []).concat(files.map((f) => ({ path: f, volumeDb: S.prefs.volumeDb }))) }); break; }
+    case "addsound": ui.pick = { q: "", sel: ui.sel }; ui.anim = true; render(true); requestAnimationFrame(() => { const q = $("pq"); if (q) q.focus(); }); break;
+    case "pickclose": ui.pick = null; render(true); break;
+    case "pickpc": { const id = ui.pick && ui.pick.sel; ui.pick = null; render(true); const files = await window.fd.pickSounds(); if (!files.length) break; if (id) ui.sel = id; await attachSounds(files); break; }
     case "addfolder": { const f = await window.fd.pickFolder(); if (f && S.prefs.soundFolders.indexOf(f) < 0) await window.fd.set("pref", "soundFolders", S.prefs.soundFolders.concat([f])); break; }
     case "pickpresets": { const f = await window.fd.pickPresets(); if (f) { await window.fd.set("pref", "presetFile", f); const n = await window.fd.state(); toast(n.lib.error ? n.lib.error : n.lib.presets.length + " presets lidos", !!n.lib.error); } break; }
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
@@ -368,6 +447,8 @@ document.addEventListener("click", async (e) => {
     case "showpresets": window.fd.reveal(S.lib.file); break;
     case "test": { toast("Aplicando no Premiere…"); const r = await window.fd.run(ui.sel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "newsdone": newsDone(); break;
+    case "pmkeys": { const K = await window.fd.pmKeysCheck(); S.pmKeys = K; render(true); toast(K.ok ? "Atalhos certos." : K.known ? "Ainda tem atalho fora do padrão." : "Não consegui ler os atalhos do Premiere.", !K.ok); break; }
+    case "obopen": ui.ob = true; ui.anim = true; render(true); break;
     case "obdone": ui.ob = false; if (!S.prefs.onboarded) await window.fd.set("pref", "onboarded", true); render(true); break;
     case "diag": window.fd.reveal(S.log && S.log.find((l) => l.dir) ? S.log.find((l) => l.dir).dir : ""); break;
   }
@@ -378,16 +459,19 @@ document.addEventListener("input", async (e) => {
     const v = parseFloat(t.value); t.closest(".vol").querySelector("b").textContent = FD.db(v);
     document.querySelectorAll("[data-play]").forEach((pl) => { if (pl.dataset.play === t.dataset.svol) pl.dataset.db = v; });
     FD.setVolume(t.dataset.svol, v);
+    S.soundMeta[t.dataset.svol] = Object.assign({}, S.soundMeta[t.dataset.svol], { volumeDb: v }); // já fica certo na tela ao soltar
     clearTimeout(t._t); t._t = setTimeout(() => window.fd.set("soundMeta", t.dataset.svol, { volumeDb: v }), 200);
     return;
   }
   if (t.id === "q") { ui.q = t.value; render(true); return; }
   if (t.id === "sq") { ui.sq = t.value; render(true); return; }
+  if (t.id === "pq") { if (ui.pick) { ui.pick.q = t.value; render(true); } return; }
   if (t.dataset.vol != null) {
     const it = S.items[ui.sel] || {}; const l = (it.sounds || []).map((s) => Object.assign({}, s)); l[+t.dataset.vol].volumeDb = parseFloat(t.value);
     t.closest(".vol").querySelector("b").textContent = FD.db(parseFloat(t.value));
     const host = t.closest(".snd"), pl = host && host.querySelector("[data-play]"); if (pl) { pl.dataset.db = t.value; FD.setVolume(pl.dataset.play, parseFloat(t.value)); }
-    clearTimeout(t._t); t._t = setTimeout(() => window.fd.set("item", ui.sel, { sounds: l }), 200);
+    S.items[ui.sel] = Object.assign({}, it, { sounds: l }); // já fica certo na tela ao soltar
+    clearTimeout(t._t); t._t = setTimeout(() => window.fd.set("item", ui.sel, { sounds: l }).then(flashSaved), 200);
   }
 });
 document.addEventListener("change", async (e) => {
@@ -461,7 +545,7 @@ document.addEventListener("contextmenu", (e) => {
   const row = e.target.closest("[data-dragfile]"); if (!row) return;
   e.preventDefault(); openCm(row.dataset.dragfile, null, e.clientX, e.clientY);
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.cm) { ui.cm = null; renderCm(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.cm) { ui.cm = null; renderCm(); return; } if (e.key === "Escape" && ui.pick && !ui.ob) { ui.pick = null; if (FD.player) { FD.player.pause(); FD.player = null; } render(true); } });
 document.addEventListener("scroll", (e) => { if (ui.cm && !(e.target.closest && e.target.closest("#cm"))) { ui.cm = null; renderCm(); } }, true);
 window.addEventListener("blur", () => { if (ui.cm) { ui.cm = null; renderCm(); } });
 // início e fim: automático, sem corte ou manual (começa do corte automático, se tinha)

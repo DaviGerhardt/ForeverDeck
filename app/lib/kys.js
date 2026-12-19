@@ -50,4 +50,45 @@ function conflicts(presetFile, combo) {
   const seen = new Set();
   return parse(t).filter((x) => x.combo === combo).map((x) => pretty(x.cmd)).filter((n) => !seen.has(n) && seen.add(n));
 }
-module.exports = { parse, conflicts, pretty, fileFor };
+
+// ---- atalhos que a aplicação usa para abrir os painéis (padrão do Premiere) ----
+const NEED = [
+  { combo: "Shift+3", cmd: "uif.window.Timelines", name: "Timeline" },
+  { combo: "Shift+5", cmd: "uif.window.Effect Controls", name: "Effect Controls" },
+  { combo: "Shift+7", cmd: "uif.window.Effects", name: "Effects" }
+];
+// o arquivo de atalhos que o Premiere está usando: ele anota o nome nas preferências do perfil
+function activeFile(presetFile) {
+  if (!presetFile) return { file: "", name: "", none: true };
+  const dir = path.dirname(presetFile);
+  let name = "";
+  try { const t = fs.readFileSync(path.join(dir, "Adobe Premiere Pro Prefs"), "utf8"); const m = /<FE\.Prefs\.Shortcuts\.Filename>([^<]*)</.exec(t); if (m) name = m[1].trim(); } catch (e) {}
+  if (name) { const f = path.join(dir, "Win", name); return { file: fs.existsSync(f) ? f : "", name, prefs: path.join(dir, "Adobe Premiere Pro Prefs") }; }
+  return { file: fileFor(presetFile), name: "", prefs: path.join(dir, "Adobe Premiere Pro Prefs") };
+}
+// só os atalhos globais (os que valem com qualquer painel em foco)
+function globalItems(text) {
+  const m = /<context\.global[^>]*>([\s\S]*?)<\/context\.global>/.exec(text);
+  return parse(m ? m[1] : "");
+}
+// confere Shift+3, Shift+5 e Shift+7. known=false quando não dá para saber (então não bloqueia nada).
+function panelCheck(presetFile) {
+  const a = activeFile(presetFile);
+  const base = { file: a.file, prefs: a.prefs, set: a.name };
+  if (!a.file) {
+    // sem arquivo próprio: o Premiere usa um conjunto embutido; o "Adobe Premiere Pro Default" já tem os três
+    const def = !a.none && (!a.name || /premiere pro default/i.test(a.name));
+    return Object.assign(base, { known: def, ok: def, rows: NEED.map((n) => ({ combo: n.combo, name: n.name, ok: def, why: def ? "" : "não consegui conferir este conjunto de atalhos" })) });
+  }
+  let t; try { t = fs.readFileSync(a.file, "utf8"); } catch (e) { return Object.assign(base, { known: false, ok: false, rows: [] }); }
+  const items = globalItems(t);
+  const rows = NEED.map((n) => {
+    if (items.some((x) => x.combo === n.combo && x.cmd === n.cmd)) return { combo: n.combo, name: n.name, ok: true, why: "" };
+    const other = items.filter((x) => x.combo === n.combo).map((x) => pretty(x.cmd))[0];
+    const now = items.filter((x) => x.cmd === n.cmd).map((x) => x.combo)[0];
+    const why = other ? n.combo + " hoje faz outra coisa: " + other : now ? "o " + n.name + " está no " + now : "o " + n.name + " está sem atalho";
+    return { combo: n.combo, name: n.name, ok: false, why };
+  });
+  return Object.assign(base, { known: true, ok: rows.every((r) => r.ok), rows });
+}
+module.exports = { parse, conflicts, pretty, fileFor, panelCheck, activeFile, NEED };

@@ -201,4 +201,29 @@ pr.push((async () => {
   console.log("ok - ajudante: trava antes de cada tecla da macro, sem duplo clique");
   n++;
 })();
+// atalhos dos painéis: lê o conjunto ativo das preferências e confere Shift+3/5/7 só no contexto global
+(() => {
+  const os = require("os"), kys = require("../app/lib/kys");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fdk-")); fs.mkdirSync(path.join(dir, "Win"));
+  const pf = path.join(dir, "Effect Presets and Custom Items.prfpset"); fs.writeFileSync(pf, "");
+  const it = (n, vk, cmd, sh) => '<item.' + n + ' Version="1">\n<virtualkey>' + (2147483648 + vk.charCodeAt(0)) + '</virtualkey>\n<modifier.ctrl>false</modifier.ctrl>\n<modifier.alt>false</modifier.alt>\n<modifier.shift>' + (sh === false ? "false" : "true") + '</modifier.shift>\n<commandname>' + cmd + '</commandname>\n</item.' + n + '>';
+  const kfile = (g, other) => '<?xml version="1.0"?><PremiereData><shortcuts Version="5"><context.timeline Version="1">' + (other || "") + '</context.timeline><context.global Version="1">' + g + "</context.global></shortcuts></PremiereData>";
+  fs.writeFileSync(path.join(dir, "Adobe Premiere Pro Prefs"), "<x><FE.Prefs.Shortcuts.Filename>[Custom].kys</FE.Prefs.Shortcuts.Filename></x>");
+  fs.writeFileSync(path.join(dir, "Win", "[Custom].kys"), kfile(it(1, "3", "uif.window.Timelines") + it(2, "5", "uif.window.Effect Controls") + it(3, "7", "uif.window.Effects")));
+  let r = kys.panelCheck(pf); assert.ok(r.known && r.ok, "padrão deveria passar");
+  // Shift+7 em outro comando; o Shift+7 do Effects só num contexto que não é o global não vale
+  fs.writeFileSync(path.join(dir, "Win", "[Custom].kys"), kfile(it(1, "3", "uif.window.Timelines") + it(2, "5", "uif.window.Effect Controls") + it(3, "7", "uif.window.Media Browser") + it(4, "8", "uif.window.Effects"), it(9, "7", "uif.window.Effects")));
+  r = kys.panelCheck(pf); assert.ok(r.known && !r.ok);
+  const e7 = r.rows.find((x) => x.combo === "Shift+7"); assert.ok(!e7.ok && /Media Browser/.test(e7.why), e7.why);
+  assert.ok(r.rows.find((x) => x.combo === "Shift+3").ok);
+  // outro arquivo mais novo na pasta não engana: vale o que as preferências dizem
+  fs.writeFileSync(path.join(dir, "Win", "outro.kys"), kfile(""));
+  assert.ok(!kys.panelCheck(pf).ok);
+  // conjunto embutido padrão (sem arquivo) passa; sem arquivo de presets não dá para saber
+  fs.writeFileSync(path.join(dir, "Adobe Premiere Pro Prefs"), "<x><FE.Prefs.Shortcuts.Filename>Adobe Premiere Pro Default.kys</FE.Prefs.Shortcuts.Filename></x>");
+  assert.ok(kys.panelCheck(pf).ok);
+  assert.ok(!kys.panelCheck("").known);
+  console.log("ok - atalhos dos painéis: Shift+3/5/7 conferidos no conjunto ativo do Premiere");
+  n++;
+})();
 Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.message); process.exit(1); });

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("fd", {
   set: (what, a, b) => ipcRenderer.invoke("set", what, a, b),
   run: (id, opts) => ipcRenderer.invoke("run", id, opts),
   pickSounds: () => ipcRenderer.invoke("pickSounds"),
+  pmKeysCheck: () => ipcRenderer.invoke("pmKeysCheck"),
   pickFolder: () => ipcRenderer.invoke("pickFolder"),
   pickPresets: () => ipcRenderer.invoke("pickPresets"),
   restoreBackup: () => ipcRenderer.invoke("restoreBackup"),

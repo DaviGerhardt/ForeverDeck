@@ -89,11 +89,24 @@ function presetSource(force) {
   if (deep.length) return Object.assign({ how: "auto" }, deep[0]);
   return null;
 }
+// atalhos do Premiere que a aplicação usa (Shift+3/5/7): confere lendo o arquivo de atalhos ativo, e de novo quando ele muda
+let pmKeys = { known: false, ok: false, rows: [] }, pmKeysWatch = [];
+function checkPmKeys() {
+  try { pmKeys = kys.panelCheck(lib.file); } catch (e) { pmKeys = { known: false, ok: false, rows: [] }; }
+  const want = [pmKeys.file, pmKeys.prefs].filter(Boolean);
+  if (want.join("|") !== pmKeysWatch.join("|")) {
+    for (const f of pmKeysWatch) fs.unwatchFile(f);
+    pmKeysWatch = want;
+    for (const f of want) fs.watchFile(f, { interval: 2000 }, () => { checkPmKeys(); push(); });
+  }
+  return pmKeys;
+}
 function watchPresets(file) {
   if (loadPresets.watching === file) return;
   if (loadPresets.watching) fs.unwatchFile(loadPresets.watching);
   loadPresets.watching = file;
   if (file) fs.watchFile(file, { interval: 3000 }, () => { loadPresets(); push(); });
+  checkPmKeys();
 }
 // Rede de segurança: guarda as últimas versões do arquivo de presets (compactadas, ~300 KB cada, no máximo 10)
 // e avisa se algum preset sumir de uma leitura para a outra.
@@ -207,7 +220,7 @@ function state() {
     lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, how: lib.how, error: lib.error },
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
-    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, ppRunning,
+    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, ppRunning, pmKeys,
     startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
   };
 }
@@ -222,6 +235,7 @@ function push() {
   }, Math.max(0, 120 - (Date.now() - pushAt)));
 }
 ipcMain.handle("state", () => state());
+ipcMain.handle("pmKeysCheck", () => { checkPmKeys(); push(); return pmKeys; });
 
 // ---------- executar um item (preset, som ou efeito) ----------
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -268,6 +282,7 @@ async function run(id, opts) {
     if (id.startsWith("p:")) {
       const p = lib.presets.find((x) => x.id === id);
       if (!p) throw new Error("Preset não encontrado (ele ainda existe no Premiere?).");
+      if (pmKeys.known && !pmKeys.ok) { const bad = pmKeys.rows.filter((r) => !r.ok).map((r) => r.combo).join(", "); throw new Error("Não apliquei nada: o atalho " + bad + " do Premiere não está no padrão. Veja em Primeiros passos › Atalhos do Premiere."); }
       const it = C.items[id] || {};
       const snd = !opts.noSound && it.sounds && it.sounds.length ? pick(it.sounds) : null;
       const sa = snd ? soundArgs(snd.path, snd.volumeDb) : null;
