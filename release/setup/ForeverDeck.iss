@@ -26,6 +26,8 @@ PrivilegesRequired=lowest
 ; pasta: pergunta na primeira instalação; nas atualizações usa a mesma
 DisableDirPage=auto
 DisableProgramGroupPage=yes
+; boas-vindas com o logo girando (nas atualizações automáticas, silenciosas, não aparece)
+DisableWelcomePage=no
 DisableReadyPage=no
 ShowLanguageDialog=no
 UsePreviousTasks=yes
