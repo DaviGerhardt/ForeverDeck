@@ -1,4 +1,4 @@
 {
-  "version": "0.1.13",
-  "notes": "Aplicar preset ficou seguro: arrasta para o Effect Controls, sem duplo clique, e para se houver janela aberta no Premiere."
+  "version": "0.1.14",
+  "notes": "Janela encolhe por etapas, sem espremer a lista. Inclui a aplicação de preset segura da 0.1.13."
 }

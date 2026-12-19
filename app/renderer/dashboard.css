@@ -11,6 +11,11 @@
 .wbtns button:hover{background:#1c1f26;color:var(--fg)}.wbtns button[data-win=close]:hover{background:#c42b1c;color:#fff}
 .body{flex:1;min-height:0;display:grid;grid-template-columns:224px minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr)}
 .body.wide{grid-template-columns:224px minmax(0,1fr) 0}
+/* encolher por etapas, com animação: a lista nunca fica espremida */
+.body{transition:grid-template-columns .28s var(--ease)}
+.side,.detail{min-width:0;overflow:hidden}
+.nav span{white-space:nowrap}
+.folders .btn{white-space:nowrap}
 .side{background:var(--side);border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:4px}
 .nav{height:44px;display:flex;align-items:center;gap:12px;padding:0 12px;border-radius:10px;font-weight:550;text-align:left;color:var(--muted);transition:background .18s,color .18s}
 .nav:hover{background:#1a1d24;color:var(--fg)}.nav.on{background:var(--sel);color:#c9d5ff}
@@ -278,3 +283,14 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 .updp button{height:24px;padding:0 11px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-weight:600;font-size:12px;transition:background .15s,transform .2s var(--spring)}
 .updp button:hover{background:#97afff}.updp button:active{transform:scale(.94)}
 @keyframes updPulse{0%{box-shadow:0 0 0 0 rgba(125,155,255,.55)}70%,100%{box-shadow:0 0 0 7px rgba(125,155,255,0)}}
+
+/* encolher por etapas (precisa vir depois das regras de base): menu vira ícones antes da lista apertar */
+@media (max-width:1100px){
+  .body{grid-template-columns:64px minmax(0,1fr) 340px}
+  .body.wide{grid-template-columns:64px minmax(0,1fr) 0}
+  .side{padding:14px 8px}
+  .nav{justify-content:center;padding:0}
+  .nav span,.side .quick{display:none}
+  .updp small{display:none}
+}
+.brand,.top .by,.status,.updp{white-space:nowrap}

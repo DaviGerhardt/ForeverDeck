@@ -1,4 +1,7 @@
 {
+  "0.1.14": [
+    "Janela encolhe por etapas: primeiro o menu vira ícones, depois o painel da direita sai. A lista não fica mais espremida."
+  ],
   "0.1.13": [
     "Aplicar preset ficou seguro: nada de duplo clique, o preset é arrastado para o Effect Controls.",
     "Se houver qualquer janela aberta no Premiere (como Preset Properties), o app para sem mandar nenhuma tecla ou clique.",

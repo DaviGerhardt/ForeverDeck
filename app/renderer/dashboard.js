@@ -28,7 +28,7 @@ function waveNow(file, n, start, cls, end) { const w = FD.waveReady(file, n); re
 // ---------- navegação ----------
 function navHtml() {
   const tabs = [["lib", "Biblioteca", S.lib.presets.length], ["sons", "Sons", S.sounds.length], ["keys", "Atalhos", Object.keys(S.keys || {}).filter((k) => S.keys[k] !== "busca" && S.keys[k] !== "repetir").length], ["cfg", "Configurações", ""]];
-  return tabs.map(([id, label, n]) => '<button class="nav' + (ui.tab === id ? " on" : "") + '" data-tab="' + id + '">' + FD.svg(FD.icon[id]) + "<span>" + label + '</span><span class="n">' + n + "</span></button>").join("") +
+  return tabs.map(([id, label, n]) => '<button class="nav' + (ui.tab === id ? " on" : "") + '" data-tab="' + id + '" title="' + label + '">' + FD.svg(FD.icon[id]) + "<span>" + label + '</span><span class="n">' + n + "</span></button>").join("") +
     '<div class="quick">Busca rápida no Premiere<span>' + (keyOf("busca") ? FD.kbd(keyOf("busca")) : "sem tecla") + "</span><small>" + (S.prefs.keysPaused ? "Atalhos pausados (bandeja)." : "Com o Premiere na frente. Digitando num campo, a tecla digita normal.") + "</small></div>";
 }
 
