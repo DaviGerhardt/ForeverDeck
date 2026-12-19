@@ -266,6 +266,7 @@ static class Program {
             case "snap": Snap(r); break;
             case "cmp": Cmp(r, o); break;
             case "macro": Macro.Run(r, o); break;
+            case "wheel": Guarded(r, I(r, "x"), I(r, "y")); Macro.WheelAt(I(r, "x"), I(r, "y"), I(r, "delta", -120)); break;
             default: throw new Exception("comando desconhecido");
         }
         return o;
@@ -662,6 +663,7 @@ static class Macro {
         for (int y = 0; y < h; y++) { int c = 0; for (int x = 0; x < tw; x++) if (t.M[y * tw + x]) c++; if (c > tw * 7 / 10) for (int x = 0; x < tw; x++) t.M[y * tw + x] = false; }
         return t;
     }
+    public static void WheelAt(int x, int y, int delta) { Wheel(x, y, delta); }
     static void Wheel(int x, int y, int delta) {
         W.SetCursorPos(x, y); Thread.Sleep(2);
         var i = new W.INPUT { type = 0 }; i.u.mi = new W.MOUSEINPUT { dwFlags = 0x0800, mouseData = unchecked((uint)delta) };
