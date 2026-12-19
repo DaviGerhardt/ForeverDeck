@@ -1,4 +1,7 @@
 {
+  "0.1.34": [
+    "Nas pastas do ForeverDeck, \"Desfazer pasta\" só some com o agrupamento: os sons ficam no PC, intactos. O ForeverDeck nunca apaga seus sons."
+  ],
   "0.1.33": [
     "Aba Sons: crie suas próprias pastas (Bass, Whooshes…) com \"Nova pasta\". Elas são só do ForeverDeck: não mexem em nenhum arquivo do PC.",
     "Ponha sons nas pastas arrastando, ou com o botão direito › Colocar na pasta. Um som pode estar em várias pastas.",

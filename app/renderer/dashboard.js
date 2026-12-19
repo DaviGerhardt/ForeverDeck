@@ -762,11 +762,11 @@ function sndCmHtml(path) {
     '<button data-cm="fav">' + (isFav(s) ? "Tirar dos favoritos" : "Favoritar") + "</button>" + binPart([s.path]) +
     '<button data-cm="insert">Inserir na agulha</button><button data-cm="reveal">Abrir no Explorador</button>';
 }
-// botão direito numa pasta do ForeverDeck: renomear ou apagar (apagar só desfaz o agrupamento)
+// botão direito numa pasta do ForeverDeck: renomear ou desfazer (só some o agrupamento; nenhum arquivo é tocado)
 function binCmHtml(id) {
   const b = binById(id); if (!b) return null;
   return '<div class="cmh"><b>' + E(b.name) + "</b></div>" + '<button data-cm="binren">Renomear</button>' +
-    (ui.cm.del ? '<button data-cm="bindel" class="danger">Clique de novo para apagar<small>Os sons continuam no seu PC</small></button>' : '<button data-cm="bindel">Apagar pasta</button>');
+    (ui.cm.del ? '<button data-cm="bindel" class="danger">Clique de novo para desfazer<small>Só some o agrupamento. Os sons ficam no PC, intactos</small></button>' : '<button data-cm="bindel">Desfazer pasta<small class="cmsub">Os sons ficam no PC</small></button>');
 }
 // menu do botão direito da Biblioteca (presets, efeitos e transições)
 function libCmHtml(id) {
@@ -794,7 +794,7 @@ async function cmAct(a) {
     if (a === "bindel") {
       if (!ui.cm.del) { ui.cm.del = true; renderCm(); return; }
       const b = binById(id); closeCm(); if (ui.sdir && ui.sdir.bin === id) ui.sdir = null;
-      saveBins(sbins().filter((x) => x.id !== id)); if (b) toast("Pasta " + b.name + " apagada. Os sons continuam no seu PC.");
+      saveBins(sbins().filter((x) => x.id !== id)); if (b) toast("Pasta " + b.name + " desfeita. Os sons continuam no seu PC, intactos.");
     }
     return;
   }
