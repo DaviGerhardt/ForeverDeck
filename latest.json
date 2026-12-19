@@ -1,4 +1,4 @@
 {
-  "version": "0.1.16",
-  "notes": "Shift + Espaço seguido sem falhar e barra de busca mais limpa."
+  "version": "0.1.17",
+  "notes": "Aplicar preset em cerca de 0,3 s e barra de busca mais limpa."
 }

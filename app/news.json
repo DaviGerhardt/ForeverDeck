@@ -1,4 +1,9 @@
 {
+  "0.1.17": [
+    "Aplicar preset ficou ainda mais rápido: cerca de 0,3 s.",
+    "Trocou os painéis de lugar ou de workspace? Ele se acha em cerca de 0,7 s, só na primeira vez.",
+    "Barra de busca mais limpa: os presets não têm mais o ícone do lado."
+  ],
   "0.1.16": [
     "Shift + Espaço funciona várias vezes seguidas: depois do Esc, o Premiere volta a ficar em foco.",
     "Barra de busca mais limpa: só os filtros, onde o preset vai ser aplicado e Shift + Enter para aplicar sem o som.",
