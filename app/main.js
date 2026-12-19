@@ -219,12 +219,24 @@ ipcMain.handle("state", () => state());
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 function soundOf(p) { return sfx.find((s) => s.path === p) || null; }
 function note(entry) { lastLog = [entry].concat(lastLog).slice(0, 30); push(); }
+// Início e fim de cada som: automático (corta só silêncio real), sem corte, ou manual (as agulhas que você arrastou).
+// O arquivo nunca muda: é só o ponto de entrada e saída do clipe no Premiere.
+function trimOf(s, meta) {
+  const mode = meta.trim || (meta.noTrim ? "off" : "auto");
+  if (mode === "off") return { start: 0, end: 0 };
+  if (mode === "manual") {
+    const a = Math.max(0, +meta.inMs || 0); let b = +meta.outMs || 0;
+    if (s.durMs && b >= s.durMs - 5) b = 0;
+    return { start: s.durMs && a >= s.durMs - 20 ? 0 : a, end: b > a + 20 ? b : 0 };
+  }
+  return { start: C.prefs.trimSilence && s.status === "trim" ? s.startMs || 0 : 0, end: 0 };
+}
 function soundArgs(file, volumeDb) {
   const s = soundOf(file) || { path: file, startMs: 0, durMs: 0 };
   const meta = C.soundMeta[file] || {};
-  const start = C.prefs.trimSilence && !meta.noTrim && s.status === "trim" ? s.startMs : 0;
+  const t = trimOf(s, meta);
   const db = volumeDb != null ? volumeDb : (meta.volumeDb != null ? meta.volumeDb : C.prefs.volumeDb);
-  return { start: start || 0, dur: s.durMs || 0, db };
+  return { start: t.start, end: t.end, dur: s.durMs || 0, db };
 }
 // Desfazer seguro: só quando o último passo no Premiere foi o preset que o app acabou de aplicar.
 // Foco na timeline (sai de qualquer campo de texto), Ctrl+Z, e confere que o clipe voltou a ser o de antes.
@@ -254,7 +266,7 @@ async function run(id, opts) {
       let prepared = false;
       // o som é preparado antes do preset: se não der para pôr o som, nada é aplicado
       const prepare = sa ? async (tgt) => {
-        const r = await bridge.call("fd_soundPrep", [snd.path, tgt.start, sa.start, sa.dur, String(C.prefs.audioTrack)]);
+        const r = await bridge.call("fd_soundPrep", [snd.path, tgt.start, sa.start, sa.dur, String(C.prefs.audioTrack), sa.end]);
         if (!r || !r.ok) throw new Error("Não apliquei nada: " + ((r && r.err) || "não consegui preparar o som."));
         prepared = true;
       } : null;
@@ -264,7 +276,7 @@ async function run(id, opts) {
       if (snd) {
         let r = null;
         if (prepared) r = await bridge.call("fd_soundPut", [sa.db]);
-        else { const pos = await bridge.call("fd_playhead", []); r = await bridge.call("fd_sound", [snd.path, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db]); }
+        else { const pos = await bridge.call("fd_playhead", []); r = await bridge.call("fd_sound", [snd.path, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end]); }
         if (!r || !r.ok) {
           const why = (r && r.err) || "o som não entrou";
           if (res.target && !res.unchanged && await safeUndo(res.target)) throw new Error("O som falhou (" + why + "), então desfiz o preset para não deixar pela metade. Tente de novo.");
@@ -276,7 +288,7 @@ async function run(id, opts) {
     } else if (id.startsWith("s:")) {
       const file = id.slice(2), sa = soundArgs(file);
       const pos = await bridge.call("fd_playhead", []);
-      const r = await bridge.call("fd_sound", [file, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db]);
+      const r = await bridge.call("fd_sound", [file, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end]);
       if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
       msg = "Som inserido na " + r.track;
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
@@ -471,19 +483,26 @@ ipcMain.on("drag", (e, file) => {
   if (!sfx.some((s) => s.path === file)) return;
   const snap = dragSnap.get(file); dragSnap.delete(file);
   e.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON_PNG).resize({ width: 32 }) });
-  if (snap && Date.now() - snap.at < 20000) dragVolume(file, snap.p);
+  const id = "s:" + file, u = C.uses[id] || { n: 0 }; u.n++; u.last = Date.now(); C.uses[id] = u; config.save(); push();
+  if (snap && Date.now() - snap.at < 20000) dragFix(file, snap.p);
 });
-async function dragVolume(file, idsP) {
+// Depois de soltar o som na timeline: só o clipe novo recebe o volume e o corte (início/fim) do som.
+async function dragFix(file, idsP) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const db = soundArgs(file).db;
-  if (!(Math.abs(db) > 0.01)) return; // 0 dB: o Premiere já põe assim
+  const sa = soundArgs(file), db = Math.abs(sa.db) > 0.01 ? sa.db : "";
+  if (db === "" && !sa.start && !sa.end) return; // nada a mudar
   const before = await Promise.race([idsP, sleep(4000).then(() => null)]);
   if (before === null) return; // sem a foto de antes, não mexe em nada
   for (const wait of [600, 1200, 2500, 5000]) {
     await sleep(wait);
-    let r = null; try { r = await bridge.call("fd_levelNew", [file, before, db]); } catch (x) { return; }
-    if (!r || !r.ok) return;
-    if (r.n) { note({ ok: true, at: Date.now(), msg: (soundOf(file) || { name: "Som" }).name + " arrastado para a " + r.track + " em " + (Math.round(db * 10) / 10).toString().replace(".", ",") + " dB" }); return; }
+    let r = null; try { r = await bridge.call("fd_fixNew", [file, before, db, sa.start, sa.end]); } catch (x) { return; }
+    if (!r || !r.ok) { if (r && r.err) note({ ok: false, at: Date.now(), msg: "Som arrastado: " + r.err }); return; }
+    if (r.n) {
+      const parts = [];
+      if (db !== "") parts.push((Math.round(db * 10) / 10).toString().replace(".", ",") + " dB");
+      if (sa.start || sa.end) parts.push(r.trimmed ? "cortado" : "sem o corte (não consegui cortar este clipe)");
+      note({ ok: !(sa.start || sa.end) || !!r.trimmed, at: Date.now(), msg: (soundOf(file) || { name: "Som" }).name + " arrastado para a " + r.track + (parts.length ? " · " + parts.join(" · ") : "") }); return;
+    }
   }
 }
 ipcMain.on("win", (e, what) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w) return; if (what === "min") w.minimize(); if (what === "close") w.close(); if (what === "hide") w.hide(); });

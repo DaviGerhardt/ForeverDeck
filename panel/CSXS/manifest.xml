@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- ForeverDeck - by revmpt. Um painel só: ele conversa com o app. As teclas ficam no próprio app (não precisa configurar nada no Premiere). -->
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.revmpt.foreverdeck" ExtensionBundleVersion="0.1.8" ExtensionBundleName="ForeverDeck" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.revmpt.foreverdeck" ExtensionBundleVersion="0.1.9" ExtensionBundleName="ForeverDeck" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.revmpt.foreverdeck.panel" Version="0.1.8"/>
+    <Extension Id="com.revmpt.foreverdeck.panel" Version="0.1.9"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList><Host Name="PPRO" Version="[22.0,99.9]"/></HostList>

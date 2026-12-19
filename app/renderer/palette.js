@@ -77,8 +77,8 @@ function previewActive() {
   const x = st.list[st.act];
   if (!x || x.t !== "som") { if (FD.player) { FD.player.pause(); FD.player = null; } return; }
   const s = S.sounds.find((y) => y.id === x.id); if (!s) return;
-  const start = S.prefs.trimSilence && s.status === "trim" && !s.noTrim ? s.startMs : 0;
-  FD.preview(s.path, start, (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb);
+  const t = FD.trimOf(s, S.soundMeta[s.path], S.prefs);
+  FD.preview(s.path, t.start, (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb, t.end);
 }
 $("q").addEventListener("input", (e) => { st.q = e.target.value; st.act = 0; render(true); });
 $("q").addEventListener("keydown", (e) => {

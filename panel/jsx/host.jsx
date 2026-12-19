@@ -147,19 +147,21 @@ function fd_sfxOnly(track, ids) {
 // depois entra na timeline num passo único. Assim, se algo der errado, o último passo do Premiere é o preset,
 // e o "desfazer seguro" desfaz exatamente ele.
 var FD_PREP = null;
-function fd_soundPrep(path, at, startMs, durMs, prefTrack) {
+function fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs) {
     try {
         FD_PREP = null;
         var seq = fd_seq();
         var item = fd_item(path); if (!item) return fd_fail("Não consegui importar o som.");
         var t = Number(at); if (!(t >= 0)) t = seq.getPlayerPosition().seconds;
         var inSec = Math.max(0, Number(startMs) / 1000 || 0);
-        var len = (Number(durMs) / 1000 || 0) - inSec;
+        var outSec = Number(endMs) > 0 ? Number(endMs) / 1000 : 0;
+        if (outSec && outSec <= inSec + 0.02) outSec = 0;
+        var len = (outSec || Number(durMs) / 1000 || 0) - inSec;
         if (!(len > 0)) { try { len = item.getOutPoint().seconds - item.getInPoint().seconds - inSec; } catch (e) { len = 1; } }
         if (!(len > 0)) len = 1;
         var idx = fd_pickTrack(seq, t, len, prefTrack);
         if (idx < 0) return fd_fail("Todas as faixas de áudio estão ocupadas e não consegui criar outra.");
-        FD_PREP = { item: item, t: t, inSec: inSec, len: len, idx: idx, pref: prefTrack };
+        FD_PREP = { item: item, t: t, inSec: inSec, outSec: outSec, len: len, idx: idx, pref: prefTrack };
         return fd_ok({ track: "A" + (idx + 1), at: t });
     } catch (e) { return fd_fail(e); }
 }
@@ -187,8 +189,9 @@ function fd_soundPut(db) {
         var seq = fd_seq(), tracks = seq.audioTracks;
         if (P.idx >= tracks.numTracks || fd_busy(tracks[P.idx], P.t, P.t + P.len)) return fd_fail("A faixa do som ficou ocupada.");
         if (P.inSec > 0) { try { P.item.setInPoint(P.inSec, 4); } catch (e1) {} }
+        if (P.outSec > 0) { try { P.item.setOutPoint(P.outSec, 4); } catch (e3) {} }
         try { tracks[P.idx].overwriteClip(P.item, P.t); }
-        finally { if (P.inSec > 0) { try { P.item.clearInPoint(); } catch (e2) {} } }
+        finally { if (P.inSec > 0) { try { P.item.clearInPoint(); } catch (e2) {} } if (P.outSec > 0) { try { P.item.clearOutPoint(); } catch (e4) {} } }
         var clip = fd_clipAt(tracks[P.idx], P.t, 0.02, true);
         if (!clip) return fd_fail("O som não entrou na timeline.");
         var vol = false; if (db !== "" && db !== null && db !== undefined) vol = fd_volume(clip, db);
@@ -196,8 +199,8 @@ function fd_soundPut(db) {
     } catch (e) { return fd_fail(e); }
 }
 // som sozinho (pela busca ou pela aba Sons)
-function fd_sound(path, at, startMs, durMs, prefTrack, db) {
-    var r = fd_soundPrep(path, at, startMs, durMs, prefTrack);
+function fd_sound(path, at, startMs, durMs, prefTrack, db, endMs) {
+    var r = fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs);
     if (r.indexOf('"ok":false') >= 0) return r;
     return fd_soundPut(db);
 }
@@ -213,6 +216,49 @@ function fd_clipsOf(path) {
             for (var i = 0; i < tr.clips.numItems; i++) { var c = tr.clips[i], pi = null; try { pi = c.projectItem; } catch (e) {} try { if (pi && fd_norm(pi.getMediaPath()) === target) out.push(String(c.nodeId)); } catch (e2) {} }
         }
         return fd_ok({ ids: out.join(",") });
+    } catch (e) { return fd_fail(e); }
+}
+// Corta o clipe recém-solto: tira o começo/fim e deixa o ataque onde você soltou.
+// Tudo acontece dentro do espaço que o próprio clipe já ocupava: nunca encosta nos vizinhos.
+// Se algo não sair como esperado, volta o clipe para como estava.
+function fd_tm(sec) { var t = new Time(); t.seconds = sec; return t; }
+function fd_trimClip(c, inMs, outMs) {
+    var s0 = c.start.seconds, e0 = c.end.seconds, in0 = c.inPoint.seconds, eps = 0.004;
+    if (Math.abs(in0) > 0.01) return false; // não é um clipe inteiro recém-solto
+    var cutIn = Math.max(0, Number(inMs) / 1000 || 0), cutOut = Number(outMs) > 0 ? Number(outMs) / 1000 : 0;
+    var len = (cutOut || (e0 - s0)) - cutIn;
+    if (!(len > 0.02) || len > e0 - s0 + eps) return false;
+    var restore = function () { try { c.start = fd_tm(s0); } catch (x) {} try { c.end = fd_tm(e0); } catch (y) {} };
+    var inside = function () { return c.start.seconds >= s0 - eps && c.end.seconds <= e0 + eps; };
+    try {
+        if (cutOut) { c.end = fd_tm(s0 + cutOut); if (Math.abs(c.end.seconds - (s0 + cutOut)) > 0.01 || !inside()) { restore(); return false; } }
+        if (cutIn) {
+            c.start = fd_tm(s0 + cutIn);
+            if (Math.abs(c.inPoint.seconds - cutIn) > 0.01 || !inside()) { restore(); return false; }
+            try { c.move(fd_tm(-cutIn)); } catch (m) {} // traz o ataque de volta para onde você soltou
+            if (!inside()) { restore(); return false; }
+        }
+        return true;
+    } catch (e) { restore(); return false; }
+}
+function fd_fixNew(path, before, db, inMs, outMs) {
+    try {
+        var seq = fd_seq(), target = fd_norm(path), old = {}, fresh = [], i, t;
+        var list = String(before || "").split(","); for (i = 0; i < list.length; i++) if (list[i]) old[list[i]] = true;
+        for (t = 0; t < seq.audioTracks.numTracks; t++) {
+            var tr = seq.audioTracks[t];
+            for (i = 0; i < tr.clips.numItems; i++) { var c = tr.clips[i], pi = null; try { pi = c.projectItem; } catch (e) {} try { if (pi && fd_norm(pi.getMediaPath()) === target && !old[String(c.nodeId)]) fresh.push({ c: c, t: t }); } catch (e2) {} }
+        }
+        if (!fresh.length) return fd_ok({ n: 0 });
+        if (fresh.length > 3) return fd_fail("clipes novos demais: não mexi em nada");
+        var n = 0, cut = 0, where = "";
+        for (i = 0; i < fresh.length; i++) {
+            var ok = false;
+            if (db !== "" && db !== null && db !== undefined) ok = fd_volume(fresh[i].c, db);
+            if (Number(inMs) > 0 || Number(outMs) > 0) { if (fd_trimClip(fresh[i].c, inMs, outMs)) { cut++; ok = true; } }
+            if (ok) { n++; where = "A" + (fresh[i].t + 1); }
+        }
+        return fd_ok({ n: n || fresh.length, track: where || ("A" + (fresh[0].t + 1)), trimmed: cut > 0 });
     } catch (e) { return fd_fail(e); }
 }
 function fd_levelNew(path, before, db) {

@@ -1,4 +1,4 @@
 {
-  "version": "0.1.8",
-  "notes": "Aba Sons nova: ondas suaves com agulha, tocar/pausar com anel de progresso, clique na onda para pular, menu do botão direito com volume, rodinha do mouse no volume, volume vai junto ao arrastar, sons novos aparecem sozinhos."
+  "version": "0.1.9",
+  "notes": "Aba Sons: início e fim de cada som (Automático, Sem corte ou Manual com agulhas para arrastar, ou I e O tocando), o corte também vale ao arrastar para a timeline, Espaço toca e pausa, setas trocam de som, favoritos com estrela e os mais usados no topo."
 }
