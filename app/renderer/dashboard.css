@@ -359,3 +359,58 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 .pvol .tip b{display:block;color:var(--fg);font-weight:600;margin-bottom:3px}
 .pvol .tip small{display:block;margin-top:6px;color:var(--faint);font-size:11px}
 .pvol .calmw:hover .tip,.pvol .calm:focus-visible+.tip{opacity:1;transform:none;transition-delay:.35s}
+/* agulha fantasma ao passar o mouse e arrastar na onda */
+.wave::after{content:"";position:absolute;top:-2px;bottom:-2px;left:var(--h,0%);width:1px;background:rgba(255,255,255,.35);opacity:0;transition:opacity .15s;pointer-events:none}
+.wave:hover::after{opacity:1}.wave.scrub::after{opacity:0}
+.wave.scrub{cursor:ew-resize}.wave.scrub .wv .ph{transition:none}
+/* fades: rampa por cima da onda e quadradinhos nas pontas */
+.wedit .fdz{position:absolute;top:-3px;bottom:-3px;pointer-events:none;overflow:hidden;transition:opacity .2s}
+.wedit .fdz.fi{left:var(--in);width:var(--fi)}.wedit .fdz.fo{left:calc(var(--out) - var(--fo));width:var(--fo)}
+.wedit .fdz.fi{background:linear-gradient(90deg,rgba(15,17,21,.7),rgba(15,17,21,0));clip-path:polygon(0 0,100% 0,0 100%)}
+.wedit .fdz.fo{background:linear-gradient(270deg,rgba(15,17,21,.7),rgba(15,17,21,0));clip-path:polygon(0 0,100% 0,100% 100%)}
+.wedit .fdz svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.wedit .fdz path{fill:none;stroke:var(--sfx);stroke-width:1.6;vector-effect:non-scaling-stroke;opacity:.9}
+.wedit .fh{position:absolute;top:-7px;width:16px;height:16px;margin-left:-8px;cursor:ew-resize;touch-action:none;z-index:3}
+.wedit .fhi{left:calc(var(--in) + var(--fi))}.wedit .fho{left:calc(var(--out) - var(--fo))}
+.wedit .fh::after{content:"";position:absolute;left:4px;top:4px;width:8px;height:8px;border-radius:2px;background:#0f1115;border:1.5px solid var(--sfx);box-shadow:0 1px 4px rgba(0,0,0,.5);transition:transform .2s var(--spring),background .2s}
+.wedit .fh.on::after{background:var(--sfx)}
+.wedit .fh:hover::after,.wedit .fh.grab::after{transform:scale(1.35)}
+.wedit .fh{opacity:.55;transition:opacity .2s}.wedit:hover .fh,.wedit .fh.on,.wedit .fh.grab{opacity:1}
+.wedit.man .fh{top:7px}
+.wedit.fdrag .wave{cursor:ew-resize}
+/* lista ou ícones */
+.vseg{display:flex;gap:2px;padding:3px;border-radius:10px;background:#161920;border:1px solid var(--line2);margin-left:auto}
+.vseg button{width:30px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--faint);transition:background .18s,color .18s,transform .2s var(--spring)}
+.vseg button:hover{color:var(--fg)}.vseg button:active{transform:scale(.9)}
+.vseg button.on{background:#262b36;color:var(--fg)}
+.sbar .search.mini-s{margin-left:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tiles.gridl{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.tile{display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:12px;background:var(--card);border:1px solid transparent;cursor:grab;transition:background .18s,border-color .18s,transform .2s var(--ease)}
+.tile:hover{background:#181b22;transform:translateY(-1px)}
+.tile.on{background:#1a1e27;border-color:#2e3650}
+.tile.in{animation:rise .38s var(--ease) both}
+.tile .tw{position:relative;height:74px;border-radius:9px;background:#12151b;padding:10px 8px;overflow:hidden}
+.tiles.gridl .tile .tw{height:104px}
+.tile .tw .wave{height:100%}
+.tile .tpl{position:absolute;display:grid;left:6px;bottom:6px;width:28px;height:28px;border-radius:50%;background:rgba(31,35,43,.92);color:var(--fg);display:grid;place-items:center;opacity:0;transform:scale(.85);transition:opacity .18s,transform .22s var(--spring);z-index:2}
+.tile:hover .tpl,.tile .tpl.playing,.tile.on .tpl{opacity:1;transform:none}
+.tile .tfav{position:absolute;right:7px;top:6px;color:#f5c451;z-index:2}
+.tile .tn{display:flex;align-items:baseline;gap:8px;min-width:0;padding:0 2px}
+.tile .tn b{flex:1;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile .tn small{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.tile.live .tw{box-shadow:inset 0 0 0 1px rgba(125,155,255,.35)}
+@keyframes rise{from{opacity:0;transform:translateY(6px) scale(.98)}}
+.chip .cn{margin-left:7px;font-size:11.5px;font-weight:600;color:var(--faint);font-variant-numeric:tabular-nums;transition:color .2s}
+.chip.on .cn{color:rgba(15,17,21,.6)}
+.trd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.trd .seg button{min-width:34px}
+.trd .trn{width:76px;height:32px}.trd .trn.on{border-color:var(--accent)}
+.sec2 .lbl small{font-weight:500;color:var(--faint);margin-left:4px;text-transform:none;letter-spacing:0}
+.lsep.fsec{display:flex;align-items:baseline;gap:8px;color:var(--fg);text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:650}
+.lsep.fsec small{font-size:11.5px;color:var(--faint);font-weight:600}
+.lsep.fsec.in{animation:fadeIn .3s ease both}
+.secs{align-items:center}.secs .chip{height:30px;padding:0 12px;font-size:12.5px}
+.secs .chip.add{background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line2);border:0}
+.secs .chip.add:hover{color:var(--fg)}
+.secs #secin{width:150px;height:30px}

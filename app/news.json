@@ -1,4 +1,17 @@
 {
+  "0.1.25": [
+    "O som junto entra logo abaixo do áudio do vídeo na agulha (A4 livre vai para A4; ocupada naquele trecho, A5). Música em outro ponto da sequência não empurra mais para baixo.",
+    "Ctrl+Z: o som não deixa mais passos invisíveis no topo do histórico do Premiere.",
+    "Corte de silêncio melhor: corta o chiado de fundo e o silêncio antes de sons que começam crescendo, sem tocar no som.",
+    "Arraste na onda: a agulha e o som acompanham o mouse (na aba Sons e no Som junto).",
+    "Fade in e fade out: arraste os quadradinhos nas pontas da onda. A prévia já toca com o fade; no Premiere entram keyframes de volume.",
+    "Início e fim (I/O) direto no Som junto da Biblioteca.",
+    "Aba Sons em lista ou em ícones (dois tamanhos).",
+    "Contagem de presets, efeitos e transições no topo, e número em cada filtro.",
+    "Presets de áudio não aparecem mais com o efeito repetido 3 vezes.",
+    "Transições com duração em frames, cada uma com a sua.",
+    "Favoritos em seções com nome (Kill, Zoom, Transição…)."
+  ],
   "0.1.24": [
     "O aviso de versão nova agora diz “disponível”."
   ],

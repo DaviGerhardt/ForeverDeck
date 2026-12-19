@@ -121,20 +121,38 @@ function fd_busy(track, a, b) {
 function fd_addAudioTrack(seq) {
     try { app.enableQE(); var qs = qe.project.getActiveSequence(); qs.addTracks(0, 0, 1, 1, seq.audioTracks.numTracks, 0, 0, 0); return true; } catch (e) { return false; }
 }
-function fd_volume(clip, db) {
-    var level = Math.pow(10, (Number(db) - 15) / 20);
+function fd_levelProp(clip) {
     for (var i = 0; i < clip.components.numItems; i++) {
         var comp = clip.components[i];
         if (!comp) continue;
         if (comp.displayName === "Volume" || /Volume/i.test(comp.matchName)) {
             for (var j = 0; j < comp.properties.numItems; j++) {
                 var p = comp.properties[j];
-                if (p.displayName === "Level" || p.displayName === "Nível" || p.displayName === "Nivel") { p.setValue(level, true); return true; }
+                if (p.displayName === "Level" || p.displayName === "Nível" || p.displayName === "Nivel") return p;
             }
-            if (comp.properties.numItems > 1) { comp.properties[1].setValue(level, true); return true; }
+            if (comp.properties.numItems > 1) return comp.properties[1];
         }
     }
-    return false;
+    return null;
+}
+function fd_volume(clip, db) {
+    var p = fd_levelProp(clip); if (!p) return false;
+    p.setValue(Math.pow(10, (Number(db) - 15) / 20), true); return true;
+}
+// Fade in/out: keyframes no Nível do Volume do clipe (o arquivo de áudio nunca é tocado).
+// Tempo dos keyframes = tempo da mídia (in point do clipe + deslocamento).
+function fd_fades(clip, fiMs, foMs) {
+    var fi = Number(fiMs) / 1000 || 0, fo = Number(foMs) / 1000 || 0;
+    if (!(fi > 0) && !(fo > 0)) return true;
+    var p = fd_levelProp(clip); if (!p) return false;
+    var a = clip.inPoint.seconds, len = clip.end.seconds - clip.start.seconds, b = a + len - 0.001;
+    if (fi + fo > len) { var k = len / (fi + fo); fi *= k; fo *= k; }
+    var v = p.getValue();
+    try { p.setTimeVarying(true); } catch (e) {}
+    var key = function (t, val) { p.addKey(t); p.setValueAtKey(t, val, true); };
+    if (fi > 0) { key(a, 0); key(a + fi, v); }
+    if (fo > 0) { key(b - fo, v); key(b, 0); }
+    return true;
 }
 // Faixa "só de SFX": vazia, ou só com sons que o ForeverDeck colocou (bin ForeverDeck SFX).
 // Faixas com outro áudio (jogo, microfone, Discord...) nunca recebem som, nem nos buracos.
@@ -147,7 +165,7 @@ function fd_sfxOnly(track, ids) {
 // depois entra na timeline num passo único. Assim, se algo der errado, o último passo do Premiere é o preset,
 // e o "desfazer seguro" desfaz exatamente ele.
 var FD_PREP = null;
-function fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs) {
+function fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs, fiMs, foMs) {
     try {
         FD_PREP = null;
         var seq = fd_seq();
@@ -161,15 +179,42 @@ function fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs) {
         if (!(len > 0)) len = 1;
         var idx = fd_pickTrack(seq, t, len, prefTrack);
         if (idx < 0) return fd_fail("Todas as faixas de áudio estão ocupadas e não consegui criar outra.");
-        FD_PREP = { item: item, t: t, inSec: inSec, outSec: outSec, len: len, idx: idx, pref: prefTrack };
+        // in/out marcados AGORA, antes do preset, e sem limpar depois: assim nenhum passo invisível
+        // fica no topo do histórico do Premiere (o 1º Ctrl+Z desfaz o que você vê). Vale só para o
+        // item do bin do ForeverDeck, que é marcado de novo a cada uso.
+        fd_marks(item, inSec, outSec, Number(durMs) / 1000 || 0);
+        FD_PREP = { item: item, t: t, inSec: inSec, outSec: outSec, len: len, idx: idx, pref: prefTrack, fi: fiMs, fo: foMs };
         return fd_ok({ track: "A" + (idx + 1), at: t });
     } catch (e) { return fd_fail(e); }
+}
+// Faixa automática: olha SÓ o momento do som. Acha o vídeo na agulha e as faixas do áudio dele
+// (A1-A3 de uma gravação, por exemplo); o som entra na primeira faixa livre logo abaixo delas.
+// Música ou SFX em outros pontos da sequência não empurram o som para baixo.
+function fd_videoAudioLast(seq, t, len) {
+    var tol = fd_frameSec(seq) * 0.5, vids = {}, i, j, c, pi;
+    for (i = 0; i < seq.videoTracks.numTracks; i++) {
+        var vt = seq.videoTracks[i];
+        for (j = 0; j < vt.clips.numItems; j++) { c = vt.clips[j]; if (!fd_touches(c, t, tol)) continue; pi = null; try { pi = c.projectItem; } catch (e) {} if (pi) vids[pi.nodeId] = true; }
+    }
+    var last = -1, ids = null, lastOther = -1;
+    for (i = 0; i < seq.audioTracks.numTracks; i++) {
+        var at = seq.audioTracks[i];
+        for (j = 0; j < at.clips.numItems; j++) {
+            c = at.clips[j];
+            if (!(c.start.seconds < t + len - 0.0001 && c.end.seconds > t + 0.0001) && !fd_touches(c, t, tol)) continue;
+            pi = null; try { pi = c.projectItem; } catch (e2) {}
+            if (pi && vids[pi.nodeId]) { last = i; break; }
+            if (!ids) ids = fd_sfxIds();
+            if (!pi || !ids[pi.nodeId]) lastOther = i;
+        }
+    }
+    if (last >= 0) return last;
+    return lastOther; // vídeo sem áudio (ou sem vídeo): abaixo do último áudio que não é SFX naquele momento
 }
 function fd_pickTrack(seq, t, len, prefTrack) {
     var tracks = seq.audioTracks, idx = -1, i;
     if (prefTrack === "auto" || !(Number(prefTrack) > 0)) {
-        var ids = fd_sfxIds(), last = -1;
-        for (i = 0; i < tracks.numTracks; i++) if (!fd_sfxOnly(tracks[i], ids)) last = i; // a última faixa com áudio "de verdade"
+        var last = fd_videoAudioLast(seq, t, len);
         for (i = last + 1; i < tracks.numTracks && idx < 0; i++) if (!fd_busy(tracks[i], t, t + len)) idx = i;
     } else {
         for (i = Number(prefTrack) - 1; i < tracks.numTracks && idx < 0; i++) if (!fd_busy(tracks[i], t, t + len)) idx = i;
@@ -182,25 +227,32 @@ function fd_pickTrack(seq, t, len, prefTrack) {
     }
     return idx;
 }
+function fd_marks(item, inSec, outSec, dur) {
+    var cur = -1, curOut = -1, full = -1;
+    try { cur = item.getInPoint().seconds; } catch (e) {}
+    try { curOut = item.getOutPoint().seconds; } catch (e2) {}
+    if (inSec > 0) { if (Math.abs(cur - inSec) > 0.0005) try { item.setInPoint(inSec, 4); } catch (e3) {} }
+    else if (cur > 0.0005) { try { item.clearInPoint(); } catch (e4) {} }
+    if (outSec > 0) { if (Math.abs(curOut - outSec) > 0.0005) try { item.setOutPoint(outSec, 4); } catch (e5) {} }
+    else if (dur > 0 && curOut > 0 && curOut < dur - 0.01) { try { item.clearOutPoint(); } catch (e6) {} }
+}
 function fd_soundPut(db) {
     try {
         var P = FD_PREP; FD_PREP = null;
         if (!P) return fd_fail("Som não preparado.");
         var seq = fd_seq(), tracks = seq.audioTracks;
         if (P.idx >= tracks.numTracks || fd_busy(tracks[P.idx], P.t, P.t + P.len)) return fd_fail("A faixa do som ficou ocupada.");
-        if (P.inSec > 0) { try { P.item.setInPoint(P.inSec, 4); } catch (e1) {} }
-        if (P.outSec > 0) { try { P.item.setOutPoint(P.outSec, 4); } catch (e3) {} }
-        try { tracks[P.idx].overwriteClip(P.item, P.t); }
-        finally { if (P.inSec > 0) { try { P.item.clearInPoint(); } catch (e2) {} } if (P.outSec > 0) { try { P.item.clearOutPoint(); } catch (e4) {} } }
+        tracks[P.idx].overwriteClip(P.item, P.t);
         var clip = fd_clipAt(tracks[P.idx], P.t, 0.02, true);
         if (!clip) return fd_fail("O som não entrou na timeline.");
         var vol = false; if (db !== "" && db !== null && db !== undefined) vol = fd_volume(clip, db);
-        return fd_ok({ track: "A" + (P.idx + 1), at: P.t, volume: vol });
+        var fades = false; try { fades = fd_fades(clip, P.fi, P.fo); } catch (e5) {}
+        return fd_ok({ track: "A" + (P.idx + 1), at: P.t, volume: vol, fades: fades });
     } catch (e) { return fd_fail(e); }
 }
 // som sozinho (pela busca ou pela aba Sons)
-function fd_sound(path, at, startMs, durMs, prefTrack, db, endMs) {
-    var r = fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs);
+function fd_sound(path, at, startMs, durMs, prefTrack, db, endMs, fiMs, foMs) {
+    var r = fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs, fiMs, foMs);
     if (r.indexOf('"ok":false') >= 0) return r;
     return fd_soundPut(db);
 }
@@ -241,7 +293,7 @@ function fd_trimClip(c, inMs, outMs) {
         return true;
     } catch (e) { restore(); return false; }
 }
-function fd_fixNew(path, before, db, inMs, outMs) {
+function fd_fixNew(path, before, db, inMs, outMs, fiMs, foMs) {
     try {
         var seq = fd_seq(), target = fd_norm(path), old = {}, fresh = [], i, t;
         var list = String(before || "").split(","); for (i = 0; i < list.length; i++) if (list[i]) old[list[i]] = true;
@@ -256,6 +308,7 @@ function fd_fixNew(path, before, db, inMs, outMs) {
             var ok = false;
             if (db !== "" && db !== null && db !== undefined) ok = fd_volume(fresh[i].c, db);
             if (Number(inMs) > 0 || Number(outMs) > 0) { if (fd_trimClip(fresh[i].c, inMs, outMs)) { cut++; ok = true; } }
+            if (Number(fiMs) > 0 || Number(foMs) > 0) { try { if (fd_fades(fresh[i].c, fiMs, foMs)) ok = true; } catch (e3) {} }
             if (ok) { n++; where = "A" + (fresh[i].t + 1); }
         }
         return fd_ok({ n: n || fresh.length, track: where || ("A" + (fresh[0].t + 1)), trimmed: cut > 0 });
@@ -322,7 +375,7 @@ function fd_effect(name, kind) {
     } catch (e) { return fd_fail(e); }
 }
 // Transição no corte da agulha: no começo do clipe que começa ali (fica centralizada no corte)
-function fd_transition(name, kind) {
+function fd_transition(name, kind, frames) {
     try {
         app.enableQE();
         var seq = fd_seq(), isA = kind === "audio";
@@ -337,7 +390,9 @@ function fd_transition(name, kind) {
         var m = fd_qeItem(clip, isA); if (!m) return fd_fail("Não achei o clipe para a transição.");
         var count = function () { try { return m.track.transitions.numItems; } catch (e) { return -1; } };
         var before = count();
-        var fps = Math.round(1 / fd_frameSec(seq)), dur = "00:00:01:00";
+        var fps = Math.round(1 / fd_frameSec(seq)), dur = "00:00:01:00", fr = Math.round(Number(frames) || 0);
+        var p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+        if (fr > 0 && fps > 0) dur = "00:00:" + p2(Math.floor(fr / fps)) + ":" + p2(fr % fps); // duração escolhida, em frames
         var tries = [
             function () { m.qi.addTransition(tr, atStart, dur, "00:00:00:00", 0.5, false, true); },
             function () { m.qi.addTransition(tr, atStart, dur); },
@@ -345,7 +400,7 @@ function fd_transition(name, kind) {
         ];
         for (var k = 0; k < tries.length; k++) {
             try { tries[k](); } catch (e1) { continue; }
-            if (before < 0 || count() > before) return fd_ok({ clip: clip.name, fps: fps });
+            if (before < 0 || count() > before) return fd_ok({ clip: clip.name, fps: fps, frames: fr, exact: k === 0 });
         }
         return fd_fail("O Premiere não aplicou a transição " + name + " (o clipe precisa de sobra de mídia no corte?).");
     } catch (e) { return fd_fail(e); }

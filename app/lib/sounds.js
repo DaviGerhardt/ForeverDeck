@@ -31,6 +31,7 @@ function scan(folders) {
 }
 
 // análise guardada: { [caminho]: { size, mtime, startMs, durMs, status } }  status: "trim" | "clean" | "check" | "error"
+const AV = 2; // versão da análise (analyze.js devolve av)
 function merge(list, cache) {
   const fresh = {};
   const pending = [];
@@ -39,7 +40,8 @@ function merge(list, cache) {
     if (c && c.size === s.size && c.mtime === s.mtime) {
       fresh[s.path] = c; Object.assign(s, { startMs: c.startMs, durMs: c.durMs, status: c.status, lvl: c.lvl });
       // análise antiga, sem o volume medido: o corte continua valendo e ele mede de novo, uma vez, em segundo plano
-      if (c.lvl == null && c.status !== "error") pending.push(s.path);
+      // análise de uma versão antiga do corte: refaz uma vez em segundo plano (melhorou o corte de silêncio)
+      if ((c.lvl == null || c.av !== AV) && c.status !== "error") pending.push(s.path);
     } else pending.push(s.path);
   }
   return { fresh, pending }; // o que não está mais na pasta sai da análise sozinho

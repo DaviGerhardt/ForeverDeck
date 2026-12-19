@@ -80,6 +80,7 @@ FD.trimOf = (s, meta, prefs) => {
   }
   return { mode: m, start: prefs.trimSilence && s.status === "trim" ? s.startMs || 0 : 0, end: 0 };
 };
+FD.fadesOf = (meta) => ({ fi: Math.max(0, +(meta && meta.fadeInMs) || 0), fo: Math.max(0, +(meta && meta.fadeOutMs) || 0) });
 
 // ---------- reprodução ----------
 // Um som por vez. A agulha e o anel do botão andam junto com o som; clicar na onda pula para o ponto.
@@ -93,17 +94,31 @@ const CALM_DB = -16; // um som mais forte que isso toca mais baixo na prévia (s
 FD.usePrefs = (S) => {
   if (!S || !S.prefs) return;
   FD.pv.vol = S.prefs.playVolume != null ? S.prefs.playVolume : 1; FD.pv.calm = S.prefs.calmPreview !== false;
-  const m = {}; for (const s of S.sounds || []) if (s.lvl != null) m[s.path] = s.lvl; FD.pv.lvl = m;
+  const m = {}, f = {};
+  for (const s of S.sounds || []) {
+    if (s.lvl != null) m[s.path] = s.lvl;
+    const meta = S.soundMeta && S.soundMeta[s.path], fd = FD.fadesOf(meta);
+    if (fd.fi || fd.fo) { const t = FD.trimOf(s, meta, S.prefs); f[s.path] = { fi: fd.fi / 1000, fo: fd.fo / 1000, a: t.start / 1000, b: t.end / 1000 }; }
+  }
+  FD.pv.lvl = m; FD.pv.fade = f;
+};
+// fade da prévia (o mesmo que vai para o Premiere): 0..1 conforme o ponto do som
+FD.fadeGain = (file, t, dur) => {
+  const f = FD.pv.fade && FD.pv.fade[file]; if (!f) return 1;
+  const b = f.b || dur || 0; let g = 1;
+  if (f.fi > 0 && t < f.a + f.fi) g = Math.min(g, Math.max(0, (t - f.a) / f.fi));
+  if (f.fo > 0 && b && t > b - f.fo) g = Math.min(g, Math.max(0, (b - t) / f.fo));
+  return g;
 };
 FD.calmDb = (file) => { const l = FD.pv.lvl[file]; return FD.pv.calm && l != null && l > CALM_DB ? CALM_DB - l : 0; };
 FD.vol = (file, db) => Math.max(0, Math.min(1, fdVol((db || 0) + FD.calmDb(file)) * FD.pv.vol));
-FD.applyVol = () => { const P = FD.play; if (P.a) P.a.volume = FD.vol(P.file, P.db); };
+FD.applyVol = () => { const P = FD.play; if (P.a) P.a.volume = FD.vol(P.file, P.db) * FD.fadeGain(P.file, P.a.currentTime || 0, P.a.duration || 0); };
 FD.start = (file, sec, db, endSec) => {
   const P = FD.play;
   if (P.a) { P.a.pause(); P.a = null; }
   P.end = endSec > sec ? endSec : 0;
   const a = new Audio(FD.fileUrl(file));
-  P.db = db; a.volume = FD.vol(file, db);
+  P.db = db; a.volume = FD.vol(file, db) * FD.fadeGain(file, sec || 0, 0);
   if (sec > 0) a.addEventListener("loadedmetadata", () => { if (sec < a.duration) a.currentTime = sec; }, { once: true });
   a.addEventListener("ended", () => { if (P.a === a) { P.a = null; FD.sync(); } });
   a.addEventListener("playing", () => FD.sync());
@@ -124,10 +139,11 @@ FD.seek = (file, frac, db, endMs) => {
   const a0 = new Audio(FD.fileUrl(file));
   a0.addEventListener("loadedmetadata", () => FD.start(file, frac * a0.duration, db, (endMs || 0) / 1000), { once: true });
 };
-FD.setVolume = (file, db) => { if (FD.play.a && FD.play.file === file) { FD.play.db = db; FD.play.a.volume = FD.vol(file, db); } };
+FD.setVolume = (file, db) => { if (FD.play.a && FD.play.file === file) { FD.play.db = db; FD.applyVol(); } };
 FD.sync = () => {
   if (FD.play.a && FD.play.end && !FD.play.a.paused && FD.play.a.currentTime >= FD.play.end) { FD.play.a.pause(); FD.play.a = null; FD.player = null; } // parou na agulha do fim
   const P = FD.play, on = !!(P.a && !P.a.paused), p = P.a && P.a.duration ? (P.a.currentTime / P.a.duration) * 100 : 0;
+  if (on) FD.applyVol();
   document.querySelectorAll("[data-wave]").forEach((el) => {
     const me = !!(P.a && el.dataset.wave === P.file);
     el.classList.toggle("playing", me); el.classList.toggle("live", me && on);
@@ -137,7 +153,7 @@ FD.sync = () => {
     const me = !!(P.a && el.dataset.play === P.file);
     el.classList.toggle("playing", me && on);
     el.style.setProperty("--p", (me ? p : 0).toFixed(2));
-    const row = el.closest(".srow"); if (row) row.classList.toggle("live", me && on);
+    const row = el.closest(".srow,.tile"); if (row) row.classList.toggle("live", me && on);
   });
   cancelAnimationFrame(P.raf);
   if (on) P.raf = requestAnimationFrame(FD.sync);

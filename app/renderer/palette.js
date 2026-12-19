@@ -14,7 +14,10 @@ function items() {
     out.push({ id: p.id, t: "preset", n: p.name, meta: "Preset · " + FD.fxLine(p) + (snd ? " · + " + snd : ""), slot: Object.keys(S.keys || {}).find((k) => S.keys[k] === p.id) || "" });
   }
   for (const s of S.sounds) if (!S.hidden[s.id]) out.push({ id: s.id, t: "som", n: s.name, meta: "Som · " + (s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + (s.status === "trim" && !s.noTrim && S.prefs.trimSilence ? " · começa no som" : ""), slot: "" });
-  for (const e of S.effects) if (!S.hidden[e.id]) out.push({ id: e.id, t: e.t, n: e.name, meta: (e.t === "transicao" ? "Transição de " + (e.kind === "a" ? "áudio · no corte" : "vídeo · no corte") : "Efeito de " + (e.kind === "a" ? "áudio" : "vídeo") + " · valores padrão"), slot: "" });
+  for (const e of S.effects) if (!S.hidden[e.id]) {
+    const fr = S.items[e.id] && +S.items[e.id].frames;
+    out.push({ id: e.id, t: e.t, n: e.name, meta: (e.t === "transicao" ? "Transição de " + (e.kind === "a" ? "áudio" : "vídeo") + " · no corte" + (fr ? " · " + fr + " frames" : "") : "Efeito de " + (e.kind === "a" ? "áudio" : "vídeo") + " · valores padrão"), slot: Object.keys(S.keys || {}).find((k) => S.keys[k] === e.id) || "" });
+  }
   return out;
 }
 // pontuação do texto: começo do nome > começo de palavra > no meio > letras em ordem (erros de digitação leves)

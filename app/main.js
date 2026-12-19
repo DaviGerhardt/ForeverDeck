@@ -258,7 +258,7 @@ function soundArgs(file, volumeDb) {
   const meta = C.soundMeta[file] || {};
   const t = trimOf(s, meta);
   const db = volumeDb != null ? volumeDb : (meta.volumeDb != null ? meta.volumeDb : C.prefs.volumeDb);
-  return { start: t.start, end: t.end, dur: s.durMs || 0, db };
+  return { start: t.start, end: t.end, dur: s.durMs || 0, db, fi: Math.max(0, +meta.fadeInMs || 0), fo: Math.max(0, +meta.fadeOutMs || 0) };
 }
 // Desfazer seguro: só quando o último passo no Premiere foi o preset que o app acabou de aplicar.
 // Foco na timeline (sai de qualquer campo de texto), Ctrl+Z, e confere que o clipe voltou a ser o de antes.
@@ -289,7 +289,7 @@ async function run(id, opts) {
       let prepared = false;
       // o som é preparado antes do preset: se não der para pôr o som, nada é aplicado
       const prepare = sa ? async (tgt) => {
-        const r = await bridge.call("fd_soundPrep", [snd.path, tgt.start, sa.start, sa.dur, String(C.prefs.audioTrack), sa.end]);
+        const r = await bridge.call("fd_soundPrep", [snd.path, tgt.start, sa.start, sa.dur, String(C.prefs.audioTrack), sa.end, sa.fi, sa.fo]);
         if (!r || !r.ok) throw new Error("Não apliquei nada: " + ((r && r.err) || "não consegui preparar o som."));
         prepared = true;
       } : null;
@@ -299,7 +299,7 @@ async function run(id, opts) {
       if (snd) {
         let r = null;
         if (prepared) r = await bridge.call("fd_soundPut", [sa.db]);
-        else { const pos = await bridge.call("fd_playhead", []); r = await bridge.call("fd_sound", [snd.path, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end]); }
+        else { const pos = await bridge.call("fd_playhead", []); r = await bridge.call("fd_sound", [snd.path, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end, sa.fi, sa.fo]); }
         if (!r || !r.ok) {
           const why = (r && r.err) || "o som não entrou";
           if (res.target && !res.unchanged && await safeUndo(res.target)) throw new Error("O som falhou (" + why + "), então desfiz o preset para não deixar pela metade. Tente de novo.");
@@ -311,7 +311,7 @@ async function run(id, opts) {
     } else if (id.startsWith("s:")) {
       const file = id.slice(2), sa = soundArgs(file);
       const pos = await bridge.call("fd_playhead", []);
-      const r = await bridge.call("fd_sound", [file, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end]);
+      const r = await bridge.call("fd_sound", [file, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end, sa.fi, sa.fo]);
       if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
       msg = "Som inserido na " + r.track;
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
@@ -324,9 +324,10 @@ async function run(id, opts) {
         if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar o efeito.");
         msg = name + " aplicado em " + tg.name;
       } else {
-        const r = await bridge.call("fd_transition", [name, kind]);
+        const fr = (C.items[id] && +C.items[id].frames) || 0;
+        const r = await bridge.call("fd_transition", [name, kind, fr]);
         if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar a transição.");
-        msg = name + " no corte de " + r.clip;
+        msg = name + (fr ? " (" + fr + " frames)" : "") + " no corte de " + r.clip + (fr && r.exact === false ? " · com a duração padrão (o Premiere não aceitou a escolhida)" : "");
       }
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
     } else throw new Error("Item desconhecido.");
@@ -513,12 +514,12 @@ ipcMain.on("drag", (e, file) => {
 async function dragFix(file, idsP) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const sa = soundArgs(file), db = Math.abs(sa.db) > 0.01 ? sa.db : "";
-  if (db === "" && !sa.start && !sa.end) return; // nada a mudar
+  if (db === "" && !sa.start && !sa.end && !sa.fi && !sa.fo) return; // nada a mudar
   const before = await Promise.race([idsP, sleep(4000).then(() => null)]);
   if (before === null) return; // sem a foto de antes, não mexe em nada
   for (const wait of [600, 1200, 2500, 5000]) {
     await sleep(wait);
-    let r = null; try { r = await bridge.call("fd_fixNew", [file, before, db, sa.start, sa.end]); } catch (x) { return; }
+    let r = null; try { r = await bridge.call("fd_fixNew", [file, before, db, sa.start, sa.end, sa.fi, sa.fo]); } catch (x) { return; }
     if (!r || !r.ok) { if (r && r.err) note({ ok: false, at: Date.now(), msg: "Som arrastado: " + r.err }); return; }
     if (r.n) {
       const parts = [];

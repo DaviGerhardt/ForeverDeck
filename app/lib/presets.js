@@ -42,9 +42,18 @@ function effectsOf(objs, item) {
     const compRef = (fp.body.match(/<Component ObjectRef="(\d+)"/) || [])[1];
     const comp = compRef && objs.get(compRef);
     const name = comp ? first(comp.body, "DisplayName") || match : match;
-    out.push({ name, match, keyframes: comp ? countKeyframes(objs, comp.body) : 0 });
+    const ch = comp ? first(comp.body, "ChannelType") : "";
+    out.push({ name, match, keyframes: comp ? countKeyframes(objs, comp.body) : 0, ch });
   }
-  return out;
+  return oneLayout(out);
+}
+// Preset de áudio: o Premiere salva o mesmo efeito 3 vezes (mono, estéreo e 5.1: ChannelType 0/1/2)
+// e na hora de aplicar escolhe sozinho a versão do clipe. Mostra só as de um formato.
+function oneLayout(list) {
+  const lay = list.filter((e) => e.ch !== "" && e.ch != null);
+  if (new Set(lay.map((e) => e.ch)).size < 2) return list.map(({ ch, ...e }) => e);
+  const keep = lay[0].ch;
+  return list.filter((e) => e.ch === "" || e.ch == null || e.ch === keep).map(({ ch, ...e }) => e);
 }
 
 function vendorOf(effects) {

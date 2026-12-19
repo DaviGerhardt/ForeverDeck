@@ -41,9 +41,42 @@ t("sons: varre pastas e reaproveita a análise", () => {
   assert.deepStrictEqual(Object.keys(r.fresh), [f]); assert.deepStrictEqual(r.pending, [f]);
   assert.strictEqual(list[0].startMs, 40);
   // com o volume medido: nada para analisar
-  cache[f].lvl = -12;
+  cache[f].lvl = -12; cache[f].av = 2;
   r = sounds.merge(list, cache);
   assert.deepStrictEqual(r.pending, []); assert.strictEqual(list[0].lvl, -12);
+});
+t("preset de áudio: o Premiere guarda 3 versões (mono/estéreo/5.1) e mostra 1", () => {
+  const comp = (id, ch, nm) => '\n\t<AudioFilterComponent ObjectID="' + id + '" ClassID="x" Version="4">\n\t\t<AudioComponent Version="3"><ChannelType>' + ch + '</ChannelType><Component Version="7"><DisplayName>' + nm + '</DisplayName><Params Version="1"></Params></Component></AudioComponent>\n\t</AudioFilterComponent>';
+  const fp = (id, c, mn) => '\n\t<FilterPreset ObjectID="' + id + '" ClassID="x" Version="3">\n\t\t<FilterMatchName>' + mn + '</FilterMatchName><Component ObjectRef="' + c + '"/>\n\t</FilterPreset>';
+  const xml = '<x>' +
+    '\n\t<BinTreeItem ObjectID="1" ClassID="x" Version="1">\n\t\t<Name>Root</Name><Items Version="1"><Item Index="0" ObjectRef="2"/></Items>\n\t</BinTreeItem>' +
+    '\n\t<BinTreeItem ObjectID="2" ClassID="x" Version="1">\n\t\t<Name>Presets</Name><Items Version="1"><Item Index="0" ObjectRef="3"/><Item Index="1" ObjectRef="30"/></Items>\n\t</BinTreeItem>' +
+    '\n\t<TreeItem ObjectID="3" ClassID="x" Version="3">\n\t\t<Name>Abafado</Name><Data ObjectRef="4"/>\n\t</TreeItem>' +
+    '\n\t<FilterPresetItem ObjectID="4" ClassID="x" Version="2">\n\t\t<FilterPreset Index="0" ObjectRef="10"/><FilterPreset Index="1" ObjectRef="12"/><FilterPreset Index="2" ObjectRef="14"/>\n\t</FilterPresetItem>' +
+    fp(10, 11, "Internal Lowpass Stereo") + comp(11, 1, "Lowpass") + fp(12, 13, "Internal Lowpass") + comp(13, 0, "Lowpass") + fp(14, 15, "Internal Lowpass") + comp(15, 2, "Lowpass") +
+    // dois Lowpass de verdade no mesmo formato continuam dois
+    '\n\t<TreeItem ObjectID="30" ClassID="x" Version="3">\n\t\t<Name>Duplo</Name><Data ObjectRef="31"/>\n\t</TreeItem>' +
+    '\n\t<FilterPresetItem ObjectID="31" ClassID="x" Version="2">\n\t\t<FilterPreset Index="0" ObjectRef="32"/><FilterPreset Index="1" ObjectRef="34"/>\n\t</FilterPresetItem>' +
+    fp(32, 33, "Internal Lowpass Stereo") + comp(33, 1, "Lowpass") + fp(34, 35, "Internal Lowpass Stereo") + comp(35, 1, "Lowpass") +
+    "\n</x>";
+  const r = presets.parse(xml);
+  const ab = r.presets.find((p) => p.name === "Abafado"), du = r.presets.find((p) => p.name === "Duplo");
+  assert.deepStrictEqual(ab.effects.map((e) => e.name), ["Lowpass"]); assert.strictEqual(ab.audio, true);
+  assert.deepStrictEqual(du.effects.map((e) => e.name), ["Lowpass", "Lowpass"]);
+});
+t("som na faixa certa: logo abaixo do áudio do vídeo na agulha", () => {
+  const vm = require("vm"), ctx = { app: {} }; vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "panel", "jsx", "host.jsx"), "utf8"), ctx);
+  ctx.fd_sfxIds = () => ({});
+  const clip = (s, e, id) => ({ start: { seconds: s }, end: { seconds: e }, projectItem: { nodeId: id } });
+  const tracks = (arr) => Object.assign(arr.map((c) => ({ clips: Object.assign(c.slice(), { numItems: c.length }), isLocked: () => false })), { numTracks: arr.length });
+  const seq = (v, a) => ({ videoTracks: tracks(v), audioTracks: tracks(a), getSettings: () => ({ videoFrameRate: { seconds: 1 / 60 } }) });
+  const pick = (s) => "A" + (ctx.fd_pickTrack(s, 39.1, 1.1, "auto") + 1);
+  const V = [[clip(30, 50, "vid")]], va = () => [clip(30, 50, "vid")];
+  assert.strictEqual(pick(seq(V, [va(), va(), va(), [], [], [], [], [clip(100, 200, "musica")], []])), "A4"); // música longe não empurra
+  assert.strictEqual(pick(seq(V, [va(), va(), va(), [clip(38.5, 39.5, "sfx")], [], []])), "A5"); // A4 ocupada naquele trecho
+  assert.strictEqual(pick(seq(V, [va(), va(), va(), [clip(10, 12, "sfx")], [], [], [], [clip(0, 200, "musica")]])), "A4");
+  assert.strictEqual(pick(seq(V, [[], [clip(0, 100, "musica")], []])), "A3"); // vídeo sem áudio: abaixo da música
 });
 t("configurações: padrões seguros", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fd-"));

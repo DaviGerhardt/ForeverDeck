@@ -60,38 +60,82 @@ function libRows() {
   L.fx = F;
   return L;
 }
+// seções dos favoritos: cada item favorito pode ter um nome de seção (ex.: Kill, Transição, Texto)
+const secOf = (id) => (S.items[id] && S.items[id].section) || "";
+function favSections() { const set = new Set(); for (const id of Object.keys(S.favorites)) { const k = secOf(id); if (k) set.add(k); } return Array.from(set).sort(FD.cmp); }
+function secBox(id) {
+  if (S.favorites[id] == null) return "";
+  const cur = secOf(id), list = favSections();
+  return '<section class="sec"><h3>Seção nos favoritos</h3><div class="row2 secs">' +
+    list.map((k) => '<button class="chip' + (k === cur ? " on" : "") + '" data-secset="' + E(k) + '">' + E(k) + "</button>").join("") +
+    (ui.secNew ? '<input id="secin" class="num" placeholder="Nome da seção" maxlength="24" aria-label="Nome da nova seção">' : '<button class="chip add" data-act="secnew">+ Nova seção</button>') +
+    "</div>" + (cur ? '<p class="hint" style="margin:0">Em Favoritos, fica na seção <b>' + E(cur) + "</b>. Clique de novo para tirar.</p>" : '<p class="hint" style="margin:0">Agrupe seus favoritos (Kill, Transição, Texto…). Aparece no filtro Favoritos.</p>') + "</section>";
+}
+async function setSection(id, name) { const v = String(name || "").trim().slice(0, 24) || null; S.items[id] = Object.assign(S.items[id] || {}, { section: v }); ui.secNew = false; const a = document.activeElement; if (a && a.id === "secin") a.blur(); render(true); await window.fd.set("item", id, { section: v }); }
+// quantos itens cada filtro mostra agora (com a busca, conta o que a busca achou)
+function chipN(id) { const k = ui.chip; ui.chip = id; const L = libRows(); ui.chip = k; return L.length + (L.fx ? L.fx.length : 0); }
+function libCount() {
+  const fx = S.effects || [], n = (t) => fx.filter((e) => e.t === t).length, pl = (x, a, b) => x + " " + (x === 1 ? a : b);
+  const parts = [pl(S.lib.presets.length, "preset", "presets")];
+  if (fx.length) parts.push(pl(n("efeito"), "efeito", "efeitos"), pl(n("transicao"), "transição", "transições"));
+  return parts.join(" · ") + " do Premiere" + (S.lib.version ? " " + E(S.lib.version) : "");
+}
 function viewLib() {
   const L = libRows();
   const F = L.fx || [];
   if (!ui.sel || !(L.some((p) => p.id === ui.sel) || F.some((e) => e.id === ui.sel))) ui.sel = L[0] ? L[0].id : F[0] ? F[0].id : null;
   const chips = [["all", "Todos"], ["fav", "Favoritos"], ["video", "Vídeo"], ["audio", "Áudio"], ["sfx", "Com som"], ["key", "Com atalho"], ["efeito", "Efeitos"], ["transicao", "Transições"]];
-  const rows = L.map((p, i) => {
+  const pRow = (p, i) => {
     const f = S.favorites[p.id] != null, sl = keyOf(p.id), it = S.items[p.id], snd = it && it.sounds && it.sounds.length;
     return '<div class="row' + (ui.anim ? " in" : "") + (ui.sel === p.id ? " on" : "") + '" style="animation-delay:' + Math.min(i, 14) * 22 + 'ms">' +
       '<button class="star' + (f ? " on" : "") + '" data-fav="' + E(p.id) + '" aria-label="' + (f ? "Tirar dos favoritos" : "Favoritar") + '">' + FD.svg(FD.icon.star, 17, 'fill="' + (f ? "currentColor" : "none") + '"') + "</button>" +
       '<button class="pick" data-sel="' + E(p.id) + '"><span class="names"><b>' + E(p.name) + "</b><small>" + E((p.folder.length ? p.folder.join(" › ") + " · " : "") + FD.fxLine(p)) + "</small></span>" +
       (snd ? '<span style="color:var(--sfx)" title="Tem som junto">' + FD.svg(FD.icon.sons, 16) + "</span>" : "") +
       '<span class="tag ' + E(FD.tagOf(p)) + '">' + E(FD.tagOf(p)) + '</span><span class="keycell' + (sl && ui.q.trim() && FD.keyHit(sl, ui.q) ? " hit" : "") + '">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
-  }).join("") + (F.length && L.length ? '<div class="lsep">Efeitos e transições do Premiere</div>' : "") + F.slice(0, 600).map((e, j) => {
-    const i = L.length + j, f = S.favorites[e.id] != null, sl = keyOf(e.id);
+  };
+  const fRow = (e, i) => {
+    const f = S.favorites[e.id] != null, sl = keyOf(e.id);
     return '<div class="row' + (ui.anim ? " in" : "") + (ui.sel === e.id ? " on" : "") + '" style="animation-delay:' + Math.min(i, 14) * 22 + 'ms">' +
       '<button class="star' + (f ? " on" : "") + '" data-fav="' + E(e.id) + '" aria-label="' + (f ? "Tirar dos favoritos" : "Favoritar") + '">' + FD.svg(FD.icon.star, 17, 'fill="' + (f ? "currentColor" : "none") + '"') + "</button>" +
       '<button class="pick" data-sel="' + E(e.id) + '"><span class="names"><b>' + E(e.name) + "</b><small>" + E(fxSub(e)) + "</small></span>" +
       '<span class="tag fx' + (e.t === "transicao" ? " tr" : "") + '">' + (e.t === "transicao" ? "Transição" : "Efeito") + '</span><span class="keycell' + (sl && ui.q.trim() && FD.keyHit(sl, ui.q) ? " hit" : "") + '">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
-  }).join("");
+  };
+  let rows;
+  const secs = favSections();
+  if (ui.chip === "fav" && secs.length) {
+    // favoritos em seções com nome (as sem seção ficam no fim)
+    const all = L.map((p) => ({ x: p, fx: false })).concat(F.map((e) => ({ x: e, fx: true }))), by = new Map();
+    for (const it of all) { const k = secOf(it.x.id); if (!by.has(k)) by.set(k, []); by.get(k).push(it); }
+    let i = 0; rows = "";
+    for (const k of secs.concat([""])) {
+      const g = by.get(k); if (!g || !g.length) continue;
+      rows += '<div class="lsep fsec' + (ui.anim ? " in" : "") + '"><span>' + E(k || "Sem seção") + "</span><small>" + g.length + "</small></div>";
+      rows += g.map((it) => (it.fx ? fRow(it.x, i++) : pRow(it.x, i++))).join("");
+    }
+  } else rows = L.map(pRow).join("") + (F.length && L.length ? '<div class="lsep">Efeitos e transições do Premiere</div>' : "") + F.slice(0, 600).map((e, j) => fRow(e, L.length + j)).join("");
   const fxEmpty = (ui.chip === "efeito" || ui.chip === "transicao") && !(S.effects || []).length ? '<div class="empty">Abra o painel do ForeverDeck no Premiere: a lista de efeitos e transições vem de lá.</div>' : "";
   const err = S.lib.error ? '<div class="empty">' + E(S.lib.error) + '<br><br><button class="btn" data-act="pickpresets">Escolher arquivo de presets</button></div>' : "";
-  return '<div class="view' + FA() + '"><div class="head"><div class="title"><h1>Biblioteca</h1><span class="sub">' + S.lib.presets.length + " presets lidos do Premiere" + (S.lib.version ? " " + E(S.lib.version) : "") + '</span><span class="grow"></span><button class="mini" data-act="reload">Ler de novo</button></div>' +
+  return '<div class="view' + FA() + '"><div class="head"><div class="title"><h1>Biblioteca</h1><span class="sub">' + libCount() + '</span><span class="grow"></span><button class="mini" data-act="reload">Ler de novo</button></div>' +
     '<label class="search">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 17) + '<input id="q" placeholder="Buscar presets, efeitos e transições…" value="' + E(ui.q) + '" aria-label="Buscar presets, efeitos e transições"></label>' +
-    '<div class="chips">' + chips.map(([id, l]) => '<button class="chip' + (ui.chip === id ? " on" : "") + '" data-chip="' + id + '">' + l + "</button>").join("") + "</div></div>" +
+    '<div class="chips">' + chips.map(([id, l]) => '<button class="chip' + (ui.chip === id ? " on" : "") + '" data-chip="' + id + '">' + l + '<span class="cn">' + chipN(id) + "</span></button>").join("") + "</div></div>" +
     '<div class="list scroll">' + (err || rows || fxEmpty || '<div class="empty">Nada por aqui.</div>') + "</div></div>";
+}
+// duração da transição, em frames (cada transição guarda a sua)
+const trFrames = (e) => (S.items[e.id] && +S.items[e.id].frames) || 0;
+function trDur(e) {
+  const f = trFrames(e), opts = [0, 4, 6, 8, 10, 15, 30];
+  const b = (n) => '<button class="' + (f === n ? "on" : "") + '" data-trf="' + n + '">' + (n ? n : "Padrão") + "</button>";
+  const custom = f && !opts.includes(f);
+  return '<div class="sec2"><span class="lbl">Duração <small>frames</small></span></div><div class="trd"><div class="seg" role="group" aria-label="Duração em frames">' + opts.map(b).join("") + "</div>" +
+    '<input class="num trn' + (custom ? " on" : "") + '" type="number" min="1" max="600" step="1" placeholder="outro" value="' + (custom ? f : "") + '" aria-label="Outra duração em frames"></div>';
 }
 function fxDetail(e) {
   const tr = e.t === "transicao";
   return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">' + (tr ? "TRANSIÇÃO" : "EFEITO") + '</span><span class="tag fx' + (tr ? " tr" : "") + '">' + (e.kind === "a" ? "Áudio" : "Vídeo") + "</span></span><h2>" + E(e.name) + '</h2><span class="sub">' + E(fxSub(e)) + "</span></div>" +
-    '<section class="sec"><h3>Tecla</h3><div class="row2">' + keyBtn(e.id) + "</div>" +
-    '<p class="hint" style="margin:0">' + (tr ? "Entra no corte da agulha, com a duração padrão do Premiere." : "Entra no clipe da agulha com os valores padrão do Premiere. Para usar valores seus, salve um preset no Premiere.") + "</p>" +
-    '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section></div>';
+    '<section class="sec"><h3>Tecla' + (Date.now() - (ui.savedAt || 0) < 1600 ? '<span class="saved">' + FD.svg("M5 12.5l4.5 4.5L19 7.5", 11) + "Salvo</span>" : "") + '</h3><div class="row2">' + keyBtn(e.id) + "</div>" +
+    (tr ? trDur(e) : "") +
+    '<p class="hint" style="margin:0">' + (tr ? "Entra no corte da agulha" + (trFrames(e) ? ", com " + trFrames(e) + " frames." : ", com a duração padrão (1 s).") : "Entra no clipe da agulha com os valores padrão do Premiere. Para usar valores seus, salve um preset no Premiere.") + "</p>" +
+    '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' + secBox(e.id) + "</div>";
 }
 function soundDetail(s) {
   const dur = s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "";
@@ -111,7 +155,8 @@ function detail() {
     const meta = soundByPath(s.path) || { path: s.path, durMs: 0, status: "" }, t = FD.trimOf(meta, S.soundMeta[s.path], S.prefs), trim = t.start;
     const v = s.volumeDb != null ? s.volumeDb : S.prefs.volumeDb;
     return '<div class="snd"><div class="sndh"><button class="play" data-play="' + E(s.path) + '" data-start="' + trim + '" data-end="' + t.end + '" data-db="' + v + '" aria-label="Ouvir no volume escolhido">' + FD.playIcon(13) + "</button><b>" + E(s.path.split(/[\\/]/).pop()) + '</b><button class="x" data-unsound="' + i + '" aria-label="Remover som">' + FD.svg("M6 6l12 12M18 6L6 18", 14) + "</button></div>" +
-      '<div class="wave" data-wave="' + E(s.path) + '" data-n="160" data-start="' + trim + '" data-end="' + t.end + '">' + waveNow(s.path, 160, trim, "", t.end) + "</div>" +
+      (soundByPath(s.path) && meta.durMs ? '<div class="sec2"><span class="lbl">Início e fim</span>' + sndModes(meta) + "</div>" + sndWave(meta, 160, true) :
+        '<div class="wave" draggable="false" data-wave="' + E(s.path) + '" data-n="160" data-start="' + trim + '" data-end="' + t.end + '">' + waveNow(s.path, 160, trim, "", t.end) + "</div>") +
       (meta.durMs ? '<span class="trim">' + E(sndTrimText(meta)) + "</span>" : "") +
       '<label class="vol"><span><span>Volume</span><b>' + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-vol="' + i + '"></label>' +
       '<div class="kv"><span>Faixa</span><span><b>' + (S.prefs.audioTrack === "auto" ? "Automática" : "A" + S.prefs.audioTrack) + '</b> <span style="color:var(--muted)">· ' + (S.prefs.audioTrack === "auto" ? "abaixo do áudio do vídeo" : "desce se ocupada") + "</span></span></div></div>";
@@ -120,6 +165,7 @@ function detail() {
     '<section class="sec"><h3>Tecla</h3><div class="row2">' + keyBtn(p.id) + "</div>" +
     '<p class="hint" style="margin:0">Funciona com o Premiere na frente. Digitando num campo, a tecla digita normal.</p>' +
     '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' +
+    secBox(p.id) +
     '<section class="sec"><h3>Som junto' + (Date.now() - (ui.savedAt || 0) < 1600 ? '<span class="saved">' + FD.svg("M5 12.5l4.5 4.5L19 7.5", 11) + "Salvo</span>" : "") + "</h3>" + snd + '<button class="btn ghost" data-act="addsound">' + (sounds.length ? "Adicionar variação (sorteada a cada uso)" : "Anexar som") + "</button></section></div>";
 }
 
@@ -140,16 +186,24 @@ const isFav = (s) => S.favorites[s.id] != null;
 function sndSort(L) { const u = (s) => (S.uses[s.id] && S.uses[s.id].n) || 0; return L.slice().sort((a, b) => (isFav(b) - isFav(a)) || (u(b) - u(a)) || FD.cmp(a.name, b.name)); }
 function starBtn(s) { const f = isFav(s); return '<button class="star' + (f ? " on" : "") + '" data-fav="' + E(s.id) + '" aria-label="' + (f ? "Tirar dos favoritos" : "Favoritar") + '" title="' + (f ? "Tirar dos favoritos" : "Favoritar: fica no topo") + '">' + FD.svg(FD.icon.star, 15) + "</button>"; }
 function sndPlayBtn(s, cls, size) { const t = sndTrim(s); return '<button class="' + cls + '" data-play="' + E(s.path) + '" data-start="' + t.start + '" data-end="' + t.end + '" data-db="' + sndDb(s) + '" aria-label="Tocar ou pausar (Espaço)">' + FD.playIcon(size) + "</button>"; }
-// onda; no modo manual ganha as agulhas de início e fim para arrastar
+// onda; no editor ganha os quadradinhos de fade nas pontas, e no modo manual as agulhas de início e fim
 function sndWave(s, n, edit) {
   const t = sndTrim(s), man = edit && t.mode === "manual" && s.durMs > 0, a = man ? 0 : t.start, b = man ? 0 : t.end, cls = s.status === "check" && t.mode === "auto" ? "r" : "";
-  const w = '<div class="wave" data-wave="' + E(s.path) + '" data-n="' + n + '" data-start="' + a + '" data-end="' + b + '" data-cls="' + cls + '">' + waveNow(s.path, n, a, cls, b) + "</div>";
-  if (!man) return w;
-  const pin = (t.start / s.durMs) * 100, pout = t.end ? (t.end / s.durMs) * 100 : 100;
-  return '<div class="wedit" data-edit="' + E(s.path) + '" data-dur="' + s.durMs + '" style="--in:' + pin.toFixed(2) + "%;--out:" + pout.toFixed(2) + '%">' + w +
-    '<span class="shade a"></span><span class="shade b"></span><span class="hd hin" data-h="in" title="Início · arraste (ou I tocando)"></span><span class="hd hout" data-h="out" title="Fim · arraste (ou O tocando)"></span></div>';
+  const w = '<div class="wave" draggable="false" data-wave="' + E(s.path) + '" data-n="' + n + '" data-start="' + a + '" data-end="' + b + '" data-cls="' + cls + '">' + waveNow(s.path, n, a, cls, b) + "</div>";
+  if (!edit || !(s.durMs > 0)) return w;
+  const dur = s.durMs, f = FD.fadesOf(S.soundMeta[s.path]), pc = (ms) => ((ms / dur) * 100).toFixed(2) + "%";
+  const pin = t.start, pout = t.end || dur;
+  return '<div class="wedit' + (man ? " man" : "") + '" data-edit="' + E(s.path) + '" data-dur="' + dur + '" style="--in:' + pc(pin) + ";--out:" + pc(pout) + ";--fi:" + pc(f.fi) + ";--fo:" + pc(f.fo) + '">' + w +
+    (man ? '<span class="shade a"></span><span class="shade b"></span>' : "") +
+    '<span class="fdz fi"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 100L100 0"/></svg></span><span class="fdz fo"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 0L100 100"/></svg></span>' +
+    '<span class="fh fhi' + (f.fi ? " on" : "") + '" data-f="in" title="Fade in · arraste (duplo clique zera)"></span><span class="fh fho' + (f.fo ? " on" : "") + '" data-f="out" title="Fade out · arraste (duplo clique zera)"></span>' +
+    (man ? '<span class="hd hin" data-h="in" title="Início · arraste (ou I tocando)"></span><span class="hd hout" data-h="out" title="Fim · arraste (ou O tocando)"></span>' : "") + "</div>";
 }
 function sndTrimText(s) {
+  const f = FD.fadesOf(S.soundMeta[s.path]), fl = [f.fi && "fade in " + Math.round(f.fi) + " ms", f.fo && "fade out " + Math.round(f.fo) + " ms"].filter(Boolean).join(" · ");
+  return sndTrimBase(s) + (fl ? " · " + fl : "");
+}
+function sndTrimBase(s) {
   const t = sndTrim(s), sec = (ms) => (ms / 1000).toFixed(2).replace(".", ",") + " s";
   if (t.mode === "off") return "Toca do começo ao fim, sem cortar nada";
   if (t.mode === "manual") return "Começa em " + sec(t.start) + " · termina " + (t.end ? "em " + sec(t.end) : "no fim");
@@ -177,6 +231,24 @@ function sndRow(s, i) {
     '<button class="vpill' + (own ? " own" : "") + '" data-vpill="' + E(s.path) + '" title="Volume · role a roda do mouse para ajustar">' + FD.db(sndDb(s)) + "</button></div>" +
     (on ? sndInline(s) : "");
 }
+// lista (padrão) ou ícones, como no painel Projeto do Premiere: só a onda e o nome
+const sView = () => S.prefs.soundView || "list";
+function viewSeg() {
+  const v = sView(), b = (k, d, t) => '<button class="' + (v === k ? "on" : "") + '" data-sview="' + k + '" title="' + t + '" aria-label="' + t + '">' + FD.svg(d, 15) + "</button>";
+  return '<div class="vseg" role="group" aria-label="Visualização">' + b("list", "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01", "Lista") +
+    b("grid", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", "Ícones pequenos") + b("gridl", "M4 4h16v7H4zM4 13h16v7H4z", "Ícones grandes") + "</div>";
+}
+function sndList(L) {
+  const v = sView();
+  if (v === "list") return L.map(sndRow).join("");
+  return '<div class="tiles ' + v + '">' + L.map(sndTile).join("") + "</div>";
+}
+function sndTile(s, i) {
+  const on = ui.ssel === s.path, fav = isFav(s), big = sView() === "gridl";
+  return '<div class="tile' + (ui.anim && i < 40 ? " in" : "") + (on ? " on" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 40) * 14 + 'ms">' +
+    '<div class="tw">' + sndWave(s, big ? 90 : 56, false) + sndPlayBtn(s, "pl tpl", 12) + (fav ? '<span class="tfav">' + FD.svg(FD.icon.star, 11) + "</span>" : "") + "</div>" +
+    '<span class="tn"><b title="' + E(s.name) + '">' + E(s.name) + "</b><small>" + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</small></span></div>";
+}
 // controles do som dentro da lista (aparecem quando a janela está estreita e o painel da direita some)
 function sndInline(s) {
   return '<div class="sx' + FA() + '">' + sndEditor(s, 96) + '<div class="row2"><button class="btn" data-act="insertsound">Inserir na agulha</button></div></div>';
@@ -189,11 +261,11 @@ function viewSons() {
   if (!roots.length) body = '<div class="empty">Escolha a pasta onde ficam seus efeitos sonoros. As subpastas viram pastas aqui, como os bins do Premiere.</div>';
   else if (ui.sfilter) {
     const L = sndSort(S.sounds.filter((s) => FD.trimMode(S.soundMeta[s.path]) === "auto" && (s.status === "check" || s.status === "error")));
-    body = L.length ? L.map(sndRow).join("") : '<div class="empty">Nada para conferir.</div>';
+    body = L.length ? sndList(L) : '<div class="empty">Nada para conferir.</div>';
     crumbs = '<span class="crumb on">Para conferir</span>';
   } else if (q) {
     const L = sndSort(S.sounds.filter((s) => FD.norm(s.name).includes(q) || FD.norm(s.folder.join(" ")).includes(q)));
-    body = L.length ? L.slice(0, 300).map(sndRow).join("") : '<div class="empty">Nenhum som com “' + E(ui.sq) + "”.</div>";
+    body = L.length ? sndList(L.slice(0, 300)) : '<div class="empty">Nenhum som com “' + E(ui.sq) + "”.</div>";
     crumbs = '<span class="crumb on">' + L.length + " resultado" + (L.length === 1 ? "" : "s") + "</span>";
   } else {
     // pastas e sons do lugar onde você está
@@ -212,7 +284,7 @@ function viewSons() {
     const tiles = Array.from(bins.values()).sort((a, b) => FD.cmp(a.name, b.name)).map((b, i) =>
       '<button class="bin' + (ui.anim ? " in" : "") + '" data-sdir="' + E(b.go) + '" style="animation-delay:' + Math.min(i, 18) * 22 + 'ms">' + FD.svg("M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z", 20) +
       "<span><b>" + E(b.name) + "</b><small>" + b.n + (b.n === 1 ? " som" : " sons") + "</small></span></button>").join("");
-    body = (tiles ? '<div class="bins">' + tiles + "</div>" : "") + files.map(sndRow).join("") + (!tiles && !files.length ? '<div class="empty">Pasta vazia.</div>' : "");
+    body = (tiles ? '<div class="bins">' + tiles + "</div>" : "") + (files.length ? sndList(files) : "") + (!tiles && !files.length ? '<div class="empty">Pasta vazia.</div>' : "");
     // caminho: Sons › SFX › Impactos
     const parts = [];
     if (roots.length > 1) parts.push(['{"top":1}', "Sons"]);
@@ -225,7 +297,7 @@ function viewSons() {
     '<div class="folders">' + folders + '<button class="btn" data-act="addfolder">' + (roots.length ? "Adicionar pasta" : "Escolher a pasta de sons") + "</button>" +
     (roots.length ? '<button class="btn" data-act="importfolder"' + (S.importing ? " disabled" : "") + ">" + (S.importing ? "Importando… " + S.importing.done + "/" + S.importing.total : "Importar no Premiere") + "</button>" : "") + "</div>" +
     (S.sounds.length ? '<div class="sstat"><span>' + S.sounds.length + " sons</span><span>" + st.trim + " com silêncio cortado</span>" + (st.check ? '<button class="sfil' + (ui.sfilter ? " on" : "") + '" data-sfilter="1">' + (ui.sfilter ? "Mostrar todos" : st.check + " para conferir") + "</button>" : "") + (st.wait ? "<span>" + st.wait + " analisando…</span>" : "") + "</div>" : "") +
-    (roots.length ? '<div class="sbar"><nav class="crumbs" aria-label="Pasta atual">' + crumbs + '</nav><label class="search mini-s">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 15) + '<input id="sq" placeholder="Buscar som…" value="' + E(ui.sq || "") + '" aria-label="Buscar som"></label></div>' : "") +
+    (roots.length ? '<div class="sbar"><nav class="crumbs" aria-label="Pasta atual">' + crumbs + '</nav>' + viewSeg() + '<label class="search mini-s">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 15) + '<input id="sq" placeholder="Buscar som…" value="' + E(ui.sq || "") + '" aria-label="Buscar som"></label></div>' : "") +
     '<div class="scroll slist' + (ui.slide ? " slide-" + ui.slide : "") + '">' + body + "</div></div>";
 }
 
@@ -425,8 +497,11 @@ function render(keepFocus) {
   }
   document.querySelector(".body").classList.toggle("wide", !(ui.tab === "lib" || (ui.tab === "sons" && ui.ssel && soundByPath(ui.ssel))));
   document.querySelector(".body").classList.toggle("sonsmode", ui.tab === "sons");
-  const dsc = $("detail").scrollTop; if (put("detail", detail())) $("detail").scrollTop = dsc;
+  // digitando num campo do painel da direita (nome da seção, frames): não redesenha por baixo
+  const da = document.activeElement, typingDet = da && $("detail").contains(da) && da.tagName === "INPUT" && da.type !== "range";
+  const dsc = $("detail").scrollTop; if (!typingDet && put("detail", detail())) $("detail").scrollTop = dsc;
   drawWaves();
+  const chipOn = ui.lastChip !== ui.chip && document.querySelector(".view .chips .chip.on"); if (chipOn) ui.lastChip = ui.chip; if (chipOn && chipOn.parentNode.scrollWidth > chipOn.parentNode.clientWidth) chipOn.scrollIntoView({ inline: "center", block: "nearest" });
   FD.sync();
   renderCm();
   ui.anim = false;
@@ -445,8 +520,7 @@ document.addEventListener("click", async (e) => {
   const link = e.target.closest("a[data-act]"); if (link) { e.preventDefault(); if (link.dataset.act === "diag") window.fd.reveal(S.log && S.log.find((l) => l.dir) ? S.log.find((l) => l.dir).dir : ""); return; }
   if (ui.cm && !e.target.closest("#cm")) { ui.cm = null; renderCm(); if (e.target.closest("[data-vpill]")) return; }
   const wv = e.target.closest("[data-wave]");
-  if (wv && wv.firstChild) { const r = wv.getBoundingClientRect(), host = wv.closest(".srow,.snd"), pl = host && host.querySelector("[data-play]");
-    FD.seek(wv.dataset.wave, Math.max(0, Math.min(0.999, (e.clientX - r.left) / r.width)), pl ? +pl.dataset.db : S.prefs.volumeDb, pl ? +pl.dataset.end : 0); return; }
+  if (wv && wv.firstChild) return; // tocar/pular na onda: pointerdown (arrastar acompanha o mouse)
   const row = e.target.closest("[data-ssel]");
   if (row && !e.target.closest("button")) { ui.anim = false; ui.ssel = ui.ssel === row.dataset.ssel ? null : row.dataset.ssel; render(true); return; }
   if (e.target.closest("#status")) { ui.ob = true; render(true); return; }
@@ -464,6 +538,9 @@ document.addEventListener("click", async (e) => {
   if (d.play) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); return FD.toggle(d.play, +d.start, +d.db, +d.end); }
   if (d.vpill) { openCm(d.vpill, b); return; }
   if (d.sfilter) return go(() => { ui.sfilter = !ui.sfilter; ui.sq = ""; });
+  if (d.trf != null && ui.sel) { const n = +d.trf; S.items[ui.sel] = Object.assign(S.items[ui.sel] || {}, { frames: n || null }); render(true); await window.fd.set("item", ui.sel, { frames: n || null }); flashSaved(); return; }
+  if (d.secset != null && ui.sel) { await setSection(ui.sel, secOf(ui.sel) === d.secset ? "" : d.secset); return; }
+  if (d.sview) { setLocal("soundView", d.sview); ui.anim = true; render(true); await window.fd.set("pref", "soundView", d.sview); return; }
   if (d.cm) return cmAct(d.cm);
   if (d.tmode) { const p = d.path; if (ui.cm) { ui.cm = null; renderCm(); } if (d.tmode === "manual") { ui.ssel = p; } await setTrim(p, d.tmode); render(true); return; }
   if (d.svoldef) { await window.fd.set("soundMeta", d.svoldef, { volumeDb: null }); return; }
@@ -478,6 +555,7 @@ document.addEventListener("click", async (e) => {
   if (d.pref) { const key = d.pref, cur = key === "startWithWindows" ? S.startWithWindows : S.prefs[key]; await window.fd.set("pref", key, !cur); toast((cur ? "Desligado: " : "Ligado: ") + b.getAttribute("aria-label")); return; }
   switch (d.act) {
     case "reload": await window.fd.reload(); toast("Presets e sons lidos de novo"); break;
+    case "secnew": ui.secNew = true; render(true); requestAnimationFrame(() => { const i = $("secin"); if (i) i.focus(); }); break;
     case "addsound": ui.pick = { q: "", sel: ui.sel }; ui.anim = true; render(true); requestAnimationFrame(() => { const q = $("pq"); if (q) q.focus(); }); break;
     case "pickclose": ui.pick = null; render(true); break;
     case "pickpc": { const id = ui.pick && ui.pick.sel; ui.pick = null; render(true); const files = await window.fd.pickSounds(); if (!files.length) break; if (id) ui.sel = id; await attachSounds(files); break; }
@@ -537,8 +615,15 @@ document.addEventListener("change", async (e) => {
   const t = e.target;
   if (t.dataset.select) { const v = t.value; await window.fd.set("pref", t.dataset.select, t.dataset.select === "audioTrack" && v !== "auto" ? +v : v); return; }
   if (t.dataset.num) { await window.fd.set("pref", t.dataset.num, parseFloat(t.value) || 0); return; }
+  if (t.classList.contains("trn") && ui.sel) { const n = Math.max(0, Math.min(600, Math.round(+t.value || 0))); S.items[ui.sel] = Object.assign(S.items[ui.sel] || {}, { frames: n || null }); await window.fd.set("item", ui.sel, { frames: n || null }); flashSaved(); return; }
 
 });
+document.addEventListener("keydown", (e) => {
+  if (e.target.id !== "secin") return;
+  if (e.key === "Enter") { e.preventDefault(); const v = e.target.value; if (v.trim()) setSection(ui.sel, v); else { ui.secNew = false; render(true); } }
+  if (e.key === "Escape") { e.preventDefault(); ui.secNew = false; render(true); }
+});
+document.addEventListener("focusout", (e) => { if (e.target.id === "secin" && ui.secNew) { const v = e.target.value; if (v.trim()) setSection(ui.sel, v); else { ui.secNew = false; render(true); } } });
 // gravando a tecla de um item
 document.addEventListener("keydown", async (e) => {
   if (!ui.capture) return;
@@ -638,6 +723,51 @@ document.addEventListener("pointerdown", (e) => {
   };
   h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
 });
+// quadradinhos de fade: arrastar para dentro aumenta o fade (in a partir do início, out a partir do fim)
+document.addEventListener("pointerdown", (e) => {
+  const h = e.target.closest(".fh"); if (!h) return;
+  e.preventDefault(); e.stopPropagation();
+  const ed = h.closest(".wedit"), wv = ed.querySelector(".wave"), dur = +ed.dataset.dur, s = soundByPath(ed.dataset.edit); if (!s || !dur) return;
+  const t = sndTrim(s), a = t.start, b = t.end || dur, f = FD.fadesOf(S.soundMeta[s.path]); let fi = f.fi, fo = f.fo;
+  try { h.setPointerCapture(e.pointerId); } catch (x) {}
+  ed.classList.add("fdrag"); h.classList.add("grab", "on");
+  const move = (ev) => {
+    const r = wv.getBoundingClientRect(), ms = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * dur, room = Math.max(0, b - a - 10);
+    if (h.dataset.f === "in") fi = Math.round(Math.max(0, Math.min(ms - a, room - fo))); else fo = Math.round(Math.max(0, Math.min(b - ms, room - fi)));
+    if (fi < 8) fi = 0; if (fo < 8) fo = 0;
+    ed.style.setProperty("--fi", ((fi / dur) * 100).toFixed(2) + "%"); ed.style.setProperty("--fo", ((fo / dur) * 100).toFixed(2) + "%");
+    const tr = ed.parentNode && ed.parentNode.querySelector(".trim"); if (tr) tr.textContent = sndTrimBase(s) + [fi && " · fade in " + fi + " ms", fo && " · fade out " + fo + " ms"].filter(Boolean).join("");
+  };
+  const up = () => {
+    h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
+    ed.classList.remove("fdrag"); h.classList.remove("grab");
+    const patch = h.dataset.f === "in" ? { fadeInMs: fi || null } : { fadeOutMs: fo || null };
+    S.soundMeta[s.path] = Object.assign(S.soundMeta[s.path] || {}, patch); FD.usePrefs(S); // já vale na prévia, antes do app confirmar
+    window.fd.set("soundMeta", s.path, patch);
+  };
+  h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+});
+document.addEventListener("dblclick", (e) => {
+  const h = e.target.closest(".fh"); if (!h) return;
+  const ed = h.closest(".wedit"); window.fd.set("soundMeta", ed.dataset.edit, h.dataset.f === "in" ? { fadeInMs: null } : { fadeOutMs: null });
+});
+// tocar a partir do ponto e arrastar: a agulha e o som acompanham o mouse
+document.addEventListener("pointerdown", (e) => {
+  const wv = e.target.closest("[data-wave]"); if (!wv || !wv.firstChild || e.button !== 0 || e.target.closest(".hd,.fh")) return;
+  e.preventDefault();
+  const host = wv.closest(".srow,.snd,.sdet,.dwrap,.tile"), pl = host && host.querySelector('[data-play="' + CSS.escape(wv.dataset.wave) + '"]');
+  const db = pl ? +pl.dataset.db : S.prefs.volumeDb, end = pl ? +pl.dataset.end : 0, file = wv.dataset.wave;
+  const frac = (ev) => { const r = wv.getBoundingClientRect(); return Math.max(0, Math.min(0.999, (ev.clientX - r.left) / r.width)); };
+  FD.seek(file, frac(e), db, end);
+  try { wv.setPointerCapture(e.pointerId); } catch (x) {}
+  wv.classList.add("scrub"); ui.scrub = true;
+  const move = (ev) => { const P = FD.play, f = frac(ev); wv.style.setProperty("--h", (f * 100).toFixed(2) + "%"); if (P.a && P.file === file && P.a.duration) { P.a.currentTime = f * P.a.duration; if (P.end && P.a.currentTime >= P.end) P.end = 0; wv.style.setProperty("--p", (f * 100).toFixed(2) + "%"); } };
+  const up = () => { ui.scrub = false; wv.classList.remove("scrub"); wv.removeEventListener("pointermove", move); wv.removeEventListener("pointerup", up); wv.removeEventListener("pointercancel", up); };
+  wv.addEventListener("pointermove", move); wv.addEventListener("pointerup", up); wv.addEventListener("pointercancel", up);
+});
+// linha fraquinha mostrando onde vai tocar
+document.addEventListener("mousemove", (e) => { const wv = e.target.closest && e.target.closest("[data-wave]"); if (wv) { const r = wv.getBoundingClientRect(); wv.style.setProperty("--h", (Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 100).toFixed(2) + "%"); } });
+document.addEventListener("dragstart", (e) => { if (ui.scrub) { e.preventDefault(); e.stopPropagation(); } }, true);
 // teclado na aba Sons: Espaço toca/pausa, setas trocam de som, I e O marcam início e fim tocando
 const typing = () => { const a = document.activeElement; return !!a && ((a.tagName === "INPUT" && a.type !== "range") || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable); };
 const sonsKeys = () => ui.tab === "sons" && !ui.capture && !ui.ob;
@@ -649,22 +779,24 @@ document.addEventListener("keydown", (e) => {
     if (typing()) return;
     e.preventDefault(); if (e.repeat) return;
     let s = (ui.ssel && soundByPath(ui.ssel)) || (FD.play.file && soundByPath(FD.play.file));
-    if (!s) { const r = $("main").querySelector(".srow"); s = r && soundByPath(r.dataset.ssel); if (s) { ui.ssel = s.path; render(true); } }
+    if (!s) { const r = $("main").querySelector(".srow,.tile"); s = r && soundByPath(r.dataset.ssel); if (s) { ui.ssel = s.path; render(true); } }
     if (!s) return;
     const t = sndTrim(s); FD.toggle(s.path, t.start, sndDb(s), t.end);
-    const b = document.querySelector('.srow.on .pl'); if (b) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }
+    const b = document.querySelector('.srow.on .pl,.tile.on .tpl'); if (b) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }
     return;
   }
   if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) {
     if (ae && ae.type === "range") return;
     if (typing() && !(ae.id === "sq" && (e.key === "ArrowDown" || e.key === "ArrowUp"))) return;
-    const rows = Array.from($("main").querySelectorAll(".srow")); if (!rows.length) return;
+    const rows = Array.from($("main").querySelectorAll(".srow,.tile")); if (!rows.length) return;
     e.preventDefault();
-    const dir = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+    // nos ícones: ←→ andam um, ↑↓ andam uma fileira
+    const cols = rows[0].classList.contains("tile") ? Math.max(1, rows.filter((r) => r.offsetTop === rows[0].offsetTop).length) : 1;
+    const dir = (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1) * (cols > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp") ? cols : 1);
     let i = rows.findIndex((r) => r.dataset.ssel === ui.ssel);
     i = i < 0 ? (dir > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + dir));
     const np = rows[i].dataset.ssel;
-    if (np !== ui.ssel) { FD.stop(); ui.ssel = np; if (ui.cm) { ui.cm = null; renderCm(); } render(true); const r = $("main").querySelector(".srow.on"); if (r) r.scrollIntoView({ block: "nearest" }); }
+    if (np !== ui.ssel) { FD.stop(); ui.ssel = np; if (ui.cm) { ui.cm = null; renderCm(); } render(true); const r = $("main").querySelector(".srow.on,.tile.on"); if (r) r.scrollIntoView({ block: "nearest" }); }
     return;
   }
   const k = e.key.toLowerCase();
