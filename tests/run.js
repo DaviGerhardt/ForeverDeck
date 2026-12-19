@@ -117,102 +117,84 @@ t("teclas: nomes, códigos do Windows, migração e aviso do que a tecla fazia n
   assert.deepStrictEqual(l.map((x) => x.combo), ["2", "Shift+Espaço"]);
   assert.strictEqual(kys.pretty(l[0].cmd), "Câmera 2 do multicam");
 });
-// ---------- simulação do Premiere: nenhuma tecla que apaga, nunca ----------
+// ---------- aplicar: o app prepara e chama uma macro só no ajudante ----------
 const { Applier } = require(path.join(app, "apply"));
 function fakeRun(scn) {
   const sent = [];
-  let focused = false, lastCombo = "", dragged = false;
   const helper = { cmd: async (c, a) => {
     a = a || {}; sent.push({ c, a });
-    if (c === "keys") lastCombo = a.combo;
-    if (c === "drag") dragged = true;
-    if (c === "guard") return { why: (scn.dialog && scn.dialog({ dragged })) ? "tem uma janela aberta no Premiere (diálogo)" : null };
     if (c === "cursor") return { x: 5, y: 5 };
     if (c === "premiere") return { found: true, hwnd: "1", x: 0, y: 0, w: 1920, h: 1080 };
-    if (c === "locate" && a.before === a.after) { if (lastCombo === "shift+5") return { panel: scn.noEc ? [100, 100, 500, 700] : [520, 100, 900, 700] }; return { panel: [100, 100, 500, 700] }; }
-    if (c === "locate") return { panel: [100, 100, 500, 700], bands: [{ y0: 185, y1: 195, y: 190, x0: 110, x1: 300 }, { y0: 205, y1: 215, y: 210, x0: 120, x1: 300 }] };
-    if (c === "click") { if (a.count === 1) focused = scn.focus(a); return {}; }
-    if (c === "cmp") {
-      if (a.key === "pre") return { n: focused ? 12 : 0, box: focused ? [0, 0, 30, 3] : null };
-      if (a.key === "blink") return { n: 0 };
-      if (a.key === "field") return { n: scn.textShows ? 80 : 0 };
-      if (a.key === "clr") return { n: 40 };
-    }
+    if (c === "macro") return scn.macro ? scn.macro(a) : { ok: true, ms: 300, steps: [], fx: [630, 84, 919, 620], ec: [12, 84, 625, 622], syo: 52 };
     return {};
   } };
   let calls = 0;
-  const bridge = { call: async (fn) => { if (fn === "fd_target") return { ok: true, name: "c", track: "V1", comps: 2, keys: 0, sig: "a", start: 1 }; calls++; const ch = typeof scn.changes === "function" ? scn.changes(calls) : scn.changes; return { ok: true, comps: 2, keys: ch ? 3 : 0, sig: ch ? "b" : "a" }; } };
-  const config = { data: { prefs: JSON.parse(JSON.stringify(Config.DEFAULTS.prefs)) }, save() {} };
+  const bridge = { call: async (fn) => {
+    if (fn === "fd_target") return scn.noTarget ? { ok: false, err: "Não há clipe na agulha." } : { ok: true, name: "c", track: "V1", comps: 2, keys: 0, sig: "a", start: 1 };
+    calls++; const ch = typeof scn.changes === "function" ? scn.changes(calls) : scn.changes; return { ok: true, comps: 2, keys: ch ? 3 : 0, sig: ch ? "b" : "a" };
+  } };
+  const config = { data: { prefs: JSON.parse(JSON.stringify(Config.DEFAULTS.prefs)) }, saved: 0, save() { this.saved++; } };
   const ap = new Applier({ helper, bridge, config, screen: { getDisplayNearestPoint: () => ({ scaleFactor: 1 }), screenToDipPoint: (p) => p }, shotsDir: fs.mkdtempSync(path.join(os.tmpdir(), "fd-shots-")) });
   return { ap, sent, config };
-}
-function noDanger(sent) {
-  for (const x of sent) if (x.c === "keys" && /backspace|delete|del\b/i.test(x.a.combo)) throw new Error("tecla perigosa mandada: " + x.a.combo);
-}
-// só depois de conferir o foco: o índice do último "foco conferido" tem que vir antes de cada ctrl+a/texto/backspace de texto
-function orderOk(sent) {
-  let lastFocus = -1;
-  sent.forEach((x, i) => {
-    if (x.c === "cmp" && (x.a.key === "pre")) lastFocus = i;
-    if (["keys", "text", "textBackspace", "click", "drag"].includes(x.c)) assert.ok(x.a.guard, x.c + " sem a trava do Premiere");
-    if (x.c === "click") assert.notStrictEqual(x.a.count, 2, "duplo clique mandado");
-    if ((x.c === "keys" && /ctrl\+a/.test(x.a.combo)) || x.c === "text" || x.c === "textBackspace") assert.ok(lastFocus >= 0 && lastFocus < i, x.c + " antes de conferir o foco");
-  });
 }
 const preset = lib.presets.find((p) => p.name === "Zoom Teste 120");
 const pr = [];
 pr.push((async () => {
-  // 1) a busca nunca ganha foco: para sem digitar nada
-  const r = fakeRun({ focus: () => false, textShows: false, changes: true });
-  await assert.rejects(r.ap.apply(preset, lib, {}), /parei sem digitar/);
-  noDanger(r.sent);
-  assert.ok(!r.sent.some((x) => x.c === "text" || x.c === "textBackspace" || (x.c === "keys" && /ctrl/.test(x.a.combo))), "digitou sem foco");
-  // 2) foco conferido, mas o texto não aparece na busca: para e não apaga
-  const r2 = fakeRun({ focus: () => true, textShows: false, changes: true });
-  await assert.rejects(r2.ap.apply(preset, lib, {}), /parei por segurança/);
-  noDanger(r2.sent); orderOk(r2.sent);
-  // 3) caminho feliz, preset que só mexe no Movimento: o "clipe mudou" vale como sucesso
-  const r3 = fakeRun({ focus: () => true, textShows: true, changes: true });
-  const ok3 = await r3.ap.apply(preset, lib, {});
-  assert.ok(ok3.ok && !ok3.warn, "deveria aplicar sem aviso: " + ok3.warn);
-  noDanger(r3.sent); orderOk(r3.sent);
-  // 4) posição da busca diferente: acha sozinho e guarda
-  const r4 = fakeRun({ focus: (a) => a.y === 100 + 46, textShows: true, changes: true });
-  await r4.ap.apply(preset, lib, {});
-  assert.deepStrictEqual(r4.config.data.prefs.searchClick, { x: 60, y: 46 });
-  // 5) clipe não mudou: aviso, não erro
-  const r5 = fakeRun({ focus: () => true, textShows: true, changes: false });
+  // 1) caminho feliz: uma macro só, com a linha certa e o modo Effect Controls; posições guardadas
+  const r = fakeRun({ changes: true });
+  const ok = await r.ap.apply(preset, lib, {});
+  const m = r.sent.filter((x) => x.c === "macro");
+  assert.strictEqual(m.length, 1, "uma macro só");
+  assert.strictEqual(m[0].a.mode, "ec"); assert.strictEqual(m[0].a.name, preset.name); assert.strictEqual(m[0].a.hwnd, "1");
+  assert.strictEqual(m[0].a.idx, visibleRows(lib, preset.name).findIndex((x) => x.id === preset.id));
+  assert.ok(ok.ok && !ok.warn, "deveria aplicar sem aviso: " + ok.warn);
+  assert.deepStrictEqual(r.config.data.prefs.layout.fx, [630, 84, 919, 620]);
+  assert.deepStrictEqual(r.config.data.prefs.searchClick, { x: 60, y: 52 });
+  assert.ok(!r.sent.some((x) => ["keys", "text", "textBackspace", "click", "drag"].includes(x.c)), "o app não manda tecla nem clique solto");
+  // 2) segunda vez: manda as posições guardadas para a macro não procurar de novo
+  await r.ap.apply(preset, lib, {});
+  const m2 = r.sent.filter((x) => x.c === "macro")[1];
+  assert.deepStrictEqual(m2.a.fx, [630, 84, 919, 620]); assert.deepStrictEqual(m2.a.ec, [12, 84, 625, 622]); assert.strictEqual(m2.a.syo, 52);
+  // 3) a macro parou (ex.: diálogo aberto): vira erro com a mensagem dela
+  const r3 = fakeRun({ macro: () => ({ ok: false, stage: "start", error: "PAROU: tem uma janela aberta no Premiere (diálogo)", steps: [] }) });
+  await assert.rejects(r3.ap.apply(preset, lib, {}), /diálogo/);
+  // 4) sem Effect Controls: erro e esquece as posições guardadas
+  const r4 = fakeRun({ macro: () => ({ ok: false, stage: "ec", error: "O painel Effect Controls precisa estar aberto", steps: [] }) });
+  r4.config.data.prefs.layout = { win: "1920x1080", fx: [1, 1, 2, 2], ec: [3, 3, 4, 4] };
+  await assert.rejects(r4.ap.apply(preset, lib, {}), /Effect Controls/);
+  assert.strictEqual(r4.config.data.prefs.layout, null);
+  // 5) clipe não mudou: aviso, não erro, e nada de tentar de novo
+  const r5 = fakeRun({ changes: false });
   const ok5 = await r5.ap.apply(preset, lib, {});
   assert.ok(ok5.ok && /confirmar/.test(ok5.warn));
-  assert.strictEqual(r5.sent.filter((x) => x.c === "drag").length, 1, "tentou de novo de outro jeito sozinho");
-  // 6) sempre arrasta para o Effect Controls (o painel da direita no teste), nunca duplo clique
-  const r6 = fakeRun({ focus: () => true, textShows: true, changes: true });
-  const ok6 = await r6.ap.apply(preset, lib, {});
-  const d6 = r6.sent.find((x) => x.c === "drag");
-  assert.ok(ok6.ok && d6 && d6.a.x2 >= 520 && d6.a.x2 <= 900, "não arrastou para o Effect Controls");
-  noDanger(r6.sent); orderOk(r6.sent);
-  // 9) diálogo já aberto no Premiere (ex.: Preset Properties): nenhuma tecla, nenhum clique
-  const r9 = fakeRun({ focus: () => true, textShows: true, changes: true, dialog: () => true });
-  await assert.rejects(r9.ap.apply(preset, lib, {}), /Parei sem mexer/);
-  assert.ok(!r9.sent.some((x) => ["keys", "text", "textBackspace", "click", "drag"].includes(x.c)), "mexeu no Premiere com diálogo aberto");
-  // 10) um diálogo aparece depois de soltar o preset: não limpa a busca (nada de Ctrl+A/apagar no diálogo)
-  const r10 = fakeRun({ focus: () => true, textShows: true, changes: true, dialog: (st) => st.dragged });
-  await assert.rejects(r10.ap.apply(preset, lib, {}), /Cancelar/);
-  const di = r10.sent.findIndex((x) => x.c === "drag");
-  assert.ok(!r10.sent.slice(di + 1).some((x) => ["keys", "text", "textBackspace", "click", "drag"].includes(x.c)), "mexeu depois do diálogo aparecer");
-  // 11) Effect Controls fechado: para antes de clicar na busca ou digitar
-  const r11 = fakeRun({ focus: () => true, textShows: true, changes: true, noEc: true });
-  await assert.rejects(r11.ap.apply(preset, lib, {}), /Effect Controls/);
-  assert.ok(!r11.sent.some((x) => ["text", "textBackspace", "click", "drag"].includes(x.c)), "seguiu sem o Effect Controls");
-  // 7) som não pode ser preparado: para antes de tocar no Premiere (nenhum clique, nenhuma tecla)
-  const r7 = fakeRun({ focus: () => true, textShows: true, changes: true });
+  assert.strictEqual(r5.sent.filter((x) => x.c === "macro").length, 1, "tentou de novo sozinho");
+  // 6) sem clipe: para antes de mexer no Premiere
+  const r6 = fakeRun({ noTarget: true });
+  await assert.rejects(r6.ap.apply(preset, lib, {}), /clipe/);
+  assert.ok(!r6.sent.some((x) => x.c === "macro" || x.c === "focus"));
+  // 7) som não pode ser preparado: nenhuma macro
+  const r7 = fakeRun({ changes: true });
   await assert.rejects(r7.ap.apply(preset, lib, { prepare: async () => { throw new Error("Não apliquei nada: faixa"); } }), /Não apliquei nada/);
-  assert.ok(!r7.sent.some((x) => x.c === "click" || x.c === "keys" || x.c === "text" || x.c === "drag"), "mexeu no Premiere mesmo sem o som");
-  // 8) som preparado antes do primeiro clique
-  const r8 = fakeRun({ focus: () => true, textShows: true, changes: true }); let at = -1;
-  await r8.ap.apply(preset, lib, { prepare: async () => { at = r8.sent.length; } });
-  assert.ok(at >= 0 && !r8.sent.slice(0, at).some((x) => x.c === "click"));
-  console.log("ok - simulação: nenhuma tecla que apaga, trava de diálogo, sem duplo clique, arrasta para o Effect Controls");
+  assert.ok(!r7.sent.some((x) => x.c === "macro"));
+  // 8) tamanho da janela mudou: não usa as posições guardadas
+  const r8 = fakeRun({ changes: true });
+  r8.config.data.prefs.layout = { win: "1280x720", fx: [1, 1, 2, 2], ec: [3, 3, 4, 4] };
+  await r8.ap.apply(preset, lib, {});
+  assert.ok(!r8.sent.find((x) => x.c === "macro").a.fx);
+  console.log("ok - aplicar: uma macro só, posições guardadas, para em diálogo/sem Effect Controls/sem clipe");
   n++;
 })());
+// o ajudante: trava e macro no código (Backspace/Delete bloqueados, trava em todo comando de entrada)
+(() => {
+  const cs = fs.readFileSync(path.join(__dirname, "..", "helper", "Helper.cs"), "utf8");
+  assert.ok(/tecla bloqueada por segurança/.test(cs));
+  for (const c of ["keys", "text", "textBackspace", "click", "drag"]) assert.ok(new RegExp('case "' + c + '": Guarded\\(').test(cs), c + " sem trava");
+  const mac = cs.slice(cs.indexOf("static class Macro"));
+  assert.ok(!/count:\s*2|MouseBtn\(0x02\); Program\.MouseBtn\(0x04\); Program\.MouseBtn\(0x02\)/.test(mac), "duplo clique na macro");
+  const calls = (mac.match(/Program\.(Keys|TypeText|TextBackspace)\(/g) || []).length;
+  const guards = (mac.match(/G\("?[a-z]+"?\); Program\.(Keys|TypeText|TextBackspace)\(/g) || []).length;
+  assert.strictEqual(calls, guards, "tecla na macro sem trava logo antes");
+  console.log("ok - ajudante: trava antes de cada tecla da macro, sem duplo clique");
+  n++;
+})();
 Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.message); process.exit(1); });

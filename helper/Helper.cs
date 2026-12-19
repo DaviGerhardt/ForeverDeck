@@ -54,6 +54,7 @@ static class W {
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
 }
 
@@ -235,8 +236,8 @@ static class Program {
         }
     }
 
-    static string S(Dictionary<string, object> r, string k, string d = "") { object v; return r.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : d; }
-    static int I(Dictionary<string, object> r, string k, int d = 0) { object v; return r.TryGetValue(k, out v) && v != null ? Convert.ToInt32(v) : d; }
+    public static string S(Dictionary<string, object> r, string k, string d = "") { object v; return r.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : d; }
+    public static int I(Dictionary<string, object> r, string k, int d = 0) { object v; return r.TryGetValue(k, out v) && v != null ? Convert.ToInt32(v) : d; }
 
     static Dictionary<string, object> Run(Dictionary<string, object> r) {
         var o = new Dictionary<string, object>();
@@ -261,6 +262,7 @@ static class Program {
             case "locate": Locate(r, o); break;
             case "snap": Snap(r); break;
             case "cmp": Cmp(r, o); break;
+            case "macro": Macro.Run(r, o); break;
             default: throw new Exception("comando desconhecido");
         }
         return o;
@@ -288,7 +290,7 @@ static class Program {
     // Trava antes de cada tecla ou clique mandado ao Premiere: a janela principal dele tem que estar na frente,
     // ativa (sem diálogo aberto por cima, como "Preset Properties"), sem menu aberto, e o ponto do clique
     // tem que cair nela mesma. Se qualquer coisa não bater, nada é mandado.
-    static string Guard(string hs, int x, int y) {
+    public static string Guard(string hs, int x, int y) {
         long hv; if (!long.TryParse(hs, out hv) || hv == 0) return "janela do Premiere desconhecida";
         IntPtr main = new IntPtr(hv);
         if (!W.IsWindowVisible(main)) return "o Premiere não está visível";
@@ -346,7 +348,7 @@ static class Program {
         if (k.Length == 1) { char c = k[0]; if (c >= 'a' && c <= 'z') return (ushort)(c - 32); if (c >= '0' && c <= '9') return (ushort)c; return (ushort)(W.VkKeyScan(c) & 0xFF); }
         throw new Exception("tecla desconhecida: " + k);
     }
-    static void Keys(string combo) {
+    public static void Keys(string combo) {
         // confere a combinação inteira antes de mandar qualquer tecla
         foreach (var step in combo.Split(' ')) foreach (var k in step.Split('+')) {
             if (k.Length == 0) continue;
@@ -371,7 +373,7 @@ static class Program {
             Thread.Sleep(25);
         }
     }
-    static void TypeText(string s) {
+    public static void TypeText(string s) {
         var list = new List<W.INPUT>();
         foreach (char c in s) {
             var d = new W.INPUT { type = 1 }; d.u.ki = new W.KEYBDINPUT { wScan = c, dwFlags = 4 };
@@ -381,7 +383,7 @@ static class Program {
         if (list.Count > 0) W.SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(W.INPUT)));
     }
     // Backspace "de texto": chega só como caractere (sem a tecla Backspace de verdade), então só mexe em campo de texto.
-    static void TextBackspace() {
+    public static void TextBackspace() {
         var d = new W.INPUT { type = 1 }; d.u.ki = new W.KEYBDINPUT { wScan = 8, dwFlags = 4 };
         var u = new W.INPUT { type = 1 }; u.u.ki = new W.KEYBDINPUT { wScan = 8, dwFlags = 4 | 2 };
         W.SendInput(2, new[] { d, u }, Marshal.SizeOf(typeof(W.INPUT)));
@@ -396,7 +398,7 @@ static class Program {
     }
 
     // ---------- mouse ----------
-    static void MouseBtn(uint flag) { var i = new W.INPUT { type = 0 }; i.u.mi = new W.MOUSEINPUT { dwFlags = flag }; W.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(W.INPUT))); }
+    public static void MouseBtn(uint flag) { var i = new W.INPUT { type = 0 }; i.u.mi = new W.MOUSEINPUT { dwFlags = flag }; W.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(W.INPUT))); }
     static void Click(int x, int y, int count) {
         W.SetCursorPos(x, y); Thread.Sleep(30);
         for (int i = 0; i < count; i++) { MouseBtn(0x02); MouseBtn(0x04); Thread.Sleep(45); }
@@ -408,7 +410,7 @@ static class Program {
     }
 
     // ---------- tela ----------
-    static Bitmap Grab(int x, int y, int w, int h) {
+    public static Bitmap Grab(int x, int y, int w, int h) {
         var b = new Bitmap(Math.Max(1, w), Math.Max(1, h), PixelFormat.Format24bppRgb);
         using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, new Size(w, h));
         return b;
@@ -416,7 +418,7 @@ static class Program {
     static void Shot(int x, int y, int w, int h, string file) {
         using (var b = Grab(x, y, w, h)) b.Save(file, ImageFormat.Png);
     }
-    static byte[] Pixels(Bitmap b, out int stride) {
+    public static byte[] Pixels(Bitmap b, out int stride) {
         var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
         stride = d.Stride; var buf = new byte[stride * b.Height]; Marshal.Copy(d.Scan0, buf, 0, buf.Length); b.UnlockBits(d); return buf;
     }
@@ -492,5 +494,244 @@ static class Program {
             }
             o["bands"] = bands; o["bg"] = bg;
         }
+    }
+}
+
+// ---------- aplicar preset numa tacada só ----------
+// Tudo aqui dentro, sem idas e voltas com o app e sem pausas fixas: cada passo olha a tela a cada ~10 ms e
+// segue assim que o Premiere respondeu. A posição dos painéis vem guardada da vez anterior e só é procurada
+// de novo se o layout mudou. Toda tecla e todo clique passam pela trava (Program.Guard).
+static class Macro {
+    class Stop : Exception { public string Stage; public Stop(string stage, string msg) : base(msg) { Stage = stage; } }
+    static Stopwatch T; static List<object> Steps; static string Hw;
+    static void St(string s) { Steps.Add(s + " " + T.ElapsedMilliseconds); }
+    static void Chk(string why, string stage) { if (why != null) throw new Stop(stage, "PAROU: " + why); }
+    static void G(string stage) { Chk(Program.Guard(Hw, int.MinValue, 0), stage); }
+    static void GP(int x, int y, string stage) { Chk(Program.Guard(Hw, x, y), stage); }
+
+    static byte[] Px(int x, int y, int w, int h, out int st) { using (var b = Program.Grab(x, y, Math.Max(1, w), Math.Max(1, h))) return Program.Pixels(b, out st); }
+    static bool Blue(byte[] p, int i) { int B = p[i], G = p[i + 1], R = p[i + 2]; return B > 170 && B - R > 90 && G > 70 && G < 200; }
+    static int[] Arr(Dictionary<string, object> r, string k) {
+        object v; if (!r.TryGetValue(k, out v) || v == null) return null;
+        var a = v as System.Collections.ArrayList; if (a == null || a.Count != 4) return null;
+        var o = new int[4]; for (int i = 0; i < 4; i++) o[i] = Convert.ToInt32(a[i]); return o;
+    }
+    static double D(Dictionary<string, object> r, string k, double d) { object v; return r.TryGetValue(k, out v) && v != null ? Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture) : d; }
+    static bool Same(int[] a, int[] b) { if (a == null || b == null) return false; for (int i = 0; i < 4; i++) if (Math.Abs(a[i] - b[i]) > 6) return false; return true; }
+
+    // painel em foco: a borda azul (dois traços horizontais longos alinhados)
+    static int[] FindPanel(W.RECT wr) {
+        int W0 = wr.R - wr.L, H0 = wr.B - wr.T, sb; var pb = Px(wr.L, wr.T, W0, H0, out sb);
+        var segs = new List<int[]>();
+        for (int y = 0; y < H0; y++) {
+            int run = 0, start = 0;
+            for (int x = 0; x <= W0; x++) {
+                bool b = x < W0 && Blue(pb, y * sb + x * 3);
+                if (b) { if (run == 0) start = x; run++; } else { if (run >= 120) segs.Add(new[] { y, start, start + run - 1 }); run = 0; }
+            }
+        }
+        int[] best = null; int bestH = 0;
+        for (int i = 0; i < segs.Count; i++) for (int j = i + 1; j < segs.Count; j++) {
+            var s1 = segs[i]; var s2 = segs[j];
+            if (Math.Abs(s1[1] - s2[1]) <= 4 && Math.Abs(s1[2] - s2[2]) <= 4 && s2[0] - s1[0] > 60 && s2[0] - s1[0] > bestH) { bestH = s2[0] - s1[0]; best = new[] { s1[1], s1[0], s1[2], s2[0] }; }
+        }
+        if (best == null) return null;
+        return new[] { best[0] + 3 + wr.L, best[1] + 3 + wr.T, best[2] - 3 + wr.L, best[3] - 3 + wr.T };
+    }
+    // a borda azul está onde o painel guardado fica? (confere só uma faixa fininha em cima)
+    static bool BorderAt(int[] p) {
+        int x = p[0] - 4, y = p[1] - 7, w = p[2] - p[0] + 8, h = 8, st;
+        var px = Px(x, y, w, h, out st);
+        for (int yy = 0; yy < h; yy++) { int n = 0; for (int xx = 0; xx < w; xx++) if (Blue(px, yy * st + xx * 3)) n++; if (n >= (p[2] - p[0]) * 0.8) return true; }
+        return false;
+    }
+    static bool WaitBorder(int[] p, int ms) {
+        var t = Stopwatch.StartNew();
+        do { if (BorderAt(p)) return true; Thread.Sleep(8); } while (t.ElapsedMilliseconds < ms);
+        return false;
+    }
+    // aperta a tecla do painel e espera a borda azul mudar para ele (ou ficar, se ele já estava em foco)
+    static int[] KeyPanel(string combo, W.RECT wr, int[] notThis, string stage) {
+        var pre = FindPanel(wr);
+        G(stage); Program.Keys(combo);
+        var t = Stopwatch.StartNew(); int[] prev = null;
+        while (t.ElapsedMilliseconds < 700) {
+            Thread.Sleep(12);
+            var p = FindPanel(wr);
+            if (p == null || (notThis != null && Same(p, notThis))) { prev = null; continue; }
+            if (Same(p, pre) && t.ElapsedMilliseconds < 260) continue; // ainda é o painel de antes
+            if (prev != null && Same(prev, p)) return p;
+            prev = p;
+        }
+        return null;
+    }
+
+    static int Diff(byte[] a, byte[] b, int st, int w, int h, int thr) {
+        int n = 0; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * st + x * 3; int A = (a[i] + a[i + 1] + a[i + 2]) / 3, B = (b[i] + b[i + 1] + b[i + 2]) / 3; if (Math.Abs(A - B) > thr) n++; }
+        return n;
+    }
+    // linhas de texto da lista (cada linha = uma faixa de pixels claros)
+    static List<int[]> Bands(byte[] p, int st, int w, int h, int ox, int oy) {
+        long bg = 0; int cnt = 0;
+        for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4) { int i = y * st + x * 3; bg += (p[i] + p[i + 1] + p[i + 2]) / 3; cnt++; }
+        int bgv = cnt > 0 ? (int)(bg / cnt) : 40;
+        var bands = new List<int[]>(); int b0 = -1, minX = int.MaxValue, maxX = -1;
+        for (int y = 0; y <= h; y++) {
+            int lit = 0, lx = int.MaxValue, rx = -1;
+            if (y < h) for (int x = 0; x < w; x++) { int i = y * st + x * 3; int L = (p[i] + p[i + 1] + p[i + 2]) / 3; if (L > bgv + 70) { lit++; if (x < lx) lx = x; if (x > rx) rx = x; } }
+            if (lit > 2) { if (b0 < 0) { b0 = y; minX = lx; maxX = rx; } minX = Math.Min(minX, lx); maxX = Math.Max(maxX, rx); }
+            else if (b0 >= 0) { if (y - b0 >= 4) bands.Add(new[] { b0 + oy, y - 1 + oy, (b0 + y - 1) / 2 + oy, minX + ox, maxX + ox }); b0 = -1; }
+        }
+        return bands;
+    }
+
+    // clica na busca e confere que ela ganhou o foco (a borda do campo acende)
+    static bool FocusField(int sx, int sy, int[] R, int sc4, string stage) {
+        GP(sx, sy, stage);
+        W.SetCursorPos(sx, sy); Thread.Sleep(30); // deixa o "mouse em cima" assentar
+        int st; var pre = Px(R[0], R[1], R[2], R[3], out st);
+        GP(sx, sy, stage);
+        Program.MouseBtn(0x02); Program.MouseBtn(0x04);
+        var t = Stopwatch.StartNew();
+        while (t.ElapsedMilliseconds < 220) {
+            Thread.Sleep(10);
+            var now = Px(R[0], R[1], R[2], R[3], out st);
+            int n = Diff(pre, now, st, R[2], R[3], 40);
+            if (n >= 4 && n < R[2] * R[3] / 2) return true;
+        }
+        // não acendeu: procura o tracinho de digitação piscando (o campo já podia estar com o foco)
+        var b0 = Px(R[0], R[1], R[2], R[3], out st);
+        t.Restart();
+        while (t.ElapsedMilliseconds < 650) {
+            Thread.Sleep(30);
+            var now = Px(R[0], R[1], R[2], R[3], out st);
+            int n = Diff(b0, now, st, R[2], R[3], 40);
+            if (n >= 3 && n < 400 * sc4) return true;
+        }
+        return false;
+    }
+    static int[] FieldRect(int[] fx, int sx, int sy, double sc) {
+        int h = (int)Math.Round(13 * sc);
+        int x0 = Math.Max(fx[0] + 2, sx - (int)Math.Round(50 * sc)), x1 = Math.Min(fx[2] - 2, sx + (int)Math.Round(260 * sc));
+        int y0 = Math.Max(fx[1] + 1, sy - h);
+        return new[] { x0, y0, Math.Max(10, x1 - x0), Math.Min(2 * h, fx[3] - sy + h) };
+    }
+
+    // mouse por SendInput (coordenadas absolutas): o Premiere vê movimento de verdade durante o arrasto
+    static void MoveAbs(int x, int y) {
+        int vx = W.GetSystemMetrics(76), vy = W.GetSystemMetrics(77), vw = W.GetSystemMetrics(78), vh = W.GetSystemMetrics(79);
+        var i = new W.INPUT { type = 0 };
+        i.u.mi = new W.MOUSEINPUT { dx = (int)(((long)(x - vx) * 65535 + (vw - 1) / 2) / Math.Max(1, vw - 1)), dy = (int)(((long)(y - vy) * 65535 + (vh - 1) / 2) / Math.Max(1, vh - 1)), dwFlags = 0x0001 | 0x8000 | 0x4000 };
+        W.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(W.INPUT)));
+    }
+    static void DragFast(int x, int y, int x2, int y2, int sc4) {
+        MoveAbs(x, y); Thread.Sleep(10);
+        Program.MouseBtn(0x02); Thread.Sleep(25);
+        for (int k = 1; k <= 3; k++) { MoveAbs(x + 6 * k * sc4 / 4, y); Thread.Sleep(10); } // passa da distância mínima de arrasto
+        for (int k = 1; k <= 6; k++) { MoveAbs(x + (x2 - x) * k / 6, y + (y2 - y) * k / 6); Thread.Sleep(10); }
+        for (int k = 0; k < 4; k++) { MoveAbs(x2 + (k % 2), y2); Thread.Sleep(14); } // o painel de destino percebe o preset em cima
+        Program.MouseBtn(0x04);
+    }
+
+    public static void Run(Dictionary<string, object> r, Dictionary<string, object> o) {
+        T = Stopwatch.StartNew(); Steps = new List<object>(); o["steps"] = Steps;
+        Hw = Program.S(r, "hwnd");
+        long hv; long.TryParse(Hw, out hv); var main = new IntPtr(hv);
+        string name = Program.S(r, "name"), mode = Program.S(r, "mode", "ec");
+        int idx = Program.I(r, "idx"), minText = Program.I(r, "minText", 10);
+        double sc = D(r, "sc", 1); int sc4 = Math.Max(4, (int)Math.Round(sc * 4));
+        int[] fx = Arr(r, "fx"), ec = Arr(r, "ec");
+        int syo = Program.I(r, "syo", 58), sxo = Program.I(r, "sxo", 60);
+        W.POINT cur; W.GetCursorPos(out cur);
+        bool typed = false; int sx = 0, sy = 0; int[] R = null;
+        try {
+            { var t0 = Stopwatch.StartNew(); string w0; while ((w0 = Program.Guard(Hw, int.MinValue, 0)) != null && t0.ElapsedMilliseconds < 300) Thread.Sleep(10); Chk(w0, "start"); }
+            W.RECT wr; W.GetWindowRect(main, out wr);
+            // 1) painéis: confere os guardados; se o layout mudou, acha de novo
+            bool okc = fx != null && (mode != "ec" || ec != null);
+            if (okc && mode == "ec") { G("ec"); Program.Keys("shift+5"); okc = WaitBorder(ec, 260); }
+            if (okc) { G("fx"); Program.Keys("shift+7"); okc = WaitBorder(fx, 260); }
+            if (!okc) {
+                o["recal"] = true; St("procurando painéis");
+                fx = KeyPanel("shift+7", wr, null, "fx");
+                if (fx == null) throw new Stop("fx", "Não achei o painel Effects. Ele está aberto em alguma aba do Premiere?");
+                if (mode == "ec") {
+                    ec = KeyPanel("shift+5", wr, fx, "ec");
+                    bool overlap = ec != null && !(ec[2] <= fx[0] || ec[0] >= fx[2] || ec[3] <= fx[1] || ec[1] >= fx[3]);
+                    if (ec == null || overlap) throw new Stop("ec", "O painel Effect Controls precisa estar aberto numa moldura separada do Effects (Window > Effect Controls). Parei sem aplicar nada.");
+                    G("fx"); Program.Keys("shift+7");
+                    if (!WaitBorder(fx, 400)) throw new Stop("fx", "O painel Effects não voltou para a frente. Parei sem digitar nada.");
+                }
+            }
+            o["fx"] = fx; if (ec != null) o["ec"] = ec;
+            St("painéis");
+            // 2) busca do painel Effects (a altura guardada primeiro; procura as outras só se precisar)
+            var ys = new List<int> { syo }; foreach (var y in new[] { 58, 52, 64, 46, 70, 40 }) if (y != syo) ys.Add(y);
+            bool focused = false;
+            for (int k = 0; k < ys.Count && !focused; k++) {
+                if (k > 0) { Thread.Sleep(260); G("busca"); }
+                sx = fx[0] + (int)Math.Round(sxo * sc); sy = fx[1] + (int)Math.Round(ys[k] * sc);
+                R = FieldRect(fx, sx, sy, sc);
+                focused = FocusField(sx, sy, R, sc4, "busca");
+                if (focused) o["syo"] = ys[k];
+            }
+            if (!focused) throw new Stop("busca", "Não consegui pôr o cursor na busca do painel Effects, então parei sem digitar nada (seus presets estão seguros). Deixe o painel Effects um pouco maior e tente de novo.");
+            St("busca em foco");
+            // 3) nome na busca
+            int lx = fx[0], ly = sy + (int)Math.Round(14 * sc), lw = fx[2] - fx[0], lh = fx[3] - ly, lst, fst;
+            G("digitar"); Program.Keys("ctrl+a");
+            var listBefore = Px(lx, ly, lw, lh, out lst);
+            var fieldBefore = Px(R[0], R[1], R[2], R[3], out fst);
+            G("digitar"); Program.TypeText(name); typed = true;
+            var t = Stopwatch.StartNew(); bool shown = false; int fn = 0;
+            while (t.ElapsedMilliseconds < 450) { Thread.Sleep(8); fn = Diff(fieldBefore, Px(R[0], R[1], R[2], R[3], out fst), fst, R[2], R[3], 40); if (fn >= minText) { shown = true; break; } }
+            o["textPx"] = fn;
+            if (!shown) { typed = false; throw new Stop("digitar", "O nome não apareceu na busca do painel Effects, então parei por segurança (nada foi apagado). Tente de novo; se repetir, mande a pasta de diagnóstico."); }
+            St("nome digitado");
+            // 4) espera a lista filtrar e ficar parada
+            t.Restart(); List<int[]> bands = null, prev = null; bool ready = false;
+            while (t.ElapsedMilliseconds < 1500) {
+                Thread.Sleep(12);
+                var now = Px(lx, ly, lw, lh, out lst);
+                bool changed = Diff(listBefore, now, lst, lw, lh, 50) > 20;
+                bands = Bands(now, lst, lw, lh, lx, ly);
+                bool stable = prev != null && prev.Count == bands.Count && (bands.Count <= idx || prev[idx][2] == bands[idx][2]);
+                if (bands.Count > idx && stable && (changed || t.ElapsedMilliseconds > 350)) { ready = true; break; }
+                prev = bands;
+            }
+            o["bands"] = bands == null ? 0 : bands.Count;
+            if (!ready) throw new Stop("lista", "Não achei a linha do preset no painel Effects (" + (bands == null ? 0 : bands.Count) + " linhas na tela). Deixe o painel Effects mais alto e tente de novo.");
+            St("lista pronta");
+            var b = bands[idx];
+            int rx = Math.Min(b[4], b[3] + (int)Math.Round(28 * sc)), ry = b[2];
+            int dx, dy;
+            if (mode == "ec") { dx = ec[0] + (ec[2] - ec[0]) * 3 / 10; dy = ec[1] + (ec[3] - ec[1]) * 55 / 100; }
+            else { dx = Program.I(r, "tx"); dy = Program.I(r, "ty"); }
+            o["from"] = new[] { rx, ry }; o["to"] = new[] { dx, dy };
+            // 5) arrasta o preset
+            GP(rx, ry, "arrastar"); GP(dx, dy, "arrastar");
+            DragFast(rx, ry, dx, dy, sc4);
+            St("arrastado");
+            Thread.Sleep(40);
+            string why = Program.Guard(Hw, int.MinValue, 0);
+            if (why != null) { typed = false; throw new Stop("depois", "Depois de soltar o preset apareceu algo no Premiere (" + why + "). Não mexi em mais nada. Se for um diálogo, clique em Cancelar."); }
+            // 6) limpa a busca
+            if (Program.S(r, "clear", "1") != "0") { Clear(sx, sy, R, sc4, o); typed = false; }
+            W.SetCursorPos(cur.X, cur.Y);
+            St("fim");
+            o["ok"] = true;
+        } catch (Stop e) {
+            if (typed) { try { Clear(sx, sy, R, sc4, o); } catch { } }
+            try { W.SetCursorPos(cur.X, cur.Y); } catch { }
+            St("parou: " + e.Stage);
+            o["ok"] = false; o["stage"] = e.Stage; o["error"] = e.Message;
+        }
+        o["ms"] = T.ElapsedMilliseconds;
+    }
+    static void Clear(int sx, int sy, int[] R, int sc4, Dictionary<string, object> o) {
+        if (!FocusField(sx, sy, R, sc4, "limpar")) { o["warn"] = "A busca do painel Effects ficou com o nome do preset (limpe à mão)."; return; }
+        G("limpar"); Program.Keys("ctrl+a");
+        G("limpar"); Program.TextBackspace();
+        St("busca limpa");
     }
 }

@@ -428,7 +428,7 @@ ipcMain.handle("importFolder", async () => {
 // ---------- exportar e importar as configurações ----------
 // Vai: favoritos, atalhos, sons e volumes, o que a busca aprendeu e as preferências.
 // Fica de fora o que é só deste PC (arquivo de presets escolhido, posição da busca, método aprendido).
-const LOCAL_PREFS = ["presetFile", "searchClick", "applyMethod", "skipVersion", "keepShots"];
+const LOCAL_PREFS = ["presetFile", "searchClick", "layout", "applyMethod", "skipVersion", "keepShots"];
 ipcMain.handle("config:export", async () => {
   const r = await dialog.showSaveDialog(dash, { title: "Exportar configurações", defaultPath: path.join(app.getPath("documents"), "ForeverDeck - configurações.json"), filters: [{ name: "Configurações do ForeverDeck", extensions: ["json"] }] });
   if (r.canceled || !r.filePath) return { ok: false };

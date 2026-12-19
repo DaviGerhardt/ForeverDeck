@@ -14,7 +14,8 @@ const DEFAULTS = {
     presetFile: "",           // escolhido à mão (vazio = automático)
     // aprendidos sozinhos (não aparecem na tela):
     applyMethod: "drag-ec",   // só arrastar para o Effect Controls (duplo clique abre o "Preset Properties": nunca)
-    searchClick: { x: 60, y: 58 }, // onde fica a busca do painel Effects (achado e guardado sozinho)
+    searchClick: { x: 60, y: 58 },
+    layout: null,             // onde ficam Effects e Effect Controls (guardado; procura de novo se o layout mudar) // onde fica a busca do painel Effects (achado e guardado sozinho)
     keepShots: false,
     skipVersion: "",          // versão que a pessoa mandou pular
     keysPaused: false,        // "Pausar atalhos" na bandeja
