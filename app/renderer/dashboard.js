@@ -202,15 +202,16 @@ function sndWave(s, n, edit) {
     (man ? '<span class="hd hin" data-h="in" title="Início · arraste (ou I tocando)"></span><span class="hd hout" data-h="out" title="Fim · arraste (ou O tocando)"></span>' : "") + "</div>";
 }
 function sndTrimText(s) {
-  const f = FD.fadesOf(S.soundMeta[s.path]), fl = [f.fi && "fade in " + Math.round(f.fi) + " ms", f.fo && "fade out " + Math.round(f.fo) + " ms"].filter(Boolean).join(" · ");
+  const f = FD.fadesOf(S.soundMeta[s.path]), fl = fadeTxt(f.fi, f.fo);
   return sndTrimBase(s) + (fl ? " · " + fl : "");
 }
+function fadeTxt(fi, fo) { return fi && fo ? "fade in e fade out" : fi ? "fade in" : fo ? "fade out" : ""; }
 function sndTrimBase(s) {
   const t = sndTrim(s), sec = (ms) => (ms / 1000).toFixed(2).replace(".", ",") + " s";
   if (t.mode === "off") return "Toca do começo ao fim, sem cortar nada";
   if (t.mode === "manual") return "Começa em " + sec(t.start) + " · termina " + (t.end ? "em " + sec(t.end) : "no fim");
   if (!S.prefs.trimSilence) return "Corte automático desligado nas Configurações";
-  return s.status === "trim" ? "Corta o silêncio do começo (" + s.startMs + " ms)" : s.status === "check" ? "Começa baixinho: na dúvida, não cortei" : s.status === "clean" ? "Já começa no som: nada a cortar" : s.status === "error" ? "Não consegui abrir este arquivo" : "Analisando…";
+  return s.status === "trim" ? "Corta o silêncio do começo" : s.status === "check" ? "Começa baixinho: na dúvida, não cortei" : s.status === "clean" ? "Já começa no som: nada a cortar" : s.status === "error" ? "Não consegui abrir este arquivo" : "Analisando…";
 }
 function sndModes(s) {
   const m = sndTrim(s).mode, b = (k, l) => '<button class="' + (m === k ? "on" : "") + '" data-tmode="' + k + '" data-path="' + E(s.path) + '">' + l + "</button>";
@@ -748,7 +749,7 @@ document.addEventListener("pointerdown", (e) => {
     if (h.dataset.f === "in") fi = Math.round(Math.max(0, Math.min(ms - a, room - fo))); else fo = Math.round(Math.max(0, Math.min(b - ms, room - fi)));
     if (fi < 8) fi = 0; if (fo < 8) fo = 0;
     ed.style.setProperty("--fi", ((fi / dur) * 100).toFixed(2) + "%"); ed.style.setProperty("--fo", ((fo / dur) * 100).toFixed(2) + "%");
-    const tr = ed.parentNode && ed.parentNode.querySelector(".trim"); if (tr) tr.textContent = sndTrimBase(s) + [fi && " · fade in " + fi + " ms", fo && " · fade out " + fo + " ms"].filter(Boolean).join("");
+    const tr = ed.parentNode && ed.parentNode.querySelector(".trim"); if (tr) tr.textContent = sndTrimBase(s) + (fi || fo ? " · " + fadeTxt(fi, fo) : "");
   };
   const up = () => {
     h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);

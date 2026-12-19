@@ -1,4 +1,7 @@
 {
+  "0.1.27": [
+    "Textos mais limpos na aba Sons: sem números em milissegundos."
+  ],
   "0.1.26": [
     "Vários clipes selecionados: preset, efeito e transição entram em todos (cada clipe com o seu som junto). Sem seleção, continua valendo o corte da agulha.",
     "Transições do Premiere em vários cortes de uma vez, nos clipes selecionados.",
