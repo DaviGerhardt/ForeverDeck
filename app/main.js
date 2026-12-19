@@ -536,12 +536,14 @@ function winOpts(extra) {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, spellcheck: false, devTools: !app.isPackaged } }, extra);
 }
 function showDash() {
+  updater.soon();
   if (dash && !dash.isDestroyed()) { if (dash.isMinimized()) dash.restore(); dash.show(); dash.focus(); return; }
   // abre onde você deixou da última vez (no segundo monitor, estreita, etc.), se aquele monitor ainda existir
   const B = C.dashBounds, onScreen = B && screen.getAllDisplays().some((d) => { const a = d.workArea; return B.x + 80 > a.x && B.x < a.x + a.width - 80 && B.y >= a.y - 10 && B.y < a.y + a.height - 60; });
   dash = new BrowserWindow(winOpts(Object.assign({ width: 1280, height: 800 }, onScreen ? { x: B.x, y: B.y, width: B.width, height: B.height } : {}, { minWidth: 360, minHeight: 480, frame: false, show: false, title: "ForeverDeck" })));
   dash.loadFile(path.join(__dirname, "renderer", "dashboard.html"));
   dash.once("ready-to-show", () => { if (onScreen && B.max) dash.maximize(); dash.show(); });
+  dash.on("focus", () => updater.soon());
   let bt = null;
   const keep = () => { clearTimeout(bt); bt = setTimeout(() => { if (!dash || dash.isDestroyed() || dash.isMinimized()) return; C.dashBounds = Object.assign(dash.isMaximized() ? (C.dashBounds || dash.getNormalBounds()) : dash.getBounds(), { max: dash.isMaximized() }); config.save(); }, 400); };
   dash.on("move", keep); dash.on("resize", keep);

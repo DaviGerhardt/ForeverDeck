@@ -1,4 +1,7 @@
 {
+  "0.1.19": [
+    "Atualização automática de verdade: o app procura versão nova a cada 30 minutos e sempre que você abre a janela dele, e mostra no topo quando a versão nova estiver pronta."
+  ],
   "0.1.18": [
     "Anexar som ao preset abre os seus sons dentro do app, com busca e prévia. “Procurar no PC…” continua lá para o resto.",
     "O slider de volume não solta mais no meio do arrasto.",

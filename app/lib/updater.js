@@ -22,10 +22,13 @@ class Updater extends EventEmitter {
   }
   get prefs() { return this.config.data.prefs; }
   set(patch) { Object.assign(this.state, patch); this.emit("state", this.state); }
+  // procura 25 s depois de abrir e depois a cada 30 min (o app fica aberto na bandeja por dias, então 6 h era pouco)
   start() {
     setTimeout(() => this.check(false), 25e3);
-    this.timer = setInterval(() => this.check(false), 6 * 3600e3);
+    this.timer = setInterval(() => this.check(false), 30 * 60e3);
   }
+  // ao abrir a janela do app: procura de novo se a última busca já tem mais de 5 min
+  soon() { if (Date.now() - (this.state.checkedAt || 0) > 5 * 60e3) this.check(false); }
   // manual = clicou em "Procurar atualização" (mostra o resultado e ignora o "pular esta versão")
   async check(manual) {
     if (!manual && !this.prefs.autoUpdate) return;
