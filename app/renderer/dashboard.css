@@ -466,3 +466,32 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 #cm #cmbinin{height:30px;margin:4px 6px;font-size:12.5px}
 #cm .danger{color:var(--danger);display:flex;flex-direction:column;gap:2px}#cm .danger small{font-size:11.5px;color:var(--muted)}
 #cm [data-cm="bindel"]{display:flex;flex-direction:column;gap:2px}#cm .cmsub{font-size:11.5px;color:var(--muted)}
+/* pasta do PC ao lado do título: um rótulo, não um balão com X */
+.srcs{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.src{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px 0 9px;border-radius:9px;color:#e7c66a;background:transparent;box-shadow:inset 0 0 0 1px var(--line2);font-size:13px;min-width:0;transition:background .15s,box-shadow .15s}
+.src b{color:var(--fg);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.src small{color:var(--faint);font-size:11.5px;white-space:nowrap}
+.src:hover{background:#181b22;box-shadow:inset 0 0 0 1px #343a47}
+.srcadd{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
+.srcadd:hover{background:#1d2028;color:var(--fg)}
+#cm .two{display:flex;flex-direction:column;gap:2px}
+#cm button:disabled{opacity:.45;pointer-events:none}
+.sstat .imp{color:var(--accent);font-weight:600}
+@media (max-width:820px){.body.sonsmode .src small{display:none}}
+/* janela baixa (monitor dividido em 2 ou 3): menos espaço em volta, a lista fica com o resto */
+@media (max-height:700px){
+  .pane{padding:16px 22px;gap:10px}.pane.sons{gap:10px}
+  .head{padding:16px 22px 10px;gap:10px}
+  h1{font-size:20px}
+  .dwrap{padding:16px 18px;gap:14px}
+  .row{min-height:48px}.pick{min-height:44px}
+  .srow{padding:7px 12px}
+  .bin{padding:9px 12px}
+}
+@media (max-height:560px){
+  .pane.sons .sstat>span:not(.imp){display:none}
+  .pane.sons .sstat:not(:has(.imp)):not(:has(.sfil)){display:none}
+  .pane.sons .title h1,.view .title h1{font-size:17px}
+  .view .head .title .sub{display:none}
+  .bins{gap:6px}.bin small{display:none}
+}

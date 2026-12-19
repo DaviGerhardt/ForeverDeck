@@ -196,6 +196,7 @@ function sndDir() {
   if (!d && roots.length === 1) d = { root: roots[0], parts: [] };
   return d;
 }
+const PCFOLD = "M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z";
 const baseName = (f) => String(f).split(/[\\/]/).filter(Boolean).pop() || f;
 function sndTrim(s) { return FD.trimOf(s, S.soundMeta[s.path], S.prefs); }
 const isFav = (s) => S.favorites[s.id] != null;
@@ -319,7 +320,7 @@ function viewSons() {
     }
     const files = d ? sndSort(here.filter((s) => s.folder.length === d.parts.length)) : [];
     const tiles = Array.from(bins.values()).sort((a, b) => FD.cmp(a.name, b.name)).map((b, i) =>
-      '<button class="bin' + (ui.anim ? " in" : "") + '" data-sdir="' + E(b.go) + '" style="animation-delay:' + Math.min(i, 18) * 22 + 'ms">' + FD.svg("M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z", 20) +
+      '<button class="bin' + (ui.anim ? " in" : "") + '" data-sdir="' + E(b.go) + '" data-pcdir="' + E(b.go) + '" style="animation-delay:' + Math.min(i, 18) * 22 + 'ms">' + FD.svg("M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z", 20) +
       "<span><b>" + E(b.name) + "</b><small>" + b.n + (b.n === 1 ? " som" : " sons") + "</small></span></button>").join("");
     // as pastas do ForeverDeck ficam no começo (só no primeiro nível), com cor própria; "+ Nova pasta" no fim
     const top = !d || !d.parts.length;
@@ -335,11 +336,12 @@ function viewSons() {
     if (!parts.length) parts.push(['{"top":1}', "Sons"]);
     crumbs = parts.map(([go, nm], i) => i === parts.length - 1 ? '<span class="crumb on">' + E(nm) + "</span>" : '<button class="crumb" data-sdir="' + E(go) + '">' + E(nm) + "</button>").join('<span class="sepr">›</span>');
   }
-  const folders = roots.map((f, i) => '<span class="folder" title="' + E(f) + '">' + E(baseName(f)) + '<button class="x" data-unfolder="' + i + '" aria-label="Tirar pasta">' + FD.svg("M6 6l12 12M18 6L6 18", 13) + "</button></span>").join("");
-  return '<div class="pane sons' + FA() + '"><div class="title"><h1>Sons</h1><span class="sub">Arraste para a timeline · nada é copiado</span><span class="grow"></span>' + playVolBox() + "</div>" +
-    '<div class="folders">' + folders + '<button class="btn" data-act="addfolder">' + (roots.length ? "Adicionar pasta" : "Escolher a pasta de sons") + "</button>" +
-    (roots.length ? '<button class="btn" data-act="importfolder"' + (S.importing ? " disabled" : "") + ">" + (S.importing ? "Importando… " + S.importing.done + "/" + S.importing.total : "Importar no Premiere") + "</button>" : "") + "</div>" +
-    (S.sounds.length ? '<div class="sstat"><span>' + S.sounds.length + " sons</span><span>" + st.trim + " com silêncio cortado</span>" + (st.check ? '<button class="sfil' + (ui.sfilter ? " on" : "") + '" data-sfilter="1">' + (ui.sfilter ? "Mostrar todos" : st.check + " para conferir") + "</button>" : "") + (st.wait ? "<span>" + st.wait + " analisando…</span>" : "") + "</div>" : "") +
+  // a pasta do PC fica ao lado do título, sem X (parar de usar só pelo botão direito, com 2 cliques)
+  const src = !roots.length ? '<button class="btn" data-act="addfolder">Escolher a pasta de sons</button>' :
+    '<div class="srcs">' + roots.map((f, i) => '<button class="src' + (d && !d.bin && d.root === f ? " on" : "") + '" data-sroot="' + i + '" title="Pasta do PC: ' + E(f) + ' · botão direito para mais opções">' + FD.svg(PCFOLD, 15) + "<b>" + E(baseName(f)) + "</b><small>pasta do PC</small></button>").join("") +
+    '<button class="srcadd" data-act="addfolder" title="Adicionar outra pasta do PC" aria-label="Adicionar outra pasta do PC">' + FD.svg("M12 5v14M5 12h14", 14) + "</button></div>";
+  return '<div class="pane sons' + FA() + '"><div class="title"><h1>Sons</h1>' + src + '<span class="grow"></span>' + playVolBox() + "</div>" +
+    (S.sounds.length || S.importing ? '<div class="sstat">' + (S.importing ? '<span class="imp">Importando no Premiere… ' + S.importing.done + "/" + S.importing.total + "</span>" : "") + '<span>' + S.sounds.length + " sons</span><span>" + st.trim + " com silêncio cortado</span>" + (st.check ? '<button class="sfil' + (ui.sfilter ? " on" : "") + '" data-sfilter="1">' + (ui.sfilter ? "Mostrar todos" : st.check + " para conferir") + "</button>" : "") + (st.wait ? "<span>" + st.wait + " analisando…</span>" : "") + "</div>" : "") +
     (roots.length ? '<div class="sbar"><nav class="crumbs" aria-label="Pasta atual">' + crumbs + '</nav>' + viewSeg() + '<label class="search mini-s">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 15) + '<input id="sq" placeholder="Buscar som…" value="' + E(ui.sq || "") + '" aria-label="Buscar som"></label></div>' : "") +
     '<div class="scroll slist' + (ui.slide ? " slide-" + ui.slide : "") + '">' + body + "</div></div>";
 }
@@ -607,7 +609,7 @@ document.addEventListener("click", async (e) => {
   if (d.unsound) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).slice(); l.splice(+d.unsound, 1); await window.fd.set("item", ui.sel, { sounds: l }); flashSaved(); return; }
   if (d.attach) { await attachSounds([d.attach]); return; }
   if (d.notrim) { const s = soundByPath(d.notrim); await window.fd.set("soundMeta", d.notrim, { noTrim: !s.noTrim }); return; }
-  if (d.unfolder) { const l = S.prefs.soundFolders.slice(); l.splice(+d.unfolder, 1); await window.fd.set("pref", "soundFolders", l); return; }
+  if (d.sroot != null) { const r = S.prefs.soundFolders[+d.sroot]; if (r) { ui.sdir = { root: r, parts: [] }; ui.sq = ""; ui.sfilter = false; ui.msel = null; ui.anim = true; render(); } return; }
   if (d.sdir) { const g = JSON.parse(d.sdir), old = sndDir(); const depth = (x) => (x ? (x.bin ? 1 : x.parts.length + 1) : 0); ui.msel = null; ui.binNew = false; ui.binRen = null;
     ui.slide = depth(g.top ? null : g) >= depth(old) ? "in" : "out"; ui.sdir = g.top ? null : g; ui.sq = ""; ui.anim = true; render(); ui.slide = null; return; }
   if (d.capture) { ui.capture = ui.capture === d.capture ? null : d.capture; render(true); return; }
@@ -624,7 +626,6 @@ document.addEventListener("click", async (e) => {
     case "pickpresets": { const f = await window.fd.pickPresets(); if (f) { await window.fd.set("pref", "presetFile", f); const n = await window.fd.state(); toast(n.lib.error ? n.lib.error : n.lib.presets.length + " presets lidos", !!n.lib.error); } break; }
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
     case "insertsound": { if (!ui.ssel) break; toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + ui.ssel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
-    case "importfolder": { const r = await window.fd.importFolder(); if (r && r.ok) toast(r.msg); else if (r && r.error) toast(r.error, true); break; }
     case "ppimport": { const r = await window.fd.ppImport(); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "exportcfg": { const r = await window.fd.configExport(); if (r && r.ok) toast("Configurações salvas"); else if (r && r.error) toast(r.error, true); break; }
     case "importcfg": { const r = await window.fd.configImport(); if (r && r.ok) toast(r.msg); else if (r && r.error) toast(r.error, true); break; }
@@ -720,7 +721,7 @@ function openCm(path, anchor, x, y) {
 function renderCm() {
   let el = $("cm");
   if (!ui.cm || !S) { if (el && el._k) { el.classList.remove("show"); el.classList.add("hide"); el._k = ""; } return; }
-  const html = ui.cm.bin ? binCmHtml(ui.cm.bin) : ui.cm.id ? libCmHtml(ui.cm.id) : sndCmHtml(ui.cm.path);
+  const html = ui.cm.pc ? pcCmHtml(ui.cm.pc) : ui.cm.bin ? binCmHtml(ui.cm.bin) : ui.cm.id ? libCmHtml(ui.cm.id) : sndCmHtml(ui.cm.path);
   if (html == null) { ui.cm = null; return renderCm(); }
   if (!el) { el = document.createElement("div"); el.id = "cm"; el.setAttribute("role", "menu"); document.body.appendChild(el); }
   const key = ui.cm.n + "|" + html;
@@ -762,10 +763,27 @@ function sndCmHtml(path) {
     '<button data-cm="fav">' + (isFav(s) ? "Tirar dos favoritos" : "Favoritar") + "</button>" + binPart([s.path]) +
     '<button data-cm="insert">Inserir na agulha</button><button data-cm="reveal">Abrir no Explorador</button>';
 }
+// botão direito numa pasta do PC (a de cima ou uma subpasta): importar no Premiere, abrir no Explorador;
+// na de cima também "Parar de usar" (2 cliques; os sons ficam no PC, só somem daqui)
+const pcPath = (g) => (g.parts.length ? String(g.root).replace(/[\\/]+$/, "") + "\\" + g.parts.join("\\") : g.root);
+function pcCmHtml(g) {
+  if (S.prefs.soundFolders.indexOf(g.root) < 0) return null;
+  const top = !g.parts.length, nm = top ? baseName(g.root) : g.parts[g.parts.length - 1];
+  return '<div class="cmh"><b>' + E(nm) + "</b> · pasta do PC</div>" +
+    '<button data-cm="pcimp" class="two"' + (S.importing ? " disabled" : "") + ">Importar no Premiere<small class=\"cmsub\">" + "Vira o bin ForeverDeck SFX › " + E([baseName(g.root)].concat(g.parts).join(" › ")) + ", com as subpastas" + "</small></button>" +
+    '<button data-cm="pcopen">Abrir no Explorador</button>' +
+    (top ? (ui.cm.stop ? '<button data-cm="pcstop" class="danger">Clique de novo para parar de usar<small>Os sons ficam no PC, intactos. Só some daqui</small></button>' : '<button data-cm="pcstop" class="two">Parar de usar esta pasta<small class="cmsub">Os sons ficam no PC</small></button>') : "");
+}
+async function importTo(target, label) {
+  toast("Importando " + label + " no Premiere…");
+  const r = await window.fd.importFolder(target);
+  if (r && r.ok) toast(r.msg); else if (r && r.error) toast(r.error, true);
+}
 // botão direito numa pasta do ForeverDeck: renomear ou desfazer (só some o agrupamento; nenhum arquivo é tocado)
 function binCmHtml(id) {
   const b = binById(id); if (!b) return null;
-  return '<div class="cmh"><b>' + E(b.name) + "</b></div>" + '<button data-cm="binren">Renomear</button>' +
+  return '<div class="cmh"><b>' + E(b.name) + "</b> · pasta do ForeverDeck</div>" + '<button data-cm="binren">Renomear</button>' +
+    '<button data-cm="binimp" class="two"' + (S.importing ? " disabled" : "") + '>Importar no Premiere<small class="cmsub">Vira o bin ForeverDeck SFX › ' + E(b.name) + "</small></button>" +
     (ui.cm.del ? '<button data-cm="bindel" class="danger">Clique de novo para desfazer<small>Só some o agrupamento. Os sons ficam no PC, intactos</small></button>' : '<button data-cm="bindel">Desfazer pasta<small class="cmsub">Os sons ficam no PC</small></button>');
 }
 // menu do botão direito da Biblioteca (presets, efeitos e transições)
@@ -788,8 +806,20 @@ async function libCmAct(a, id) {
 }
 async function cmAct(a) {
   if (ui.cm && ui.cm.id) return libCmAct(a, ui.cm.id);
+  if (ui.cm && ui.cm.pc) {
+    const g = ui.cm.pc;
+    if (a === "pcimp") { closeCm(); return importTo({ root: g.root, parts: g.parts }, g.parts.length ? g.parts[g.parts.length - 1] : baseName(g.root)); }
+    if (a === "pcopen") { closeCm(); window.fd.reveal(pcPath(g)); return; }
+    if (a === "pcstop") {
+      if (!ui.cm.stop) { ui.cm.stop = true; renderCm(); return; }
+      closeCm(); const l = S.prefs.soundFolders.filter((f) => f !== g.root); if (ui.sdir && ui.sdir.root === g.root) ui.sdir = null;
+      await window.fd.set("pref", "soundFolders", l); toast(baseName(g.root) + " saiu do ForeverDeck. Os sons continuam no PC, intactos.");
+    }
+    return;
+  }
   if (ui.cm && ui.cm.bin) {
     const id = ui.cm.bin;
+    if (a === "binimp") { const b = binById(id); closeCm(); if (b) importTo({ bin: id }, b.name); return; }
     if (a === "binren") { closeCm(); ui.binRen = id; render(true); requestAnimationFrame(() => { const i = $("binren"); if (i) { i.focus(); i.select(); } }); }
     if (a === "bindel") {
       if (!ui.cm.del) { ui.cm.del = true; renderCm(); return; }
@@ -812,6 +842,10 @@ document.addEventListener("contextmenu", (e) => {
   if (e.target.closest("#cm")) { e.preventDefault(); return; }
   const lr = ui.tab === "lib" && e.target.closest(".list .row"), pick = lr && lr.querySelector("[data-sel]");
   if (pick) { e.preventDefault(); ui.cm = { id: pick.dataset.sel, x: e.clientX, y: e.clientY, alignRight: false, n: ++cmSeq }; renderCm(); return; }
+  const sr = e.target.closest("[data-sroot]");
+  if (sr) { const r = S.prefs.soundFolders[+sr.dataset.sroot]; if (r) { e.preventDefault(); ui.cm = { pc: { root: r, parts: [] }, x: e.clientX, y: e.clientY, alignRight: false, n: ++cmSeq }; renderCm(); } return; }
+  const pd = e.target.closest("[data-pcdir]");
+  if (pd) { const g = JSON.parse(pd.dataset.pcdir); if (g && g.root) { e.preventDefault(); ui.cm = { pc: { root: g.root, parts: g.parts || [] }, x: e.clientX, y: e.clientY, alignRight: false, n: ++cmSeq }; renderCm(); } return; }
   const bt = e.target.closest("[data-sbin]");
   if (bt) { e.preventDefault(); ui.cm = { bin: bt.dataset.sbin, x: e.clientX, y: e.clientY, alignRight: false, n: ++cmSeq }; renderCm(); return; }
   const row = e.target.closest("[data-dragfile]"); if (!row) return;

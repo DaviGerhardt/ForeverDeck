@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld("fd", {
   pickPresets: () => ipcRenderer.invoke("pickPresets"),
   restoreBackup: () => ipcRenderer.invoke("restoreBackup"),
   update: (what) => ipcRenderer.invoke("update", what),
-  importFolder: () => ipcRenderer.invoke("importFolder"),
+  importFolder: (target) => ipcRenderer.invoke("importFolder", target || null),
   ppImport: () => ipcRenderer.invoke("pp:import"),
   configExport: () => ipcRenderer.invoke("config:export"),
   configImport: () => ipcRenderer.invoke("config:import"),

@@ -445,19 +445,23 @@ ipcMain.handle("restoreBackup", async () => {
 });
 // ---------- levar uma pasta de sons inteira para o Premiere (subpastas viram bins) ----------
 let importing = null;
-ipcMain.handle("importFolder", async () => {
+// alvo: { root, parts } = uma pasta do PC (com as subpastas) · { bin } = uma pasta do ForeverDeck (vira um bin com o nome dela)
+// Só importa no projeto aberto: nenhum arquivo é copiado, movido ou apagado.
+ipcMain.handle("importFolder", async (e, target) => {
   if (importing) return { ok: false, error: "Já estou importando." };
   if (!bridge.connected) return { ok: false, error: "Abra o painel do ForeverDeck no Premiere primeiro." };
-  const folders = C.prefs.soundFolders;
-  if (!folders.length) return { ok: false, error: "Escolha uma pasta de sons primeiro." };
-  let root = folders[0];
-  if (folders.length > 1) {
-    const r = await dialog.showMessageBox(dash, { type: "question", title: "Importar no Premiere", message: "Qual pasta você quer levar para o projeto?", detail: "As subpastas viram bins dentro de “ForeverDeck SFX”. O que já está lá não é importado de novo.", buttons: folders.map((f) => path.basename(f) || f).slice(0, 8).concat(["Cancelar"]), cancelId: Math.min(8, folders.length), noLink: true });
-    if (r.response >= Math.min(8, folders.length)) return { ok: false };
-    root = folders[r.response];
-  }
+  const folders = C.prefs.soundFolders, t = target && typeof target === "object" ? target : {};
   const groups = new Map();
-  for (const s of sfx) if (s.root === root) { const k = s.folder.join("/"); if (!groups.has(k)) groups.set(k, { bins: [path.basename(root)].concat(s.folder), files: [] }); groups.get(k).files.push(s.path); }
+  if (t.bin) {
+    const b = (C.sbins || []).find((x) => x.id === t.bin); if (!b) return { ok: false, error: "Essa pasta não existe mais." };
+    const files = b.paths.filter((p) => sfx.some((s) => s.path === p));
+    if (files.length) groups.set("", { bins: [b.name], files });
+  } else {
+    const root = t.root && folders.includes(t.root) ? t.root : folders.length === 1 ? folders[0] : null;
+    if (!root) return { ok: false, error: "Escolha uma pasta de sons primeiro." };
+    const parts = Array.isArray(t.parts) ? t.parts : [];
+    for (const s of sfx) if (s.root === root && parts.every((p, i) => s.folder[i] === p)) { const k = s.folder.join("/"); if (!groups.has(k)) groups.set(k, { bins: [path.basename(root)].concat(s.folder), files: [] }); groups.get(k).files.push(s.path); }
+  }
   const total = [...groups.values()].reduce((a, g) => a + g.files.length, 0);
   if (!total) return { ok: false, error: "Essa pasta não tem sons." };
   importing = { done: 0, total }; push();
@@ -583,7 +587,7 @@ function showDash() {
   if (dash && !dash.isDestroyed()) { if (dash.isMinimized()) dash.restore(); dash.show(); dash.focus(); return; }
   // abre onde você deixou da última vez (no segundo monitor, estreita, etc.), se aquele monitor ainda existir
   const B = C.dashBounds, onScreen = B && screen.getAllDisplays().some((d) => { const a = d.workArea; return B.x + 80 > a.x && B.x < a.x + a.width - 80 && B.y >= a.y - 10 && B.y < a.y + a.height - 60; });
-  dash = new BrowserWindow(winOpts(Object.assign({ width: 1280, height: 800 }, onScreen ? { x: B.x, y: B.y, width: B.width, height: B.height } : {}, { minWidth: 360, minHeight: 480, frame: false, show: false, title: "ForeverDeck" })));
+  dash = new BrowserWindow(winOpts(Object.assign({ width: 1280, height: 800 }, onScreen ? { x: B.x, y: B.y, width: B.width, height: B.height } : {}, { minWidth: 360, minHeight: 360, frame: false, show: false, title: "ForeverDeck" })));
   dash.loadFile(path.join(__dirname, "renderer", "dashboard.html"));
   dash.once("ready-to-show", () => { if (onScreen && B.max) dash.maximize(); dash.show(); });
   dash.on("focus", () => updater.soon());
