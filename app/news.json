@@ -1,4 +1,7 @@
 {
+  "0.1.30": [
+    "Teclas do Stream Deck, Fifine e macros agora funcionam (antes eram ignoradas)."
+  ],
   "0.1.29": [
     "Atualizações do ForeverDeck valem na hora, sem precisar fechar o Premiere."
   ],
