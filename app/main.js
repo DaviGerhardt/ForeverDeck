@@ -220,7 +220,7 @@ function state() {
     lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, how: lib.how, error: lib.error },
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, lvl: s.lvl, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
-    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, ppRunning, pmKeys,
+    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, pbins: C.pbins, ppRunning, pmKeys,
     startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
   };
 }
@@ -296,14 +296,18 @@ async function run(id, opts) {
         if (!r || !r.ok) throw new Error("Não apliquei nada: " + ((r && r.err) || "não consegui preparar o som."));
         prepared = true;
       } : null;
-      const res = await applier.apply(p, lib, { method: opts.method, prepare });
+      const res = await applier.apply(p, lib, { method: opts.method, prepare, at: opts.at });
       add(res.unsure ? -1 : res.unchanged ? 0 : res.hist != null ? res.hist : (res.target && res.target.count) || 1);
       msg = p.name + " aplicado em " + (res.target ? res.target.name + (res.target.count > 1 ? " e mais " + (res.target.count - 1) : "") : "clipe sob o mouse");
       if (res.warn) msg += " · " + res.warn;
       if (snd) {
         let r = null;
         if (prepared) r = await bridge.call("fd_soundPut", [sa.db]);
-        else { const pos = await bridge.call("fd_playhead", []); r = await bridge.call("fd_sound", [snd.path, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end, sa.fi, sa.fo]); }
+        else if (res.drop) {
+          // solto num clipe: o som vai no começo dele (sem saber o clipe, não põe som)
+          const at0 = res.starts && res.starts.length ? res.starts[0] : null;
+          r = at0 == null ? { ok: false, err: "não deu para saber em qual clipe o preset caiu" } : await bridge.call("fd_sound", [snd.path, at0, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end, sa.fi, sa.fo]);
+        } else { const pos = await bridge.call("fd_playhead", []); r = await bridge.call("fd_sound", [snd.path, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end, sa.fi, sa.fo]); }
         if (!r || !r.ok) {
           const why = (r && r.err) || "o som não entrou";
           if (res.target && !res.unchanged && await safeUndo(res.target)) throw new Error("O som falhou (" + why + "), então desfiz o preset para não deixar pela metade. Tente de novo.");
@@ -362,6 +366,38 @@ async function run(id, opts) {
   }
 }
 ipcMain.handle("run", (e, id, opts) => run(id, opts));
+// preset arrastado da Biblioteca e solto fora da janela: aplica no clipe embaixo do ponto (coordenadas de tela de verdade)
+ipcMain.handle("pdrop", async (e, id, x, y) => {
+  pghost("end");
+  if (typeof id !== "string" || !id.startsWith("p:") || !isFinite(x) || !isFinite(y)) return { ok: false, error: "Arraste um preset." };
+  let pt = { x, y }; try { pt = screen.dipToScreenPoint({ x: Math.round(x), y: Math.round(y) }); } catch (er) {}
+  // soltou longe da timeline (área de trabalho, outro programa): só avisa aqui, sem balão e sem tocar em nada
+  const miss = { ok: false, error: "Solte o preset em cima de um clipe na timeline do Premiere." };
+  const pm = await helper.cmd("premiere").catch(() => null);
+  if (!pm || !pm.found) return { ok: false, error: "Premiere não encontrado. Ele está aberto?" };
+  if (pt.x < pm.x || pt.y < pm.y || pt.x >= pm.x + pm.w || pt.y >= pm.y + pm.h) return miss;
+  const L = C.prefs.layout, tl = L && L.win === pm.w + "x" + pm.h && L.tl;
+  if (tl && (pt.x < tl[0] || pt.x > tl[2] || pt.y < tl[1] || pt.y > tl[3])) return miss;
+  return run(id, { at: pt });
+});
+// etiqueta que acompanha o mouse enquanto arrasta um preset (por cima de tudo, sem pegar cliques)
+let ghost = null;
+function pghost(what, name, x, y) {
+  try {
+    if (what === "end") { if (ghost && !ghost.isDestroyed()) ghost.hide(); return; }
+    if (what === "start") {
+      if (!ghost || ghost.isDestroyed()) {
+        ghost = new BrowserWindow({ width: 260, height: 40, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false, webPreferences: { sandbox: true, contextIsolation: true } });
+        ghost.setIgnoreMouseEvents(true); ghost.setAlwaysOnTop(true, "screen-saver");
+      }
+      const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      const html = '<html><body style="margin:0;background:transparent;font:600 12px Segoe UI,sans-serif;overflow:hidden"><div style="display:inline-flex;align-items:center;gap:7px;max-width:244px;margin:4px;padding:6px 11px;border-radius:9px;background:rgba(24,28,40,.94);border:1px solid #5a74e6;color:#eef0f4;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:#7d9bff">●</span>' + esc(String(name || "").slice(0, 60)) + "</div></body></html>";
+      ghost.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch(() => {});
+    }
+    if (ghost && !ghost.isDestroyed() && isFinite(x) && isFinite(y)) { ghost.setPosition(Math.round(x) + 14, Math.round(y) + 14); if (!ghost.isVisible()) ghost.showInactive(); }
+  } catch (e) {}
+}
+ipcMain.on("pghost", (e, what, name, x, y) => pghost(what, name, x, y));
 
 bridge.on("slot", (n) => {
   if (n === "busca") { showPalette(); return; }
@@ -399,6 +435,7 @@ ipcMain.handle("set", (e, what, a, b) => {
     case "item": C.items[a] = Object.assign(C.items[a] || {}, b); break;
     case "soundMeta": C.soundMeta[a] = Object.assign(C.soundMeta[a] || {}, b); break;
     case "sbins": { const v = cleanBins(a); if (!v) return false; C.sbins = v; break; }
+    case "pbins": { const v = cleanPbins(a); if (!v) return false; C.pbins = v; break; }
     case "pref":
       C.prefs[a] = b;
       if (a === "startWithWindows") app.setLoginItemSettings({ openAtLogin: !!b, args: ["--hidden"] });
@@ -419,6 +456,24 @@ function cleanBins(list) {
     const name = String(b.name || "").trim().slice(0, 40); if (!name) return null;
     const paths = Array.isArray(b.paths) ? b.paths.filter((x, i, a) => typeof x === "string" && x && a.indexOf(x) === i).slice(0, 20000) : [];
     ids.add(b.id); out.push({ id: b.id, name, paths });
+  }
+  return out;
+}
+// pastas de presets (Biblioteca): só agrupam ids de presets, efeitos e transições; subpastas pelo "parent"
+function cleanPbins(list) {
+  if (!Array.isArray(list) || list.length > 500) return null;
+  const out = [], ids = new Set();
+  for (const b of list) {
+    if (!b || typeof b.id !== "string" || !b.id || ids.has(b.id) || b.id.length > 40) return null;
+    const name = String(b.name || "").trim().slice(0, 40); if (!name) return null;
+    const items = Array.isArray(b.ids) ? b.ids.filter((x, i, a) => typeof x === "string" && /^(p:|[et]:)/.test(x) && a.indexOf(x) === i).slice(0, 20000) : [];
+    ids.add(b.id); out.push({ id: b.id, name, parent: typeof b.parent === "string" ? b.parent : null, ids: items });
+  }
+  // pai que não existe (ou que daria volta) sobe para o começo
+  const byId = new Map(out.map((b) => [b.id, b]));
+  for (const b of out) {
+    if (b.parent && !byId.has(b.parent)) b.parent = null;
+    let p = b.parent, n = 0; while (p && n < 60) { if (p === b.id) { b.parent = null; break; } p = byId.get(p) ? byId.get(p).parent : null; n++; }
   }
   return out;
 }
@@ -493,7 +548,7 @@ ipcMain.handle("config:export", async () => {
   const r = await dialog.showSaveDialog(dash, { title: "Exportar configurações", defaultPath: path.join(app.getPath("documents"), "ForeverDeck - configurações.json"), filters: [{ name: "Configurações do ForeverDeck", extensions: ["json"] }] });
   if (r.canceled || !r.filePath) return { ok: false };
   const prefs = Object.assign({}, C.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
-  const out = { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins };
+  const out = { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, pbins: C.pbins };
   try { fs.writeFileSync(r.filePath, JSON.stringify(out, null, 1)); return { ok: true }; } catch (e) { return { ok: false, error: "Não consegui salvar: " + e.message }; }
 });
 ipcMain.handle("config:import", async () => {
@@ -508,6 +563,8 @@ ipcMain.handle("config:import", async () => {
   for (const k of ["favorites", "hidden", "uses", "learned", "slots", "keys", "items", "soundMeta"]) if (k !== "keys" || d.keys) C[k] = merge ? Object.assign({}, C[k], obj(d[k])) : Object.assign({}, obj(d[k]));
   const nb = cleanBins(d.sbins);
   if (nb) C.sbins = merge ? (C.sbins || []).concat(nb.filter((b) => !(C.sbins || []).some((x) => x.id === b.id))) : nb;
+  const np = cleanPbins(d.pbins);
+  if (np) C.pbins = merge ? (C.pbins || []).concat(np.filter((b) => !(C.pbins || []).some((x) => x.id === b.id))) : np;
   const prefs = obj(d.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
   for (const k of Object.keys(prefs)) if (k in Config.DEFAULTS.prefs && k !== "startWithWindows") C.prefs[k] = prefs[k];
   if (Array.isArray(prefs.soundFolders)) C.prefs.soundFolders = (merge ? C.prefs.soundFolders.concat(prefs.soundFolders) : prefs.soundFolders).filter((f, i, a) => a.indexOf(f) === i && fs.existsSync(f));

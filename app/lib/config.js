@@ -33,6 +33,7 @@ const DEFAULTS = {
   items: {},                  // id -> { sounds:[{path, volumeDb}], target, track }
   soundMeta: {},              // caminho -> { noTrim:true, volumeDb }
   sbins: [],                  // pastas do ForeverDeck na aba Sons: [{ id, name, paths }]. Só agrupam: nunca mexem no disco
+  pbins: null,                // pastas de presets na Biblioteca: [{ id, name, parent, ids }]. Só agrupam: nada muda no Premiere
   analysis: {},               // caminho -> { size, mtime, startMs, durMs, status }
   last: null,                 // último item aplicado (para "repetir")
   presetFound: "",            // onde a busca funda achou os presets (para não varrer de novo)
@@ -64,6 +65,12 @@ function create(dir) {
       if (id && k && !data.keys[k]) data.keys[k] = id;
     }
     if (!Object.values(data.keys).includes("busca") && !data.keys["Shift+Espaço"]) data.keys["Shift+Espaço"] = "busca";
+  }
+  // as antigas "seções dos favoritos" viram pastas de presets (uma vez só; o nome da seção fica guardado no item)
+  if (!Array.isArray(data.pbins)) {
+    const by = new Map();
+    for (const id of Object.keys(data.items || {})) { const k = data.items[id] && data.items[id].section; if (typeof k === "string" && k.trim()) { const n = k.trim().slice(0, 40); if (!by.has(n)) by.set(n, []); by.get(n).push(id); } }
+    data.pbins = Array.from(by.keys()).sort().map((n, i) => ({ id: "f" + (i + 1), name: n, parent: null, ids: by.get(n) }));
   }
   let timer = null;
   function save(now) {

@@ -39,7 +39,10 @@ function navHtml() {
 function libRows() {
   const q = FD.norm(ui.q.trim());
   const fxOnly = ui.chip === "efeito" || ui.chip === "transicao";
+  // dentro de uma pasta (sem busca): só o que está nela; os filtros continuam valendo
+  const pf = !q && ui.pdir ? pbinById(ui.pdir) : null, inF = pf ? new Set(pf.ids) : null;
   let L = fxOnly ? [] : S.lib.presets.slice();
+  if (inF) L = L.filter((p) => inF.has(p.id));
   const kh = (p) => (q && FD.keyHit(keyOf(p.id), ui.q) ? 1 : 0); // o preset da tecla digitada vem primeiro
   if (q) L = L.filter((p) => kh(p) || FD.norm(p.name).includes(q) || FD.norm(p.folder.join(" ")).includes(q));
   if (ui.chip === "fav") L = L.filter((p) => S.favorites[p.id] != null);
@@ -51,7 +54,14 @@ function libRows() {
   L.sort((a, b) => kh(b) - kh(a) || fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
   // efeitos e transições: no filtro deles, nos favoritos, nos com atalho e, em "Todos", quando você busca
   let F = (S.effects || []).filter((e) => !S.hidden[e.id]);
-  if (fxOnly) F = F.filter((e) => e.t === ui.chip);
+  if (inF) {
+    F = F.filter((e) => inF.has(e.id));
+    if (fxOnly) F = F.filter((e) => e.t === ui.chip);
+    else if (ui.chip === "fav") F = F.filter((e) => S.favorites[e.id] != null);
+    else if (ui.chip === "key") F = F.filter((e) => keyOf(e.id));
+    else if (ui.chip === "video" || ui.chip === "audio") F = F.filter((e) => (e.kind === "a") === (ui.chip === "audio"));
+    else if (ui.chip === "sfx") F = [];
+  } else if (fxOnly) F = F.filter((e) => e.t === ui.chip);
   else if (ui.chip === "fav") F = F.filter((e) => S.favorites[e.id] != null);
   else if (ui.chip === "key") F = F.filter((e) => keyOf(e.id));
   else if (ui.chip !== "all" || !q) F = [];
@@ -60,18 +70,43 @@ function libRows() {
   L.fx = F;
   return L;
 }
-// seções dos favoritos: cada item favorito pode ter um nome de seção (ex.: Kill, Transição, Texto)
-const secOf = (id) => (S.items[id] && S.items[id].section) || "";
-function favSections() { const set = new Set(); for (const id of Object.keys(S.favorites)) { const k = secOf(id); if (k) set.add(k); } return Array.from(set).sort(FD.cmp); }
-function secBox(id) {
-  if (S.favorites[id] == null) return "";
-  const cur = secOf(id), list = favSections();
-  return '<section class="sec"><h3>Seção nos favoritos</h3><div class="row2 secs">' +
-    list.map((k) => '<button class="chip' + (k === cur ? " on" : "") + '" data-secset="' + E(k) + '">' + E(k) + "</button>").join("") +
-    (ui.secNew ? '<input id="secin" class="num" placeholder="Nome da seção" maxlength="24" aria-label="Nome da nova seção">' : '<button class="chip add" data-act="secnew">+ Nova seção</button>') +
-    "</div>" + (cur ? '<p class="hint" style="margin:0">Em Favoritos, fica na seção <b>' + E(cur) + "</b>. Clique de novo para tirar.</p>" : '<p class="hint" style="margin:0">Agrupe seus favoritos (Kill, Transição, Texto…). Aparece no filtro Favoritos.</p>') + "</section>";
+// pastas de presets: só agrupam aqui no ForeverDeck (presets, efeitos e transições), com subpastas.
+// Nada muda no Premiere nem no arquivo de presets.
+const pbins = () => (Array.isArray(S.pbins) ? S.pbins : []);
+const pbinById = (id) => pbins().find((b) => b.id === id);
+const pbinKids = (parent) => pbins().filter((b) => (b.parent || null) === (parent || null)).sort((x, y) => FD.cmp(x.name, y.name));
+function pbinTrail(b) { const out = []; let x = b, n = 0; while (x && n++ < 60) { out.unshift(x); x = x.parent ? pbinById(x.parent) : null; } return out; }
+const pbinLabel = (b) => pbinTrail(b).map((x) => x.name).join(" › ");
+const pbinOk = (id) => !!(presetById(id) || fxById(id));
+function pbinAll() { const out = []; const walk = (p) => { for (const b of pbinKids(p)) { out.push(b); walk(b.id); } }; walk(null); return out; }
+async function savePbins(list) { S.pbins = list; render(true); const r = await window.fd.set("pbins", list); if (r === false) toast("Não consegui salvar as pastas.", true); }
+function newPbin(name, parent, ids) {
+  const v = String(name || "").trim().slice(0, 40); if (!v) return null;
+  const b = { id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: v, parent: parent || null, ids: (ids || []).filter((x, i, a) => a.indexOf(x) === i) };
+  savePbins(pbins().concat([b])); return b;
 }
-async function setSection(id, name) { const v = String(name || "").trim().slice(0, 24) || null; S.items[id] = Object.assign(S.items[id] || {}, { section: v }); ui.secNew = false; const a = document.activeElement; if (a && a.id === "secin") a.blur(); render(true); await window.fd.set("item", id, { section: v }); }
+function putInPbin(id, ids) {
+  const b = pbinById(id); if (!b) return;
+  savePbins(pbins().map((x) => (x.id === id ? Object.assign({}, x, { ids: x.ids.concat(ids.filter((i) => x.ids.indexOf(i) < 0)) }) : x)));
+  toast((ids.length === 1 ? nameOf(ids[0]) : ids.length + " itens") + " em " + b.name);
+}
+function takeFromPbin(id, ids) { savePbins(pbins().map((x) => (x.id === id ? Object.assign({}, x, { ids: x.ids.filter((i) => ids.indexOf(i) < 0) }) : x))); }
+function togglePbin(id, item) { const b = pbinById(id); if (!b) return; if (b.ids.indexOf(item) >= 0) takeFromPbin(id, [item]); else putInPbin(id, [item]); }
+// desfazer a pasta: só some o agrupamento; as subpastas sobem um nível (nada é perdido)
+function undoPbin(id) { const b = pbinById(id); if (!b) return; savePbins(pbins().filter((x) => x.id !== id).map((x) => (x.parent === id ? Object.assign({}, x, { parent: b.parent || null }) : x))); }
+function pbinBox(id) {
+  const L = pbinAll();
+  return '<section class="sec"><h3>Pastas</h3><div class="row2 secs">' +
+    L.map((b) => '<button class="chip' + (b.ids.indexOf(id) >= 0 ? " on" : "") + '" data-pbinset="' + E(b.id) + '">' + E(pbinLabel(b)) + "</button>").join("") +
+    (ui.pbinNewD ? '<input id="pbinind" class="num" placeholder="Nome da pasta" maxlength="40" aria-label="Nome da pasta nova">' : '<button class="chip add" data-act="pbinnewd">+ Nova pasta</button>') +
+    '</div><p class="hint" style="margin:0">Só agrupa aqui no ForeverDeck. Dá para arrastar o preset da lista para uma pasta.</p></section>';
+}
+function pbinTile(b, i) {
+  if (ui.pbinRen === b.id) return '<div class="bin mine new"><span class="bico">' + FD.svg(FD.icon.binMine, 20) + '</span><input id="pbinren" maxlength="40" value="' + E(b.name) + '" aria-label="Novo nome da pasta"></div>';
+  const n = b.ids.filter(pbinOk).length, k = pbinKids(b.id).length;
+  return '<button class="bin mine' + (ui.anim ? " in" : "") + (ui.pbinDrop === b.id ? " drop" : "") + '" data-pdir="' + E(b.id) + '" data-pbin="' + E(b.id) + '" title="Pasta do ForeverDeck · só agrupa, nada muda no Premiere" style="animation-delay:' + Math.min(i, 18) * 22 + 'ms">' +
+    '<span class="bico">' + FD.svg(FD.icon.binMine, 20) + "</span><span><b>" + E(b.name) + "</b><small>" + n + (n === 1 ? " item" : " itens") + (k ? " · " + k + (k === 1 ? " pasta" : " pastas") : "") + "</small></span></button>";
+}
 // quantos itens cada filtro mostra agora (com a busca, conta o que a busca achou)
 function chipN(id) { const k = ui.chip; ui.chip = id; const L = libRows(); ui.chip = k; return L.length + (L.fx ? L.fx.length : 0); }
 function libCount() {
@@ -100,25 +135,20 @@ function viewLib() {
       '<button class="pick" data-sel="' + E(e.id) + '"><span class="names"><b>' + E(e.name) + "</b><small>" + E(fxSub(e)) + "</small></span>" +
       '<span class="tag fx' + (e.t === "transicao" ? " tr" : "") + '">' + (e.t === "transicao" ? "Transição" : "Efeito") + '</span><span class="keycell' + (sl && ui.q.trim() && FD.keyHit(sl, ui.q) ? " hit" : "") + '">' + (sl ? FD.kbd(sl) : "") + "</span></button></div>";
   };
-  let rows;
-  const secs = favSections();
-  if (ui.chip === "fav" && secs.length) {
-    // favoritos em seções com nome (as sem seção ficam no fim)
-    const all = L.map((p) => ({ x: p, fx: false })).concat(F.map((e) => ({ x: e, fx: true }))), by = new Map();
-    for (const it of all) { const k = secOf(it.x.id); if (!by.has(k)) by.set(k, []); by.get(k).push(it); }
-    let i = 0; rows = "";
-    for (const k of secs.concat([""])) {
-      const g = by.get(k); if (!g || !g.length) continue;
-      rows += '<div class="lsep fsec' + (ui.anim ? " in" : "") + '"><span>' + E(k || "Sem seção") + "</span><small>" + g.length + "</small></div>";
-      rows += g.map((it) => (it.fx ? fRow(it.x, i++) : pRow(it.x, i++))).join("");
-    }
-  } else rows = L.map(pRow).join("") + (F.length && L.length ? '<div class="lsep">Efeitos e transições do Premiere</div>' : "") + F.slice(0, 600).map((e, j) => fRow(e, L.length + j)).join("");
+  let rows = L.map(pRow).join("") + (F.length && L.length ? '<div class="lsep">Efeitos e transições do Premiere</div>' : "") + F.slice(0, 600).map((e, j) => fRow(e, L.length + j)).join("");
   const fxEmpty = (ui.chip === "efeito" || ui.chip === "transicao") && !(S.effects || []).length ? '<div class="empty">Abra o painel do ForeverDeck no Premiere: a lista de efeitos e transições vem de lá.</div>' : "";
+  // pastas do ForeverDeck no topo (sem busca), como na aba Sons; "+ Nova pasta" no fim
+  const searching = !!ui.q.trim(), here = ui.pdir ? pbinById(ui.pdir) : null;
+  const tiles = searching ? "" : pbinKids(here ? here.id : null).map(pbinTile).join("") + (ui.pbinNew ? '<div class="bin mine new"><span class="bico">' + FD.svg(FD.icon.binMine, 20) + '</span><input id="pbinin" maxlength="40" placeholder="Nome da pasta" aria-label="Nome da pasta nova"></div>'
+    : '<button class="bin add" data-act="pbinnew" title="Pasta do ForeverDeck: junta presets, efeitos e transições, sem mexer no Premiere">' + FD.svg("M12 5v14M5 12h14", 18) + "<span><b>" + (here ? "Nova subpasta" : "Nova pasta") + "</b><small>do ForeverDeck</small></span></button>");
+  const pbar = here && !searching ? '<div class="sbar pbar"><nav class="crumbs" aria-label="Pasta atual"><button class="crumb" data-pdir="">Biblioteca</button>' +
+    pbinTrail(here).map((b, i, a) => '<span class="sepr">›</span>' + (i === a.length - 1 ? '<span class="crumb on mine">' + FD.svg(FD.icon.binMine, 13) + E(b.name) + "</span>" : '<button class="crumb" data-pdir="' + E(b.id) + '">' + E(b.name) + "</button>")).join("") + "</nav></div>" : "";
+  const inEmpty = here && !rows ? '<div class="empty">Pasta vazia. Arraste presets da lista para cá, ou clique com o botão direito num preset › Colocar na pasta.</div>' : "";
   const err = S.lib.error ? '<div class="empty">' + E(S.lib.error) + '<br><br><button class="btn" data-act="pickpresets">Escolher arquivo de presets</button></div>' : "";
   return '<div class="view' + FA() + '"><div class="head"><div class="title"><h1>Biblioteca</h1><span class="sub">' + libCount() + '</span><span class="grow"></span><button class="mini" data-act="reload">Ler de novo</button></div>' +
     '<label class="search">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 17) + '<input id="q" placeholder="Buscar presets, efeitos e transições…" value="' + E(ui.q) + '" aria-label="Buscar presets, efeitos e transições"></label>' +
-    '<div class="chips">' + chips.map(([id, l]) => '<button class="chip' + (ui.chip === id ? " on" : "") + '" data-chip="' + id + '">' + l + '<span class="cn">' + chipN(id) + "</span></button>").join("") + "</div></div>" +
-    '<div class="list scroll">' + (err || rows || fxEmpty || '<div class="empty">Nada por aqui.</div>') + "</div></div>";
+    '<div class="chips">' + chips.map(([id, l]) => '<button class="chip' + (ui.chip === id ? " on" : "") + '" data-chip="' + id + '">' + l + '<span class="cn">' + chipN(id) + "</span></button>").join("") + "</div>" + pbar + "</div>" +
+    '<div class="list scroll' + (ui.pslide ? " slide-" + ui.pslide : "") + '">' + (err || ((tiles ? '<div class="bins pbins">' + tiles + "</div>" : "") + (rows || inEmpty || fxEmpty || (here ? "" : '<div class="empty">Nada por aqui.</div>')))) + "</div></div>";
 }
 // duração da transição, em frames (cada transição guarda a sua)
 const trFrames = (e) => (S.items[e.id] && +S.items[e.id].frames) || 0;
@@ -135,7 +165,7 @@ function fxDetail(e) {
     '<section class="sec"><h3>Tecla' + (Date.now() - (ui.savedAt || 0) < 1600 ? '<span class="saved">' + FD.svg("M5 12.5l4.5 4.5L19 7.5", 11) + "Salvo</span>" : "") + '</h3><div class="row2">' + keyBtn(e.id) + "</div>" +
     (tr ? trDur(e) : "") +
     '<p class="hint" style="margin:0">' + (tr ? "Entra no corte da agulha, ou em todos os cortes dos clipes selecionados" + (trFrames(e) ? ", com " + trFrames(e) + " frames." : ", com a duração padrão (1 s).") : "Entra nos clipes selecionados (ou no da agulha) com os valores padrão do Premiere. Para usar valores seus, salve um preset no Premiere.") + "</p>" +
-    '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' + secBox(e.id) + "</div>";
+    '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' + pbinBox(e.id) + "</div>";
 }
 function soundDetail(s) {
   const dur = s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "";
@@ -165,7 +195,7 @@ function detail() {
     '<section class="sec"><h3>Tecla</h3><div class="row2">' + keyBtn(p.id) + "</div>" +
     '<p class="hint" style="margin:0">Funciona com o Premiere na frente. Digitando num campo, a tecla digita normal.</p>' +
     '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' +
-    secBox(p.id) +
+    pbinBox(p.id) +
     '<section class="sec"><h3>Som junto' + (Date.now() - (ui.savedAt || 0) < 1600 ? '<span class="saved">' + FD.svg("M5 12.5l4.5 4.5L19 7.5", 11) + "Salvo</span>" : "") + "</h3>" + snd + '<button class="btn ghost" data-act="addsound">' + (sounds.length ? "Adicionar variação (sorteada a cada uso)" : "Anexar som") + "</button></section></div>";
 }
 
@@ -593,17 +623,19 @@ document.addEventListener("click", async (e) => {
   if (d.win) return window.fd.win(d.win);
   if (d.tab) return go(() => { ui.tab = d.tab; });
   if (d.chip) return go(() => { ui.chip = d.chip; });
-  if (d.sel) { ui.sel = d.sel; return render(true); }
+  if (d.sel) { if (Date.now() - (ui.pdragJust || 0) < 400) return; ui.sel = d.sel; return render(true); }
   if (d.fav) { await window.fd.set("fav", d.fav, S.favorites[d.fav] == null); return; }
   if (d.play) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); return FD.toggle(d.play, +d.start, +d.db, +d.end); }
   if (d.vpill) { openCm(d.vpill, b); return; }
   if (d.sfilter) return go(() => { ui.sfilter = !ui.sfilter; ui.sq = ""; });
   if (d.trf != null && ui.sel) { const n = +d.trf; S.items[ui.sel] = Object.assign(S.items[ui.sel] || {}, { frames: n || null }); render(true); await window.fd.set("item", ui.sel, { frames: n || null }); flashSaved(); return; }
-  if (d.secset != null && ui.sel) { await setSection(ui.sel, secOf(ui.sel) === d.secset ? "" : d.secset); return; }
+  if (d.pbinset && ui.sel) { togglePbin(d.pbinset, ui.sel); return; }
+  if (d.pdir != null) { const g = d.pdir || null, old = ui.pdir || null, depth = (id) => (id && pbinById(id) ? pbinTrail(pbinById(id)).length : 0);
+    ui.pbinNew = false; ui.pbinRen = null; ui.pslide = depth(g) >= depth(old) ? "in" : "out"; ui.pdir = g; ui.anim = true; render(); ui.pslide = null; return; }
   if (d.sview) { setLocal("soundView", d.sview); ui.anim = true; render(true); await window.fd.set("pref", "soundView", d.sview); return; }
   if (d.cm) return cmAct(d.cm);
   if (d.cmbin && ui.cm) { const P = cmPaths(), b = binById(d.cmbin); if (!b) return; if (P.every((p) => b.paths.indexOf(p) >= 0)) takeFromBin(b.id, P); else putInBin(b.id, P); return; }
-  if (d.cmsec != null && ui.cm && ui.cm.id) { await setSection(ui.cm.id, secOf(ui.cm.id) === d.cmsec ? "" : d.cmsec); return; }
+  if (d.cmpbin && ui.cm && ui.cm.id) { togglePbin(d.cmpbin, ui.cm.id); return; }
   if (d.tmode) { const p = d.path; if (ui.cm) { ui.cm = null; renderCm(); } if (d.tmode === "manual") { ui.ssel = p; } await setTrim(p, d.tmode); render(true); return; }
   if (d.svoldef) { await window.fd.set("soundMeta", d.svoldef, { volumeDb: null }); return; }
   if (d.unsound) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).slice(); l.splice(+d.unsound, 1); await window.fd.set("item", ui.sel, { sounds: l }); flashSaved(); return; }
@@ -618,7 +650,8 @@ document.addEventListener("click", async (e) => {
   switch (d.act) {
     case "reload": await window.fd.reload(); toast("Presets e sons lidos de novo"); break;
     case "binnew": ui.binNew = true; render(true); requestAnimationFrame(() => { const i = $("binin"); if (i) i.focus(); }); break;
-    case "secnew": ui.secNew = true; render(true); requestAnimationFrame(() => { const i = $("secin"); if (i) i.focus(); }); break;
+    case "pbinnew": ui.pbinNew = true; render(true); requestAnimationFrame(() => { const i = $("pbinin"); if (i) i.focus(); }); break;
+    case "pbinnewd": ui.pbinNewD = true; render(true); requestAnimationFrame(() => { const i = $("pbinind"); if (i) i.focus(); }); break;
     case "addsound": ui.pick = { q: "", sel: ui.sel }; ui.anim = true; render(true); requestAnimationFrame(() => { const q = $("pq"); if (q) q.focus(); }); break;
     case "pickclose": ui.pick = null; render(true); break;
     case "pickpc": { const id = ui.pick && ui.pick.sel; ui.pick = null; render(true); const files = await window.fd.pickSounds(); if (!files.length) break; if (id) ui.sel = id; await attachSounds(files); break; }
@@ -687,12 +720,20 @@ document.addEventListener("change", async (e) => {
   if (t.classList.contains("trn") && ui.sel) { const n = Math.max(0, Math.min(600, Math.round(+t.value || 0))); S.items[ui.sel] = Object.assign(S.items[ui.sel] || {}, { frames: n || null }); await window.fd.set("item", ui.sel, { frames: n || null }); flashSaved(); return; }
 
 });
+// pastas de presets: nome da nova (no topo da lista ou no painel da direita) e renomear. Enter grava, Esc desiste
+function pbinNameDone(el, ok) {
+  const v = el.value.trim();
+  if (el.id === "pbinin") { const ids = ui.pbinNewIds || []; ui.pbinNew = false; ui.pbinNewIds = null; if (ok && v) { const b = newPbin(v, ui.pdir || null, ids); if (b && ids.length) toast((ids.length === 1 ? nameOf(ids[0]) : ids.length + " itens") + " em " + b.name); return; } render(true); return; }
+  if (el.id === "pbinind") { ui.pbinNewD = false; if (ok && v && ui.sel) { const b = newPbin(v, null, [ui.sel]); if (b) toast(nameOf(ui.sel) + " em " + b.name); return; } render(true); return; }
+  if (el.id === "pbinren") { const id = ui.pbinRen; ui.pbinRen = null; if (ok && v) { savePbins(pbins().map((b) => (b.id === id ? Object.assign({}, b, { name: v.slice(0, 40) }) : b))); return; } render(true); }
+}
 document.addEventListener("keydown", (e) => {
-  if (e.target.id !== "secin") return;
-  if (e.key === "Enter") { e.preventDefault(); const v = e.target.value; if (v.trim()) setSection(ui.sel, v); else { ui.secNew = false; render(true); } }
-  if (e.key === "Escape") { e.preventDefault(); ui.secNew = false; render(true); }
-});
-document.addEventListener("focusout", (e) => { if (e.target.id === "secin" && ui.secNew) { const v = e.target.value; if (v.trim()) setSection(ui.sel, v); else { ui.secNew = false; render(true); } } });
+  const el = e.target; if (el.id !== "pbinin" && el.id !== "pbinind" && el.id !== "pbinren") return;
+  e.stopPropagation();
+  if (e.key === "Enter") { e.preventDefault(); el._done = true; pbinNameDone(el, true); }
+  if (e.key === "Escape") { e.preventDefault(); el._done = true; pbinNameDone(el, false); }
+}, true);
+document.addEventListener("focusout", (e) => { const el = e.target; if ((el.id === "pbinin" || el.id === "pbinind" || el.id === "pbinren") && !el._done) { el._done = true; pbinNameDone(el, true); } });
 // gravando a tecla de um item
 document.addEventListener("keydown", async (e) => {
   if (!ui.capture) return;
@@ -721,13 +762,13 @@ function openCm(path, anchor, x, y) {
 function renderCm() {
   let el = $("cm");
   if (!ui.cm || !S) { if (el && el._k) { el.classList.remove("show"); el.classList.add("hide"); el._k = ""; } return; }
-  const html = ui.cm.pc ? pcCmHtml(ui.cm.pc) : ui.cm.bin ? binCmHtml(ui.cm.bin) : ui.cm.id ? libCmHtml(ui.cm.id) : sndCmHtml(ui.cm.path);
+  const html = ui.cm.pc ? pcCmHtml(ui.cm.pc) : ui.cm.bin ? binCmHtml(ui.cm.bin) : ui.cm.pbin ? pbinCmHtml(ui.cm.pbin) : ui.cm.id ? libCmHtml(ui.cm.id) : sndCmHtml(ui.cm.path);
   if (html == null) { ui.cm = null; return renderCm(); }
   if (!el) { el = document.createElement("div"); el.id = "cm"; el.setAttribute("role", "menu"); document.body.appendChild(el); }
   const key = ui.cm.n + "|" + html;
   if (el._k !== key) {
     const fresh = !el._k || el._k.split("|")[0] !== String(ui.cm.n);
-    const ae = document.activeElement, sliding = ae && el.contains(ae) && (ae.type === "range" || ae.id === "cmsecin" || ae.id === "cmbinin");
+    const ae = document.activeElement, sliding = ae && el.contains(ae) && (ae.type === "range" || ae.id === "cmpbinin" || ae.id === "cmbinin");
     if (!sliding) el.innerHTML = html;
     el._k = key;
     if (fresh) {
@@ -784,28 +825,50 @@ function binCmHtml(id) {
   const b = binById(id); if (!b) return null;
   return '<div class="cmh"><b>' + E(b.name) + "</b> · pasta do ForeverDeck</div>" + '<button data-cm="binren">Renomear</button>' +
     '<button data-cm="binimp" class="two"' + (S.importing ? " disabled" : "") + '>Importar no Premiere<small class="cmsub">Vira o bin ForeverDeck SFX › ' + E(b.name) + "</small></button>" +
-    (ui.cm.del ? '<button data-cm="bindel" class="danger">Clique de novo para desfazer<small>Só some o agrupamento. Os sons ficam no PC, intactos</small></button>' : '<button data-cm="bindel">Desfazer pasta<small class="cmsub">Os sons ficam no PC</small></button>');
+    (ui.cm.del ? '<button data-cm="bindel" class="danger">Clique de novo para desfazer<small>Só some o agrupamento. Os sons ficam no PC, intactos</small></button>' : '<button data-cm="bindel" class="two">Desfazer pasta<small class="cmsub">Os sons ficam no PC</small></button>');
+}
+// botão direito numa pasta de presets: renomear, subpasta, desfazer (só some o agrupamento)
+function pbinCmHtml(id) {
+  const b = pbinById(id); if (!b) return null;
+  return '<div class="cmh"><b>' + E(b.name) + "</b> · pasta do ForeverDeck</div>" + '<button data-cm="pbinren">Renomear</button><button data-cm="pbinsub">Nova subpasta</button>' +
+    (ui.cm.del ? '<button data-cm="pbindel" class="danger">Clique de novo para desfazer<small>Só some o agrupamento. Os presets ficam no Premiere, intactos' + (pbinKids(id).length ? "; as subpastas sobem um nível" : "") + "</small></button>" : '<button data-cm="pbindel" class="two">Desfazer pasta<small class="cmsub">Os presets ficam no Premiere</small></button>');
 }
 // menu do botão direito da Biblioteca (presets, efeitos e transições)
 function libCmHtml(id) {
   const it = presetById(id) || fxById(id); if (!it) return null;
-  const fav = S.favorites[id] != null, k = keyOf(id), cur = secOf(id), secs = favSections();
+  const fav = S.favorites[id] != null, k = keyOf(id), open = ui.cm.binOpen, here = ui.pdir && pbinById(ui.pdir);
   return '<div class="cmh"><b>' + E(it.name) + "</b></div>" +
     '<button data-cm="lfav">' + (fav ? "Tirar dos favoritos" : "Favoritar") + "</button>" +
     '<button data-cm="lkey" class="cmrow"><span>' + (k ? "Trocar a tecla" : "Escolher tecla") + "</span>" + (k ? FD.kbd(k) : "") + "</button>" +
-    (fav ? '<div class="cms"><span>Seção</span><div class="cmsec">' + secs.map((x) => '<button class="chip' + (x === cur ? " on" : "") + '" data-cmsec="' + E(x) + '">' + E(x) + "</button>").join("") +
-      (ui.cm.secNew ? '<input id="cmsecin" class="num" placeholder="Nome da seção" maxlength="24" aria-label="Nome da nova seção">' : '<button class="chip add" data-cm="lsecnew">+ Nova</button>') + "</div></div>" : "") +
+    '<button data-cm="binopen" class="cmrow"><span>Colocar na pasta</span><span class="chev' + (open ? " on" : "") + '">›</span></button>' +
+    (open ? '<div class="cmbins">' + pbinAll().map((b) => { const on = b.ids.indexOf(id) >= 0;
+      return '<button class="cmbin' + (on ? " on" : "") + '" data-cmpbin="' + E(b.id) + '">' + FD.svg(on ? "M5 12.5l4.5 4.5L19 7.5" : FD.icon.binMine, 14) + "<span>" + E(pbinLabel(b)) + "</span></button>"; }).join("") +
+      (ui.cm.binNew ? '<input id="cmpbinin" class="num" placeholder="Nome da pasta" maxlength="40" aria-label="Nome da pasta nova">' : '<button class="cmbin add" data-cm="lpbinnew">' + FD.svg("M12 5v14M5 12h14", 14) + "<span>Nova pasta</span></button>") + "</div>" : "") +
+    (here && here.ids.indexOf(id) >= 0 ? '<button data-cm="lpbinout">Tirar de ' + E(here.name) + "</button>" : "") +
     '<button data-cm="ltest">Aplicar agora no Premiere</button>';
 }
 function closeCm() { ui.cm = null; renderCm(); }
 async function libCmAct(a, id) {
   if (a === "lfav") { const on = S.favorites[id] == null; await window.fd.set("fav", id, on); if (!on) closeCm(); return; }
   if (a === "lkey") { closeCm(); ui.sel = id; ui.capture = id; render(true); toast("Aperte a tecla para " + nameOf(id) + " (Esc cancela)"); return; }
-  if (a === "lsecnew") { ui.cm.secNew = true; renderCm(); requestAnimationFrame(() => { const i = $("cmsecin"); if (i) i.focus(); }); return; }
+  if (a === "binopen") { ui.cm.binOpen = !ui.cm.binOpen; ui.cm.binNew = false; renderCm(); return; }
+  if (a === "lpbinnew") { ui.cm.binNew = true; renderCm(); requestAnimationFrame(() => { const i = $("cmpbinin"); if (i) i.focus(); }); return; }
+  if (a === "lpbinout") { const here = ui.pdir; closeCm(); if (here) takeFromPbin(here, [id]); return; }
   if (a === "ltest") { closeCm(); toast("Aplicando no Premiere…"); const r = await window.fd.run(id, {}); toast(r.ok ? r.msg : r.error, !r.ok); }
 }
 async function cmAct(a) {
   if (ui.cm && ui.cm.id) return libCmAct(a, ui.cm.id);
+  if (ui.cm && ui.cm.pbin) {
+    const id = ui.cm.pbin;
+    if (a === "pbinren") { closeCm(); ui.pbinRen = id; render(true); requestAnimationFrame(() => { const i = $("pbinren"); if (i) { i.focus(); i.select(); } }); }
+    if (a === "pbinsub") { closeCm(); ui.pslide = "in"; ui.pdir = id; ui.pbinNew = true; ui.anim = true; render(); ui.pslide = null; requestAnimationFrame(() => { const i = $("pbinin"); if (i) i.focus(); }); }
+    if (a === "pbindel") {
+      if (!ui.cm.del) { ui.cm.del = true; renderCm(); return; }
+      const b = pbinById(id); closeCm(); if (ui.pdir === id) ui.pdir = b ? b.parent || null : null;
+      undoPbin(id); if (b) toast("Pasta " + b.name + " desfeita. Os presets continuam no Premiere, intactos.");
+    }
+    return;
+  }
   if (ui.cm && ui.cm.pc) {
     const g = ui.cm.pc;
     if (a === "pcimp") { closeCm(); return importTo({ root: g.root, parts: g.parts }, g.parts.length ? g.parts[g.parts.length - 1] : baseName(g.root)); }
@@ -840,6 +903,8 @@ async function cmAct(a) {
 }
 document.addEventListener("contextmenu", (e) => {
   if (e.target.closest("#cm")) { e.preventDefault(); return; }
+  const pt = ui.tab === "lib" && e.target.closest("[data-pbin]");
+  if (pt) { e.preventDefault(); ui.cm = { pbin: pt.dataset.pbin, x: e.clientX, y: e.clientY, alignRight: false, n: ++cmSeq }; renderCm(); return; }
   const lr = ui.tab === "lib" && e.target.closest(".list .row"), pick = lr && lr.querySelector("[data-sel]");
   if (pick) { e.preventDefault(); ui.cm = { id: pick.dataset.sel, x: e.clientX, y: e.clientY, alignRight: false, n: ++cmSeq }; renderCm(); return; }
   const sr = e.target.closest("[data-sroot]");
@@ -874,12 +939,12 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); el._done = true; binNameDone(el, false); }
 }, true);
 document.addEventListener("focusout", (e) => { const el = e.target; if ((el.id === "binin" || el.id === "binren") && !el._done) { el._done = true; binNameDone(el, true); } });
-// seção nova escrita no menu: Enter grava, Esc desiste
+// pasta nova escrita no menu de um preset: Enter grava (e já põe o preset nela), Esc desiste
 document.addEventListener("keydown", (e) => {
-  if (e.target.id !== "cmsecin") return;
+  if (e.target.id !== "cmpbinin") return;
   e.stopPropagation();
-  if (e.key === "Enter") { e.preventDefault(); const v = e.target.value.trim(), id = ui.cm && ui.cm.id; if (v && id) { ui.cm.secNew = false; e.target.blur(); setSection(id, v); } }
-  if (e.key === "Escape") { e.preventDefault(); ui.cm.secNew = false; e.target.blur(); renderCm(); }
+  if (e.key === "Enter") { e.preventDefault(); const v = e.target.value.trim(), id = ui.cm && ui.cm.id; if (v && id) { ui.cm.binNew = false; e.target.blur(); const b = newPbin(v, null, [id]); if (b) toast(nameOf(id) + " em " + b.name); } }
+  if (e.key === "Escape") { e.preventDefault(); if (ui.cm) ui.cm.binNew = false; e.target.blur(); renderCm(); }
 }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.cm) { ui.cm = null; renderCm(); return; } if (e.key === "Escape" && ui.msel && !typing()) { ui.msel = null; render(true); return; } if (e.key === "Escape" && ui.pick && !ui.ob) { ui.pick = null; if (FD.player) { FD.player.pause(); FD.player = null; } render(true); } });
 document.addEventListener("scroll", (e) => { if (ui.cm && !(e.target.closest && e.target.closest("#cm"))) { ui.cm = null; renderCm(); } }, true);
@@ -1047,15 +1112,67 @@ document.addEventListener("mousemove", (e) => { if (ui.drag && e.buttons === 0 &
 window.addEventListener("focus", () => { if (ui.drag) { ui.drag = null; renderDock(); } });
 function renderDock() {
   let el = $("dock");
-  const show = ui.drag && ui.tab === "sons";
+  const show = (ui.drag && ui.tab === "sons") || (ui.pdrag && ui.tab === "lib");
   if (!show) { if (el) el.classList.remove("show"); return; }
   if (!el) { el = document.createElement("div"); el.id = "dock"; document.body.appendChild(el); }
+  if (ui.pdrag) {
+    el.innerHTML = '<span class="dk">' + (presetById(ui.pdrag.id) ? "Solte numa pasta, ou fora daqui num clipe do Premiere" : "Solte numa pasta do ForeverDeck") + "</span>" +
+      pbinAll().map((b) => '<span class="dchip" data-dockpbin="' + E(b.id) + '">' + FD.svg(FD.icon.binMine, 14) + E(pbinLabel(b)) + "</span>").join("") +
+      '<span class="dchip add" data-dockpbin="+">' + FD.svg("M12 5v14M5 12h14", 14) + "Nova pasta</span>";
+    void el.offsetWidth; el.classList.add("show"); return;
+  }
   const n = ui.drag.paths.length;
   el.innerHTML = '<span class="dk">' + (n > 1 ? n + " sons · " : "") + "Soltar numa pasta do ForeverDeck</span>" +
     sbins().map((b) => '<span class="dchip" data-dockbin="' + E(b.id) + '">' + FD.svg(FD.icon.binMine, 14) + E(b.name) + "</span>").join("") +
     '<span class="dchip add" data-dockbin="+">' + FD.svg("M12 5v14M5 12h14", 14) + "Nova pasta</span>";
   void el.offsetWidth; el.classList.add("show");
 }
+
+// arrastar um preset da Biblioteca: numa pasta (aqui dentro) ou, fora da janela, num clipe da timeline do Premiere.
+// Soltou num clipe selecionado: o Premiere aplica em todos os selecionados. Soltou em outro: só nele.
+document.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey || ui.tab !== "lib" || ui.pdrag) return;
+  const pk = e.target.closest(".list .row .pick"); if (!pk) return;
+  const id = pk.dataset.sel; if (!presetById(id) && !fxById(id)) return;
+  const row = pk.closest(".row"), x0 = e.clientX, y0 = e.clientY; let on = false, last = e;
+  try { pk.setPointerCapture(e.pointerId); } catch (x) {}
+  const out = (ev) => ev.clientX < 0 || ev.clientY < 0 || ev.clientX >= innerWidth || ev.clientY >= innerHeight;
+  const spot = (ev) => { if (out(ev)) return null; const el = document.elementFromPoint(ev.clientX, ev.clientY); return el && el.closest("[data-pbin],[data-dockpbin]"); };
+  const mark = (t) => { const k = t ? t.dataset.pbin || t.dataset.dockpbin : null; if (ui.pbinDrop === k) return; ui.pbinDrop = k; document.querySelectorAll(".drop").forEach((x) => x.classList.remove("drop")); if (t) t.classList.add("drop"); };
+  const move = (ev) => {
+    last = ev;
+    if (!on) {
+      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 10) return;
+      on = true; ui.pdrag = { id, at: Date.now() }; if (ui.cm) closeCm();
+      row.classList.add("dragging"); document.body.classList.add("pdragging"); renderDock();
+      window.fd.pghost("start", nameOf(id), ev.screenX, ev.screenY);
+    }
+    window.fd.pghost("move", "", ev.screenX, ev.screenY);
+    mark(spot(ev));
+  };
+  const stop = () => { pk.removeEventListener("pointermove", move); pk.removeEventListener("pointerup", up); pk.removeEventListener("pointercancel", cancel); document.removeEventListener("keydown", esc, true); };
+  const finish = () => { ui.pdragJust = Date.now(); ui.pdrag = null; mark(null); row.classList.remove("dragging"); document.body.classList.remove("pdragging"); renderDock(); window.fd.pghost("end"); };
+  const cancel = () => { stop(); if (on) finish(); };
+  const esc = (ev) => { if (ev.key === "Escape" && on) { ev.preventDefault(); ev.stopPropagation(); cancel(); } };
+  const up = async (ev) => {
+    stop(); if (!on) return;
+    const t = spot(ev), outside = out(ev);
+    finish();
+    if (t) {
+      const k = t.dataset.pbin || t.dataset.dockpbin;
+      if (k === "+") { ui.pbinNew = true; ui.pbinNewIds = [id]; render(true); requestAnimationFrame(() => { const i = $("pbinin"); if (i) i.focus(); }); return; }
+      const b = pbinById(k); if (b && b.ids.indexOf(id) >= 0) { toast(nameOf(id) + " já está em " + b.name); return; }
+      putInPbin(k, [id]); return;
+    }
+    if (!outside) return;
+    if (!presetById(id)) { toast("Soltar na timeline funciona com presets. Efeitos e transições: use a tecla ou Aplicar agora.", true); return; }
+    toast("Aplicando no clipe…");
+    const r = await window.fd.pdrop(id, ev.screenX, ev.screenY);
+    toast(r.ok ? r.msg : r.error, !r.ok);
+  };
+  pk.addEventListener("pointermove", move); pk.addEventListener("pointerup", up); pk.addEventListener("pointercancel", cancel);
+  document.addEventListener("keydown", esc, true);
+});
 
 window.fd.onState((s) => { S = s; render(true); });
 window.fd.state().then((s) => { S = s; ui.anim = true; render(); });

@@ -58,19 +58,29 @@ class Applier {
     const dir = path.join(this.shotsDir, new Date().toISOString().replace(/[:.]/g, "-"));
     let ok = false; let keep = false; const result = { warn: "" };
     try {
-      const mode = P.target === "mouse" ? "mouse" : "auto";
+      // arrastado do ForeverDeck e solto na timeline: vai para o clipe embaixo do ponto onde soltou
+      const at = opts.at && isFinite(opts.at.x) && isFinite(opts.at.y) ? { x: Math.round(opts.at.x), y: Math.round(opts.at.y) } : null;
+      const mode = at ? "drop" : P.target === "mouse" ? "mouse" : "auto";
       await this.helper.cmd("waitKeysUp", { ms: 900 });
       const cursor = await this.helper.cmd("cursor");
       // alvo no Premiere e janela do Premiere ao mesmo tempo
       const [tgt, pm] = await Promise.all([
-        mode !== "mouse" ? this.bridge.call("fd_target", ["auto", "auto", preset.audio ? "audio" : "video"]) : Promise.resolve(null),
+        mode === "auto" ? this.bridge.call("fd_target", ["auto", "auto", preset.audio ? "audio" : "video"]) : Promise.resolve(null),
         this.helper.cmd("premiere"),
       ]);
       if (!pm || !pm.found) throw new Error("Premiere não encontrado. Ele está aberto?");
-      if (mode !== "mouse") {
+      if (mode === "auto") {
         if (!tgt || !tgt.ok) throw new Error((tgt && tgt.err) || "Nenhum clipe para aplicar.");
         step("alvo", { clip: tgt.name, track: tgt.track, comps: tgt.comps, keys: tgt.keys, count: tgt.count });
         if (opts.prepare) { await opts.prepare(tgt); step("som preparado"); }
+      }
+      const L0 = P.layout && P.layout.win === pm.w + "x" + pm.h ? P.layout : {};
+      if (at) {
+        if (at.x < pm.x || at.y < pm.y || at.x >= pm.x + pm.w || at.y >= pm.y + pm.h) throw new Error("Solte o preset em cima de um clipe na timeline do Premiere. Não apliquei nada.");
+        if (L0.tl && (at.x < L0.tl[0] || at.x > L0.tl[2] || at.y < L0.tl[1] || at.y > L0.tl[3])) throw new Error("Solte o preset em cima de um clipe na timeline do Premiere. Não apliquei nada.");
+        const d0 = await this.bridge.call("fd_drop0", []).catch(() => null);
+        if (!d0 || !d0.ok) throw new Error("Não consegui ler a timeline do Premiere. Não apliquei nada.");
+        step("foto antes", { clipes: d0.n });
       }
       const fo = await this.helper.cmd("focus", { hwnd: pm.hwnd }).catch(() => null);
       if (!fo) throw new Error("Não consegui trazer o Premiere para a frente. Clique nele e tente de novo.");
@@ -80,7 +90,7 @@ class Applier {
       const L = P.layout && P.layout.win === pm.w + "x" + pm.h ? P.layout : {};
       const sc = this.scaleAt(pm.x + 10, pm.y + 10);
       const args = { hwnd: pm.hwnd, name: preset.name, idx, minText: Math.max(10, Math.min(60, preset.name.length * 3)), sc,
-        mode: mode === "mouse" ? "pt" : "ec", tx: cursor.x, ty: cursor.y, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
+        mode: mode === "auto" ? "ec" : "pt", tx: at ? at.x : cursor.x, ty: at ? at.y : cursor.y, inTl: at ? 1 : 0, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
       if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
       // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
       // aplica e no fim devolve a seleção inteira
@@ -162,6 +172,26 @@ class Applier {
         if (fails) { keep = true; result.unchanged = fails === tgt.count; result.unsure = !result.unchanged; result.warn = "Em " + fails + " de " + tgt.count + " clipes não deu para confirmar que o preset entrou (se já tinham esse preset, está tudo certo)."; }
         result.start = tgt.start;
         result.hist = (done.size ? 1 : 0) + ran; // passos no histórico: 1 pelo jeito rápido + 1 por clipe do jeito seguro
+      } else if (at) {
+        await one(null, 0);
+        // quais clipes mudaram (o do ponto, ou todos os selecionados se soltou num selecionado)
+        let list = null;
+        for (let k = 0; k < 14; k++) {
+          await sleep(k ? 90 : 40);
+          const r = await this.bridge.call("fd_drop1", []).catch(() => null);
+          if (r && r.ok && Array.isArray(r.list)) { list = r.list; if (list.length) break; }
+        }
+        step("conferência", { mudaram: list ? list.length : null });
+        result.drop = true;
+        if (!list || !list.length) {
+          keep = true; result.unchanged = true;
+          result.warn = "Não deu para confirmar que o preset entrou. Confira no Premiere antes de soltar de novo.";
+        } else {
+          const vis = list.filter((c) => !c.audio), use = vis.length ? vis : list;
+          result.target = { name: use[0].name, count: use.length, track: use[0].track };
+          result.starts = use.map((c) => c.start).filter((t, i, a) => a.indexOf(t) === i).sort((x, y) => x - y);
+          result.hist = 1;
+        }
       } else {
         const changed = await one(tgt, 0);
         if (tgt) {
@@ -173,7 +203,7 @@ class Applier {
         }
       }
       ok = true;
-      return Object.assign(result, { ok: true, steps, ms: Date.now() - t0, target: tgt });
+      return Object.assign(result, { ok: true, steps, ms: Date.now() - t0, target: result.target || tgt });
     } catch (e) {
       keep = true;
       step("erro", { error: e.message });

@@ -117,6 +117,33 @@ function fd_sigsAll() {
         return fd_ok({ list: list, starts: starts, others: others });
     } catch (e) { return fd_fail(e); }
 }
+// preset arrastado do ForeverDeck e solto num clipe: foto de todos os clipes antes, e depois quais mudaram.
+// Selecionados: impressão digital completa (o Premiere aplica em todos eles). Os outros: só o número de efeitos (rápido).
+var FD_DROP = null;
+function fd_dropWalk(fn) {
+    var seq = fd_seq(), groups = [seq.videoTracks, seq.audioTracks];
+    for (var g = 0; g < 2; g++) for (var a = 0; a < groups[g].numTracks; a++) { var tr = groups[g][a]; for (var b = 0; b < tr.clips.numItems; b++) fn(tr.clips[b], g === 1, a); }
+}
+function fd_dropSig(c, full) { if (!full) return String(c.components.numItems); var g = fd_sig(c); return "s" + g.comps + ":" + g.keys + ":" + g.sig; }
+function fd_drop0() {
+    try {
+        var all = {}, n = 0;
+        fd_dropWalk(function (c) { var s = false; try { s = c.isSelected(); } catch (e) {} all[c.nodeId] = fd_dropSig(c, s); n++; });
+        FD_DROP = all;
+        return fd_ok({ n: n });
+    } catch (e) { return fd_fail(e); }
+}
+function fd_drop1() {
+    try {
+        if (!FD_DROP) return fd_fail("sem foto de antes");
+        var list = [];
+        fd_dropWalk(function (c, isA, ti) {
+            var old = FD_DROP[c.nodeId]; if (old == null) return;
+            if (fd_dropSig(c, old.charAt(0) === "s") !== old) list.push({ name: c.name, start: c.start.seconds, audio: isA, track: (isA ? "A" : "V") + (ti + 1) });
+        });
+        return fd_ok({ list: list });
+    } catch (e) { return fd_fail(e); }
+}
 function fd_reselect() {
     try { for (var i = 0; i < FD_PICKED.length; i++) { try { FD_PICKED[i].setSelected(true, i === FD_PICKED.length - 1); } catch (e1) {} } return fd_ok({ n: FD_PICKED.length }); } catch (e) { return fd_fail(e); }
 }

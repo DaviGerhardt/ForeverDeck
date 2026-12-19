@@ -994,7 +994,12 @@ static class Macro {
                 o["selBox"] = new[] { tl[0] + pick[0], tl[1] + pick[1], tl[0] + pick[2], tl[1] + pick[3] };
                 if (want > 0 && rs.Count > want * 3) throw new Stop("sel", "contornos demais na timeline (" + rs.Count + "), não arrisco");
             }
-            else { dx = Program.I(r, "tx"); dy = Program.I(r, "ty"); }
+            else {
+                dx = Program.I(r, "tx"); dy = Program.I(r, "ty");
+                // arrastado do ForeverDeck: só solta se o ponto cair dentro da timeline
+                if (Program.I(r, "inTl", 0) == 1 && tl != null && (dx < tl[0] || dx > tl[2] || dy < tl[1] || dy > tl[3]))
+                    throw new Stop("pt", "Solte o preset em cima de um clipe na timeline do Premiere. Não apliquei nada.");
+            }
             o["from"] = new[] { rx, ry }; o["to"] = new[] { dx, dy };
             // 5) arrasta o preset
             GP(rx, ry, "arrastar"); GP(dx, dy, "arrastar");

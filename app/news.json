@@ -1,4 +1,9 @@
 {
+  "0.1.37": [
+    "Pastas de presets na Biblioteca, com subpastas, igual às pastas da aba Sons. Elas só agrupam aqui no ForeverDeck: nada muda no Premiere. Suas seções dos favoritos viraram pastas.",
+    "Arraste um preset da Biblioteca e solte num clipe da timeline: ele entra nesse clipe. Soltou num clipe selecionado: entra em todos os selecionados. Arrastar para uma pasta também funciona.",
+    "Instalador novo, com o logo girando."
+  ],
   "0.1.36": [
     "Som arrastado da aba Sons vai direto para a bin ForeverDeck SFX no projeto. Só o item novo muda de bin; nada é apagado.",
     "Depois de desfazer tudo junto com Ctrl+Z, o Ctrl+Shift+Z refaz tudo junto também (só se no seu Premiere ele for Refazer)."

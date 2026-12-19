@@ -150,8 +150,8 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 .sepr{color:var(--faint)}
 .search.mini-s{height:36px;width:230px;flex:none;border-radius:10px;padding:0 12px}
 .slist{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
-.slist.slide-in>*{animation:slideIn .32s var(--ease) both}
-.slist.slide-out>*{animation:slideOut .32s var(--ease) both}
+.slist.slide-in>*,.list.slide-in>*{animation:slideIn .32s var(--ease) both}
+.slist.slide-out>*,.list.slide-out>*{animation:slideOut .32s var(--ease) both}
 @keyframes slideIn{from{opacity:0;transform:translateX(18px)}}
 @keyframes slideOut{from{opacity:0;transform:translateX(-18px)}}
 .bins{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-bottom:6px}
@@ -495,3 +495,9 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
   .view .head .title .sub{display:none}
   .bins{gap:6px}.bin small{display:none}
 }
+
+/* arrastar preset: a linha fica clarinha enquanto o preset vai junto com o mouse */
+.row.dragging{opacity:.45}
+body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none}
+.pbins{margin:2px 0 8px}
+.pbar{margin-top:2px}

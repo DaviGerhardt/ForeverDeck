@@ -93,6 +93,16 @@ t("configurações: padrões seguros", () => {
   assert.strictEqual(c.data.prefs.volumeDb, -6);
   assert.strictEqual(c.data.prefs.trimSilence, true);
 });
+t("seções dos favoritos viram pastas de presets (uma vez só)", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "fd-"));
+  fs.writeFileSync(path.join(d, "config.json"), JSON.stringify({ items: { "p:1": { section: "Kill" }, "p:2": { section: "Kill" }, "e:v:Blur": { section: "Texto" }, "p:3": {} } }));
+  const c = Config.create(d);
+  assert.deepStrictEqual(c.data.pbins.map((b) => [b.name, b.parent, b.ids.join(",")]), [["Kill", null, "p:1,p:2"], ["Texto", null, "e:v:Blur"]]);
+  assert.strictEqual(c.data.items["p:1"].section, "Kill"); // nada é apagado
+  c.data.pbins = []; c.save(true);
+  assert.deepStrictEqual(Config.create(d).data.pbins, []); // já migrado: não volta
+  assert.deepStrictEqual(Config.create(fs.mkdtempSync(path.join(os.tmpdir(), "fd-"))).data.pbins, []);
+});
 t("acha os presets em qualquer pasta Documentos (OneDrive, Beta, várias versões)", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "fd-docs-"));
   const mk = (rel) => { const f = path.join(root, rel, presets.PRESET_FILE); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "<x/>"); return f; };
@@ -217,6 +227,35 @@ pr.push((async () => {
   n++;
 })());
 pr.push((async () => {
+  // preset arrastado do ForeverDeck e solto na timeline: macro no ponto, sem mexer na seleção, e confere o clipe
+  const tl = { ok: true, ms: 300, steps: [], fx: [630, 84, 919, 620], ec: [12, 84, 625, 622], syo: 52, tl: [58, 631, 1846, 1006] };
+  const scn = { macro: () => tl }, r = fakeRun(scn);
+  let polls = 0;
+  const call0 = r.ap.bridge.call;
+  r.ap.bridge.call = async function (fn) {
+    if (fn === "fd_drop0") { scn.d0 = true; return { ok: true, n: 9 }; }
+    if (fn === "fd_drop1") { polls++; return { ok: true, list: polls < 2 ? [] : [{ name: "clip 2", start: 6, audio: false, track: "V1" }, { name: "clip 2", start: 6, audio: true, track: "A1" }] }; }
+    if (fn === "fd_target") throw new Error("não deveria escolher alvo");
+    return call0.apply(this, arguments);
+  };
+  const res = await r.ap.apply(preset, lib, { at: { x: 700, y: 800 } });
+  const m = r.sent.filter((x) => x.c === "macro");
+  assert.strictEqual(m.length, 1); assert.strictEqual(m[0].a.mode, "pt"); assert.strictEqual(m[0].a.tx, 700); assert.strictEqual(m[0].a.ty, 800); assert.strictEqual(m[0].a.inTl, 1);
+  assert.ok(scn.d0 && res.drop); assert.strictEqual(res.hist, 1); assert.deepStrictEqual(res.starts, [6]); assert.strictEqual(res.target.name, "clip 2");
+  // fora da timeline guardada: não aplica nada
+  r.sent.length = 0;
+  await assert.rejects(r.ap.apply(preset, lib, { at: { x: 700, y: 300 } }), /timeline/);
+  assert.ok(!r.sent.some((x) => x.c === "macro"));
+  // fora da janela do Premiere: também não
+  await assert.rejects(r.ap.apply(preset, lib, { at: { x: 5000, y: 300 } }), /timeline/);
+  // nada mudou: avisa e não diz que aplicou
+  polls = -100;
+  const res2 = await r.ap.apply(preset, lib, { at: { x: 700, y: 800 } });
+  assert.ok(res2.unchanged && /confirmar/.test(res2.warn));
+  console.log("ok - soltar preset num clipe da timeline: no ponto, conferido, nada fora da timeline");
+  n++;
+})());
+pr.push((async () => {
   // 1) caminho feliz: uma macro só, com a linha certa e o modo Effect Controls; posições guardadas
   const r = fakeRun({ changes: true });
   const ok = await r.ap.apply(preset, lib, {});
@@ -314,4 +353,4 @@ pr.push((async () => {
   console.log("ok - atalhos dos painéis: Shift+3/5/7 conferidos no conjunto ativo do Premiere");
   n++;
 })();
-Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.message); process.exit(1); });
+Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.stack); process.exit(1); });
