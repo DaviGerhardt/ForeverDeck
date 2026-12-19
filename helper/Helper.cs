@@ -725,7 +725,7 @@ static class Macro {
             if (!focused) throw new Stop("busca", "Não consegui pôr o cursor na busca do painel Effects, então parei sem digitar nada (seus presets estão seguros). Deixe o painel Effects um pouco maior e tente de novo.");
             St("busca em foco");
             // 3) nome na busca
-            int lx = fx[0], ly = sy + (int)Math.Round(14 * sc), lw = fx[2] - fx[0], lh = fx[3] - ly, lst, fst;
+            int lx = fx[0] + 2, ly = sy + (int)Math.Round(24 * sc), lw = fx[2] - fx[0] - 4, lh = fx[3] - ly, lst, fst;
             G("digitar"); Program.Keys("ctrl+a");
             var listBefore = Px(lx, ly, lw, lh, out lst);
             var fieldBefore = Px(R[0], R[1], R[2], R[3], out fst);
