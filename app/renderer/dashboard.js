@@ -267,6 +267,13 @@ function onboarding() {
     '</ol><div class="row2" style="justify-content:flex-end"><button class="btn primary" data-act="obdone">' + (S.premiere ? "Pronto" : "Fazer depois") + "</button></div></div></div>";
 }
 
+// aviso no topo quando uma versão nova já foi baixada
+function updPill() {
+  const U = S.update || {};
+  if (U.status !== "ready" && U.status !== "installing") return "";
+  if (U.status === "installing") return '<span class="updp in"><i></i><span>Instalando a versão ' + E(U.version) + "…</span></span>";
+  return '<span class="updp in" title="A versão nova já foi baixada. Ela entra sozinha quando você fechar o Premiere."><i></i><span><b>Versão ' + E(U.version) + ' pronta</b><small> · entra quando o Premiere fechar</small></span><button data-act="upinstall">Instalar agora</button></span>';
+}
 // ---------- novidades (uma vez só, depois de atualizar) ----------
 function newsBox() {
   if (ui.ob || ui.newsDone || !S.news || !S.news.length) return "";
@@ -282,6 +289,7 @@ function render(keepFocus) {
   const stxt = S.premiere ? "Premiere conectado" : "Abra o painel no Premiere"; if ($("statusText").textContent !== stxt) $("statusText").textContent = stxt;
   if (ui.ob == null) { ui.ob = !S.prefs.onboarded; if (ui.ob) ui.anim = true; }
   put("ob", onboarding() || newsBox());
+  put("upd", updPill());
   put("nav", navHtml());
   const v = { lib: viewLib, sons: viewSons, keys: viewKeys, cfg: viewCfg }[ui.tab]();
   const fid = document.activeElement && document.activeElement.id;

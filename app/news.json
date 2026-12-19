@@ -1,4 +1,7 @@
 {
+  "0.1.11": [
+    "Quando uma versão nova já foi baixada, aparece um aviso no topo, com “Instalar agora”."
+  ],
   "0.1.10": [
     "Depois de instalar ou atualizar, a janela abre (não fica mais escondida na bandeja).",
     "Nova opção: minimizar leva para a bandeja. O X também leva, para as teclas continuarem funcionando.",

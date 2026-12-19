@@ -167,7 +167,7 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
   .body.sonsmode .srow .nm{flex:1;width:auto}
   .body.sonsmode .sx{display:flex}
   .body.sonsmode .bins{grid-template-columns:1fr 1fr}
-  .top .brand,.top .by{display:none}
+  .top .brand,.top .by,.updp small{display:none}
 }
 @media (max-width:480px){.body.sonsmode .bins{grid-template-columns:1fr}.body.sonsmode .folders .btn{flex:1}}
 /* janela estreita nas outras abas: menu vira só ícones, painel da direita some */
@@ -269,3 +269,12 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 .nv ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:13.5px;line-height:1.45}
 .nv li::marker{color:var(--accent)}
 .nv .k{align-self:flex-start}
+
+/* aviso de versão nova no topo */
+#upd{-webkit-app-region:no-drag;display:flex;margin-right:10px}
+.updp{display:flex;align-items:center;gap:9px;height:30px;padding:0 4px 0 12px;border-radius:999px;background:#17203a;border:1px solid #2e3d6e;font-size:12.5px;color:var(--fg);white-space:nowrap}
+.updp i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 rgba(125,155,255,.6);animation:updPulse 2s var(--ease) infinite}
+.updp b{font-weight:600}.updp small{font-size:12px;color:var(--muted)}
+.updp button{height:24px;padding:0 11px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-weight:600;font-size:12px;transition:background .15s,transform .2s var(--spring)}
+.updp button:hover{background:#97afff}.updp button:active{transform:scale(.94)}
+@keyframes updPulse{0%{box-shadow:0 0 0 0 rgba(125,155,255,.55)}70%,100%{box-shadow:0 0 0 7px rgba(125,155,255,0)}}

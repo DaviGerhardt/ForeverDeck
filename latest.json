@@ -1,4 +1,4 @@
 {
-  "version": "0.1.10",
-  "notes": "Depois de instalar ou atualizar, a janela abre. Nova opção: minimizar leva para a bandeja. ForeverDeck by revmpt no topo, cartão Sobre nas Configurações e novidades depois de cada atualização."
+  "version": "0.1.11",
+  "notes": "Quando uma versão nova já foi baixada, aparece um aviso no topo do app, com Instalar agora."
 }
