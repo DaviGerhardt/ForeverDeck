@@ -32,6 +32,7 @@ const DEFAULTS = {
   keys: null,                 // tecla ("2", "Alt+1", "Shift+Espaço") -> id do item, "busca" ou "repetir"
   items: {},                  // id -> { sounds:[{path, volumeDb}], target, track }
   soundMeta: {},              // caminho -> { noTrim:true, volumeDb }
+  sbins: [],                  // pastas do ForeverDeck na aba Sons: [{ id, name, paths }]. Só agrupam: nunca mexem no disco
   analysis: {},               // caminho -> { size, mtime, startMs, durMs, status }
   last: null,                 // último item aplicado (para "repetir")
   presetFound: "",            // onde a busca funda achou os presets (para não varrer de novo)

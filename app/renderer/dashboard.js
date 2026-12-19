@@ -172,9 +172,26 @@ function detail() {
 // ---------- sons ----------
 // Navega como os bins do Projeto do Premiere: pastas e subpastas, com o caminho no topo para voltar.
 const SEP = "\u0001";
+// pastas do ForeverDeck: só agrupam sons (guardadas na configuração, nunca mexem no disco)
+const sbins = () => (Array.isArray(S.sbins) ? S.sbins : []);
+const binById = (id) => sbins().find((b) => b.id === id);
+const binSounds = (b) => (b ? b.paths.map(soundByPath).filter(Boolean) : []);
+async function saveBins(list) { S.sbins = list; render(true); const r = await window.fd.set("sbins", list); if (r === false) toast("Não consegui salvar as pastas.", true); }
+function newBin(name, paths) {
+  const v = String(name || "").trim().slice(0, 40); if (!v) return null;
+  const b = { id: "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: v, paths: (paths || []).filter((x, i, a) => a.indexOf(x) === i) };
+  saveBins(sbins().concat([b])); return b;
+}
+function putInBin(id, paths) {
+  const L = sbins().map((b) => (b.id === id ? { id: b.id, name: b.name, paths: b.paths.concat(paths.filter((p) => b.paths.indexOf(p) < 0)) } : b));
+  const b = L.find((x) => x.id === id); if (!b) return;
+  saveBins(L); toast((paths.length === 1 ? "1 som" : paths.length + " sons") + " em " + b.name);
+}
+function takeFromBin(id, paths) { saveBins(sbins().map((b) => (b.id === id ? { id: b.id, name: b.name, paths: b.paths.filter((p) => paths.indexOf(p) < 0) } : b))); }
 function sndDir() {
   const roots = S.prefs.soundFolders;
   let d = ui.sdir;
+  if (d && d.bin) return binById(d.bin) ? d : null;
   if (d && !roots.includes(d.root)) d = null;
   if (!d && roots.length === 1) d = { root: roots[0], parts: [] };
   return d;
@@ -227,7 +244,7 @@ function sndEditor(s, n) {
 }
 function sndRow(s, i) {
   const on = ui.ssel === s.path, t = sndTrim(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
-  return '<div class="srow' + (ui.anim && i < 24 ? " in" : "") + (on ? " on" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 24) * 18 + 'ms">' +
+  return '<div class="srow' + (ui.anim && i < 24 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 24) * 18 + 'ms">' +
     sndPlayBtn(s, "pl", 14) +
     '<span class="nm"><b>' + E(s.name) + "</b><small>" + E((ui.sq || ui.sfilter ? (s.folder.join(" › ") || baseName(s.root)) + " · " : "") + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : s.file)) + "</small></span>" +
     sndWave(s, 96, false) + starBtn(s) +
@@ -251,13 +268,19 @@ function sndList(L) {
 }
 function sndTile(s, i) {
   const on = ui.ssel === s.path, fav = isFav(s), big = sZoom() > 200;
-  return '<div class="tile' + (ui.anim && i < 40 ? " in" : "") + (on ? " on" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 40) * 14 + 'ms">' +
+  return '<div class="tile' + (ui.anim && i < 40 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 40) * 14 + 'ms">' +
     '<div class="tw">' + sndWave(s, big ? 90 : 56, false) + sndPlayBtn(s, "pl tpl", 12) + (fav ? '<span class="tfav">' + FD.svg(FD.icon.star, 11) + "</span>" : "") + "</div>" +
     '<span class="tn"><b title="' + E(s.name) + '">' + E(s.name) + "</b><small>" + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</small></span></div>";
 }
 // controles do som dentro da lista (aparecem quando a janela está estreita e o painel da direita some)
 function sndInline(s) {
   return '<div class="sx' + FA() + '">' + sndEditor(s, 96) + '<div class="row2"><button class="btn" data-act="insertsound">Inserir na agulha</button></div></div>';
+}
+function binTile(b, i) {
+  const n = binSounds(b).length, ren = ui.binRen === b.id;
+  if (ren) return '<div class="bin mine new"><span class="bico">' + FD.svg(FD.icon.binMine, 20) + '</span><input id="binren" maxlength="40" value="' + E(b.name) + '" aria-label="Novo nome da pasta"></div>';
+  return '<button class="bin mine' + (ui.anim ? " in" : "") + (ui.binDrop === b.id ? " drop" : "") + '" data-sdir="' + E(JSON.stringify({ bin: b.id })) + '" data-sbin="' + E(b.id) + '" title="Pasta do ForeverDeck · só agrupa, não mexe nos arquivos" style="animation-delay:' + Math.min(i, 18) * 22 + 'ms">' +
+    '<span class="bico">' + FD.svg(FD.icon.binMine, 20) + "</span><span><b>" + E(b.name) + "</b><small>" + n + (n === 1 ? " som" : " sons") + "</small></span></button>";
 }
 function viewSons() {
   const st = { trim: 0, clean: 0, check: 0, wait: 0 };
@@ -273,6 +296,14 @@ function viewSons() {
     const L = sndSort(S.sounds.filter((s) => FD.norm(s.name).includes(q) || FD.norm(s.folder.join(" ")).includes(q)));
     body = L.length ? sndList(L.slice(0, 300)) : '<div class="empty">Nenhum som com “' + E(ui.sq) + "”.</div>";
     crumbs = '<span class="crumb on">' + L.length + " resultado" + (L.length === 1 ? "" : "s") + "</span>";
+  } else if (d && d.bin) {
+    // dentro de uma pasta do ForeverDeck
+    const b = binById(d.bin), files = sndSort(binSounds(b));
+    body = files.length ? sndList(files) : '<div class="empty">Pasta vazia. Arraste sons para cá, ou clique com o botão direito num som › Colocar na pasta.</div>';
+    const parts = [];
+    if (roots.length > 1 || !roots.length) parts.push(['{"top":1}', "Sons"]);
+    else parts.push([JSON.stringify({ root: roots[0], parts: [] }), baseName(roots[0])]);
+    crumbs = parts.map(([go, nm]) => '<button class="crumb" data-sdir="' + E(go) + '">' + E(nm) + "</button>").join("") + '<span class="sepr">›</span><span class="crumb on mine">' + FD.svg(FD.icon.binMine, 13) + E(b.name) + "</span>";
   } else {
     // pastas e sons do lugar onde você está
     const here = d ? S.sounds.filter((s) => s.root === d.root && d.parts.every((p, i) => s.folder[i] === p)) : S.sounds;
@@ -290,7 +321,13 @@ function viewSons() {
     const tiles = Array.from(bins.values()).sort((a, b) => FD.cmp(a.name, b.name)).map((b, i) =>
       '<button class="bin' + (ui.anim ? " in" : "") + '" data-sdir="' + E(b.go) + '" style="animation-delay:' + Math.min(i, 18) * 22 + 'ms">' + FD.svg("M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z", 20) +
       "<span><b>" + E(b.name) + "</b><small>" + b.n + (b.n === 1 ? " som" : " sons") + "</small></span></button>").join("");
-    body = (tiles ? '<div class="bins">' + tiles + "</div>" : "") + (files.length ? sndList(files) : "") + (!tiles && !files.length ? '<div class="empty">Pasta vazia.</div>' : "");
+    // as pastas do ForeverDeck ficam no começo (só no primeiro nível), com cor própria; "+ Nova pasta" no fim
+    const top = !d || !d.parts.length;
+    const mine = top ? sbins().map((b, i) => binTile(b, i)).join("") : "";
+    const add = !top ? "" : ui.binNew ? '<div class="bin mine new"><span class="bico">' + FD.svg(FD.icon.binMine, 20) + '</span><input id="binin" maxlength="40" placeholder="Nome da pasta" aria-label="Nome da pasta nova"></div>'
+      : '<button class="bin add" data-act="binnew" title="Pasta do ForeverDeck: junta sons de qualquer lugar, sem mexer nos arquivos">' + FD.svg("M12 5v14M5 12h14", 18) + "<span><b>Nova pasta</b><small>do ForeverDeck</small></span></button>";
+    const allTiles = mine + tiles + add;
+    body = (allTiles ? '<div class="bins">' + allTiles + "</div>" : "") + (files.length ? sndList(files) : "") + (!tiles && !files.length && !(top && sbins().length) ? '<div class="empty">Pasta vazia.</div>' : "");
     // caminho: Sons › SFX › Impactos
     const parts = [];
     if (roots.length > 1) parts.push(['{"top":1}', "Sons"]);
@@ -314,7 +351,7 @@ function viewKeys() {
   const row = (id, i, sub) => '<div class="krow' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 25 + 'ms"><span><b>' + E(nameOf(id)) + "</b><small>" + sub + "</small></span>" + keyBtn(id) + "</div>";
   const rows = list.map((k, i) => { const id = S.keys[k], p = presetById(id), it = S.items[id] || {};
     return row(id, i + 2, p ? E(FD.fxLine(p)) + (it.sounds && it.sounds.length ? " + som" : "") + (it.oldKey ? " · veio do Preset Pilot" : "") : "Não existe mais no Premiere"); }).join("");
-  const log = (S.log || []).map((l) => '<div><b class="' + (l.ok ? "good" : "bad") + '">' + (l.ok ? "OK" : "Falhou") + "</b><span>" + E(l.msg) + "</span><small>" + (l.ms ? l.ms + " ms" : "") + "</small></div>").join("");
+  const log = (S.log || []).map((l) => '<div><b class="' + (l.ok ? "good" : "bad") + '">' + (l.ok ? "OK" : "Falhou") + "</b><span>" + E(l.msg) + "</span><small>" + (l.ms ? (Math.max(0.1, l.ms / 1000)).toFixed(1).replace(".", ",") + " s" : "") + "</small></div>").join("");
   const warn = S.ppRunning ? '<div class="note bad">O Preset Pilot está aberto. Feche ele (perto do relógio) para as teclas não aplicarem duas vezes.</div>' : S.prefs.keysPaused ? '<div class="note">Atalhos pausados. Para voltar, desmarque “Pausar atalhos” no ícone perto do relógio.</div>' : "";
   return '<div class="pane scroll' + FA() + '"><div class="title"><h1>Atalhos</h1><span class="sub">Com o Premiere na frente · digitando num campo, a tecla digita normal</span></div>' + warn +
     '<div style="display:flex;flex-direction:column;gap:6px">' + row("busca", 0, "Abre a busca em cima do Premiere") + row("repetir", 1, "Aplica de novo o último") + rows + "</div>" +
@@ -528,7 +565,22 @@ document.addEventListener("click", async (e) => {
   const wv = e.target.closest("[data-wave]");
   if (wv && wv.firstChild) return; // tocar/pular na onda: pointerdown (arrastar acompanha o mouse)
   const row = e.target.closest("[data-ssel]");
-  if (row && !e.target.closest("button")) { ui.anim = false; ui.ssel = ui.ssel === row.dataset.ssel ? null : row.dataset.ssel; render(true); return; }
+  if (row && !e.target.closest("button")) {
+    ui.anim = false; const p = row.dataset.ssel;
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+      // seleção de vários (Ctrl soma um, Shift pega o intervalo), para arrastar ou pôr numa pasta
+      const m = new Set(ui.msel || (ui.ssel ? [ui.ssel] : []));
+      if (e.shiftKey && (ui.manchor || ui.ssel)) {
+        const all = Array.from(document.querySelectorAll("#main [data-ssel]")).map((r) => r.dataset.ssel);
+        let a = all.indexOf(ui.manchor || ui.ssel), b = all.indexOf(p); if (a < 0) a = b;
+        if (!e.ctrlKey) m.clear();
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) m.add(all[i]);
+      } else { if (m.has(p)) m.delete(p); else m.add(p); ui.manchor = p; }
+      ui.msel = m.size ? m : null; render(true); return;
+    }
+    ui.msel = null; ui.manchor = p;
+    ui.ssel = ui.ssel === p ? null : p; render(true); return;
+  }
   if (e.target.closest("#status")) { ui.ob = true; render(true); return; }
   const pr = e.target.closest("[data-pickpath]");
   if (pr && !e.target.closest("button")) { const id = ui.pick && ui.pick.sel; ui.pick = null; if (FD.player) { FD.player.pause(); FD.player = null; } if (id) ui.sel = id; render(true); await attachSounds([pr.dataset.pickpath]); return; }
@@ -548,19 +600,22 @@ document.addEventListener("click", async (e) => {
   if (d.secset != null && ui.sel) { await setSection(ui.sel, secOf(ui.sel) === d.secset ? "" : d.secset); return; }
   if (d.sview) { setLocal("soundView", d.sview); ui.anim = true; render(true); await window.fd.set("pref", "soundView", d.sview); return; }
   if (d.cm) return cmAct(d.cm);
+  if (d.cmbin && ui.cm) { const P = cmPaths(), b = binById(d.cmbin); if (!b) return; if (P.every((p) => b.paths.indexOf(p) >= 0)) takeFromBin(b.id, P); else putInBin(b.id, P); return; }
+  if (d.cmsec != null && ui.cm && ui.cm.id) { await setSection(ui.cm.id, secOf(ui.cm.id) === d.cmsec ? "" : d.cmsec); return; }
   if (d.tmode) { const p = d.path; if (ui.cm) { ui.cm = null; renderCm(); } if (d.tmode === "manual") { ui.ssel = p; } await setTrim(p, d.tmode); render(true); return; }
   if (d.svoldef) { await window.fd.set("soundMeta", d.svoldef, { volumeDb: null }); return; }
   if (d.unsound) { const it = S.items[ui.sel] || {}; const l = (it.sounds || []).slice(); l.splice(+d.unsound, 1); await window.fd.set("item", ui.sel, { sounds: l }); flashSaved(); return; }
   if (d.attach) { await attachSounds([d.attach]); return; }
   if (d.notrim) { const s = soundByPath(d.notrim); await window.fd.set("soundMeta", d.notrim, { noTrim: !s.noTrim }); return; }
   if (d.unfolder) { const l = S.prefs.soundFolders.slice(); l.splice(+d.unfolder, 1); await window.fd.set("pref", "soundFolders", l); return; }
-  if (d.sdir) { const g = JSON.parse(d.sdir), old = sndDir(); const depth = (x) => (x ? x.parts.length + 1 : 0);
+  if (d.sdir) { const g = JSON.parse(d.sdir), old = sndDir(); const depth = (x) => (x ? (x.bin ? 1 : x.parts.length + 1) : 0); ui.msel = null; ui.binNew = false; ui.binRen = null;
     ui.slide = depth(g.top ? null : g) >= depth(old) ? "in" : "out"; ui.sdir = g.top ? null : g; ui.sq = ""; ui.anim = true; render(); ui.slide = null; return; }
   if (d.capture) { ui.capture = ui.capture === d.capture ? null : d.capture; render(true); return; }
   if (d.unkey) { await window.fd.set("key", d.unkey, null); toast("Tecla tirada de " + nameOf(d.unkey)); return; }
   if (d.pref) { const key = d.pref, cur = key === "startWithWindows" ? S.startWithWindows : S.prefs[key]; await window.fd.set("pref", key, !cur); toast((cur ? "Desligado: " : "Ligado: ") + b.getAttribute("aria-label")); return; }
   switch (d.act) {
     case "reload": await window.fd.reload(); toast("Presets e sons lidos de novo"); break;
+    case "binnew": ui.binNew = true; render(true); requestAnimationFrame(() => { const i = $("binin"); if (i) i.focus(); }); break;
     case "secnew": ui.secNew = true; render(true); requestAnimationFrame(() => { const i = $("secin"); if (i) i.focus(); }); break;
     case "addsound": ui.pick = { q: "", sel: ui.sel }; ui.anim = true; render(true); requestAnimationFrame(() => { const q = $("pq"); if (q) q.focus(); }); break;
     case "pickclose": ui.pick = null; render(true); break;
@@ -665,19 +720,13 @@ function openCm(path, anchor, x, y) {
 function renderCm() {
   let el = $("cm");
   if (!ui.cm || !S) { if (el && el._k) { el.classList.remove("show"); el.classList.add("hide"); el._k = ""; } return; }
-  const s = soundByPath(ui.cm.path); if (!s) { ui.cm = null; return renderCm(); }
+  const html = ui.cm.bin ? binCmHtml(ui.cm.bin) : ui.cm.id ? libCmHtml(ui.cm.id) : sndCmHtml(ui.cm.path);
+  if (html == null) { ui.cm = null; return renderCm(); }
   if (!el) { el = document.createElement("div"); el.id = "cm"; el.setAttribute("role", "menu"); document.body.appendChild(el); }
-  const v = sndDb(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
-  const html = '<div class="cmh"><b>' + E(s.name) + "</b></div>" +
-    '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
-    (own ? '<button data-cm="def">Usar o padrão (' + FD.db(S.prefs.volumeDb) + ")</button>" : "") +
-    '<div class="cms"><span>Início e fim</span>' + sndModes(s) + "</div>" +
-    '<button data-cm="fav">' + (isFav(s) ? "Tirar dos favoritos" : "Favoritar") + "</button>" +
-    '<button data-cm="insert">Inserir na agulha</button><button data-cm="reveal">Mostrar na pasta</button>';
   const key = ui.cm.n + "|" + html;
   if (el._k !== key) {
     const fresh = !el._k || el._k.split("|")[0] !== String(ui.cm.n);
-    const ae = document.activeElement, sliding = ae && el.contains(ae) && ae.type === "range";
+    const ae = document.activeElement, sliding = ae && el.contains(ae) && (ae.type === "range" || ae.id === "cmsecin" || ae.id === "cmbinin");
     if (!sliding) el.innerHTML = html;
     el._k = key;
     if (fresh) {
@@ -690,19 +739,115 @@ function renderCm() {
     }
   }
 }
+// "Colocar na pasta": as pastas do ForeverDeck com marca nas que já têm o(s) som(ns); clicar põe ou tira
+function binPart(paths) {
+  const open = ui.cm.binOpen, L = sbins();
+  const here = ui.sdir && ui.sdir.bin && binById(ui.sdir.bin);
+  let h = '<button data-cm="binopen" class="cmrow"><span>Colocar na pasta</span><span class="chev' + (open ? " on" : "") + '">›</span></button>';
+  if (open) h += '<div class="cmbins">' + L.map((b) => { const all = paths.every((p) => b.paths.indexOf(p) >= 0);
+      return '<button class="cmbin' + (all ? " on" : "") + '" data-cmbin="' + E(b.id) + '">' + FD.svg(all ? "M5 12.5l4.5 4.5L19 7.5" : FD.icon.binMine, 14) + "<span>" + E(b.name) + "</span></button>"; }).join("") +
+    (ui.cm.binNew ? '<input id="cmbinin" class="num" placeholder="Nome da pasta" maxlength="40" aria-label="Nome da pasta nova">' : '<button class="cmbin add" data-cm="cmbinnew">' + FD.svg("M12 5v14M5 12h14", 14) + "<span>Nova pasta</span></button>") + "</div>";
+  if (here) h += '<button data-cm="binout">Tirar de ' + E(here.name) + "</button>";
+  return h;
+}
+const cmPaths = () => (ui.cm.paths && ui.cm.paths.length ? ui.cm.paths : [ui.cm.path]);
+function sndCmHtml(path) {
+  const s = soundByPath(path); if (!s) return null;
+  if (ui.cm.paths && ui.cm.paths.length > 1) return '<div class="cmh"><b>' + ui.cm.paths.length + " sons selecionados</b></div>" + binPart(ui.cm.paths);
+  const v = sndDb(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
+  return '<div class="cmh"><b>' + E(s.name) + "</b></div>" +
+    '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
+    (own ? '<button data-cm="def">Usar o padrão (' + FD.db(S.prefs.volumeDb) + ")</button>" : "") +
+    '<div class="cms"><span>Início e fim</span>' + sndModes(s) + "</div>" +
+    '<button data-cm="fav">' + (isFav(s) ? "Tirar dos favoritos" : "Favoritar") + "</button>" + binPart([s.path]) +
+    '<button data-cm="insert">Inserir na agulha</button><button data-cm="reveal">Abrir no Explorador</button>';
+}
+// botão direito numa pasta do ForeverDeck: renomear ou apagar (apagar só desfaz o agrupamento)
+function binCmHtml(id) {
+  const b = binById(id); if (!b) return null;
+  return '<div class="cmh"><b>' + E(b.name) + "</b></div>" + '<button data-cm="binren">Renomear</button>' +
+    (ui.cm.del ? '<button data-cm="bindel" class="danger">Clique de novo para apagar<small>Os sons continuam no seu PC</small></button>' : '<button data-cm="bindel">Apagar pasta</button>');
+}
+// menu do botão direito da Biblioteca (presets, efeitos e transições)
+function libCmHtml(id) {
+  const it = presetById(id) || fxById(id); if (!it) return null;
+  const fav = S.favorites[id] != null, k = keyOf(id), cur = secOf(id), secs = favSections();
+  return '<div class="cmh"><b>' + E(it.name) + "</b></div>" +
+    '<button data-cm="lfav">' + (fav ? "Tirar dos favoritos" : "Favoritar") + "</button>" +
+    '<button data-cm="lkey" class="cmrow"><span>' + (k ? "Trocar a tecla" : "Escolher tecla") + "</span>" + (k ? FD.kbd(k) : "") + "</button>" +
+    (fav ? '<div class="cms"><span>Seção</span><div class="cmsec">' + secs.map((x) => '<button class="chip' + (x === cur ? " on" : "") + '" data-cmsec="' + E(x) + '">' + E(x) + "</button>").join("") +
+      (ui.cm.secNew ? '<input id="cmsecin" class="num" placeholder="Nome da seção" maxlength="24" aria-label="Nome da nova seção">' : '<button class="chip add" data-cm="lsecnew">+ Nova</button>') + "</div></div>" : "") +
+    '<button data-cm="ltest">Aplicar agora no Premiere</button>';
+}
+function closeCm() { ui.cm = null; renderCm(); }
+async function libCmAct(a, id) {
+  if (a === "lfav") { const on = S.favorites[id] == null; await window.fd.set("fav", id, on); if (!on) closeCm(); return; }
+  if (a === "lkey") { closeCm(); ui.sel = id; ui.capture = id; render(true); toast("Aperte a tecla para " + nameOf(id) + " (Esc cancela)"); return; }
+  if (a === "lsecnew") { ui.cm.secNew = true; renderCm(); requestAnimationFrame(() => { const i = $("cmsecin"); if (i) i.focus(); }); return; }
+  if (a === "ltest") { closeCm(); toast("Aplicando no Premiere…"); const r = await window.fd.run(id, {}); toast(r.ok ? r.msg : r.error, !r.ok); }
+}
 async function cmAct(a) {
+  if (ui.cm && ui.cm.id) return libCmAct(a, ui.cm.id);
+  if (ui.cm && ui.cm.bin) {
+    const id = ui.cm.bin;
+    if (a === "binren") { closeCm(); ui.binRen = id; render(true); requestAnimationFrame(() => { const i = $("binren"); if (i) { i.focus(); i.select(); } }); }
+    if (a === "bindel") {
+      if (!ui.cm.del) { ui.cm.del = true; renderCm(); return; }
+      const b = binById(id); closeCm(); if (ui.sdir && ui.sdir.bin === id) ui.sdir = null;
+      saveBins(sbins().filter((x) => x.id !== id)); if (b) toast("Pasta " + b.name + " apagada. Os sons continuam no seu PC.");
+    }
+    return;
+  }
+  if (a === "binopen") { ui.cm.binOpen = !ui.cm.binOpen; ui.cm.binNew = false; renderCm(); return; }
+  if (a === "cmbinnew") { ui.cm.binNew = true; renderCm(); requestAnimationFrame(() => { const i = $("cmbinin"); if (i) i.focus(); }); return; }
+  if (a === "binout") { const here = ui.sdir && ui.sdir.bin, P = cmPaths(); closeCm(); ui.msel = null; if (here) takeFromBin(here, P); return; }
   const p = ui.cm && ui.cm.path; if (!p) return;
   const s = soundByPath(p);
   if (a === "def") await window.fd.set("soundMeta", p, { volumeDb: null });
   if (a === "fav" && s) await window.fd.set("fav", s.id, !isFav(s));
-  if (a === "reveal") { ui.cm = null; renderCm(); window.fd.reveal(p); }
-  if (a === "insert") { ui.cm = null; renderCm(); toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + p, {}); toast(r.ok ? r.msg : r.error, !r.ok); }
+  if (a === "reveal") { closeCm(); window.fd.reveal(p); }
+  if (a === "insert") { closeCm(); toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + p, {}); toast(r.ok ? r.msg : r.error, !r.ok); }
 }
 document.addEventListener("contextmenu", (e) => {
+  if (e.target.closest("#cm")) { e.preventDefault(); return; }
+  const lr = ui.tab === "lib" && e.target.closest(".list .row"), pick = lr && lr.querySelector("[data-sel]");
+  if (pick) { e.preventDefault(); ui.cm = { id: pick.dataset.sel, x: e.clientX, y: e.clientY, alignRight: false, n: ++cmSeq }; renderCm(); return; }
+  const bt = e.target.closest("[data-sbin]");
+  if (bt) { e.preventDefault(); ui.cm = { bin: bt.dataset.sbin, x: e.clientX, y: e.clientY, alignRight: false, n: ++cmSeq }; renderCm(); return; }
   const row = e.target.closest("[data-dragfile]"); if (!row) return;
-  e.preventDefault(); openCm(row.dataset.dragfile, null, e.clientX, e.clientY);
+  e.preventDefault(); const p = row.dataset.dragfile;
+  if (ui.msel && !ui.msel.has(p)) { ui.msel = null; render(true); }
+  openCm(p, null, e.clientX, e.clientY);
+  if (ui.cm && ui.msel && ui.msel.size > 1) { ui.cm.paths = Array.from(ui.msel); renderCm(); }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.cm) { ui.cm = null; renderCm(); return; } if (e.key === "Escape" && ui.pick && !ui.ob) { ui.pick = null; if (FD.player) { FD.player.pause(); FD.player = null; } render(true); } });
+// pasta nova escrita no menu "Colocar na pasta"
+document.addEventListener("keydown", (e) => {
+  if (e.target.id !== "cmbinin") return;
+  e.stopPropagation();
+  if (e.key === "Enter") { e.preventDefault(); const v = e.target.value.trim(); if (v && ui.cm) { const P = cmPaths(); ui.cm.binNew = false; e.target.blur(); const b = newBin(v, P); if (b) toast((P.length === 1 ? "1 som" : P.length + " sons") + " em " + b.name); } }
+  if (e.key === "Escape") { e.preventDefault(); if (ui.cm) ui.cm.binNew = false; e.target.blur(); renderCm(); }
+}, true);
+// nome da pasta nova / renomear: Enter grava, Esc desiste, sair do campo grava se tiver nome
+function binNameDone(el, ok) {
+  const v = el.value.trim();
+  if (el.id === "binin") { const paths = ui.binNewPaths || []; ui.binNew = false; ui.binNewPaths = null; if (ok && v) { const b = newBin(v, paths); if (b && paths.length) toast((paths.length === 1 ? "1 som" : paths.length + " sons") + " em " + b.name); return; } render(true); return; }
+  if (el.id === "binren") { const id = ui.binRen; ui.binRen = null; if (ok && v) { saveBins(sbins().map((b) => (b.id === id ? { id: b.id, name: v.slice(0, 40), paths: b.paths } : b))); return; } render(true); }
+}
+document.addEventListener("keydown", (e) => {
+  const el = e.target; if (el.id !== "binin" && el.id !== "binren") return;
+  e.stopPropagation();
+  if (e.key === "Enter") { e.preventDefault(); el._done = true; binNameDone(el, true); }
+  if (e.key === "Escape") { e.preventDefault(); el._done = true; binNameDone(el, false); }
+}, true);
+document.addEventListener("focusout", (e) => { const el = e.target; if ((el.id === "binin" || el.id === "binren") && !el._done) { el._done = true; binNameDone(el, true); } });
+// seção nova escrita no menu: Enter grava, Esc desiste
+document.addEventListener("keydown", (e) => {
+  if (e.target.id !== "cmsecin") return;
+  e.stopPropagation();
+  if (e.key === "Enter") { e.preventDefault(); const v = e.target.value.trim(), id = ui.cm && ui.cm.id; if (v && id) { ui.cm.secNew = false; e.target.blur(); setSection(id, v); } }
+  if (e.key === "Escape") { e.preventDefault(); ui.cm.secNew = false; e.target.blur(); renderCm(); }
+}, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.cm) { ui.cm = null; renderCm(); return; } if (e.key === "Escape" && ui.msel && !typing()) { ui.msel = null; render(true); return; } if (e.key === "Escape" && ui.pick && !ui.ob) { ui.pick = null; if (FD.player) { FD.player.pause(); FD.player = null; } render(true); } });
 document.addEventListener("scroll", (e) => { if (ui.cm && !(e.target.closest && e.target.closest("#cm"))) { ui.cm = null; renderCm(); } }, true);
 window.addEventListener("blur", () => { if (ui.cm) { ui.cm = null; renderCm(); } });
 // início e fim: automático, sem corte ou manual (começa do corte automático, se tinha)
@@ -835,8 +980,48 @@ document.addEventListener("wheel", (e) => {
   clearTimeout(b._t); b._t = setTimeout(() => { b._v = null; window.fd.set("soundMeta", p, { volumeDb: v }); }, 350);
 }, { passive: false });
 // arrastar: avisa antes para o volume do som ir junto para o clipe novo
-document.addEventListener("mousedown", (e) => { if (e.button !== 0) return; const r = e.target.closest("[data-dragfile]"); if (r && !e.target.closest("button")) window.fd.dragPrep(r.dataset.dragfile); });
-document.addEventListener("dragstart", (e) => { const r = e.target.closest("[data-dragfile]"); if (r) { e.preventDefault(); window.fd.drag(r.dataset.dragfile); } });
+const dragSet = (p) => (ui.msel && ui.msel.has(p) && ui.msel.size > 1 ? Array.from(ui.msel) : [p]);
+document.addEventListener("mousedown", (e) => { if (e.button !== 0 || e.ctrlKey || e.shiftKey) return; const r = e.target.closest("[data-dragfile]"); if (r && !e.target.closest("button")) for (const p of dragSet(r.dataset.dragfile)) window.fd.dragPrep(p); });
+document.addEventListener("dragstart", (e) => {
+  const r = e.target.closest("[data-dragfile]"); if (!r) return;
+  e.preventDefault();
+  const paths = dragSet(r.dataset.dragfile);
+  // enquanto arrasta, as pastas do ForeverDeck aparecem embaixo para soltar (para o Premiere, nada muda)
+  ui.drag = { paths, at: Date.now() }; renderDock();
+  window.fd.drag(r.dataset.dragfile, paths.filter((p) => p !== r.dataset.dragfile));
+});
+// soltar sons numa pasta do ForeverDeck (o arrastar vem do Windows, então só vale o que começou aqui)
+function dropBin(e) { return ui.drag && Date.now() - ui.drag.at < 120000 && e.target.closest && e.target.closest("[data-sbin],[data-dockbin]"); }
+document.addEventListener("dragover", (e) => {
+  const t = dropBin(e); if (!t) return;
+  e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+  const id = t.dataset.sbin || t.dataset.dockbin;
+  if (ui.binDrop !== id) { ui.binDrop = id; document.querySelectorAll(".drop").forEach((x) => x.classList.remove("drop")); t.classList.add("drop"); }
+});
+document.addEventListener("dragleave", (e) => { const t = e.target.closest && e.target.closest("[data-sbin],[data-dockbin]"); if (t && !t.contains(e.relatedTarget)) { t.classList.remove("drop"); ui.binDrop = null; } });
+document.addEventListener("drop", (e) => {
+  const t = dropBin(e), paths = ui.drag && ui.drag.paths;
+  if (t) e.preventDefault();
+  ui.drag = null; ui.binDrop = null; renderDock();
+  if (!t || !paths) return;
+  const id = t.dataset.sbin || t.dataset.dockbin;
+  if (id === "+") { ui.binNew = true; ui.binNewPaths = paths; if (ui.tab === "sons") { ui.sdir = null; } render(true); requestAnimationFrame(() => { const i = $("binin"); if (i) i.focus(); }); return; }
+  putInBin(id, paths);
+});
+// o arrastar acabou fora daqui (no Premiere) ou foi cancelado: o mouse volta sem botão apertado
+document.addEventListener("mousemove", (e) => { if (ui.drag && e.buttons === 0 && Date.now() - ui.drag.at > 300) { ui.drag = null; ui.binDrop = null; renderDock(); } });
+window.addEventListener("focus", () => { if (ui.drag) { ui.drag = null; renderDock(); } });
+function renderDock() {
+  let el = $("dock");
+  const show = ui.drag && ui.tab === "sons";
+  if (!show) { if (el) el.classList.remove("show"); return; }
+  if (!el) { el = document.createElement("div"); el.id = "dock"; document.body.appendChild(el); }
+  const n = ui.drag.paths.length;
+  el.innerHTML = '<span class="dk">' + (n > 1 ? n + " sons · " : "") + "Soltar numa pasta do ForeverDeck</span>" +
+    sbins().map((b) => '<span class="dchip" data-dockbin="' + E(b.id) + '">' + FD.svg(FD.icon.binMine, 14) + E(b.name) + "</span>").join("") +
+    '<span class="dchip add" data-dockbin="+">' + FD.svg("M12 5v14M5 12h14", 14) + "Nova pasta</span>";
+  void el.offsetWidth; el.classList.add("show");
+}
 
 window.fd.onState((s) => { S = s; render(true); });
 window.fd.state().then((s) => { S = s; ui.anim = true; render(); });

@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld("fd", {
   configImport: () => ipcRenderer.invoke("config:import"),
   reveal: (p) => ipcRenderer.invoke("reveal", p),
   reload: () => ipcRenderer.invoke("reload"),
-  drag: (file) => ipcRenderer.send("drag", file),
+  drag: (file, more) => ipcRenderer.send("drag", file, more || []),
   dragPrep: (file) => ipcRenderer.send("dragprep", file),
   win: (what) => ipcRenderer.send("win", what),
   paletteRun: (id, opts) => ipcRenderer.invoke("palette:run", id, opts),

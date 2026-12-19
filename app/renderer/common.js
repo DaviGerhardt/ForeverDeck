@@ -22,7 +22,8 @@ FD.icon = {
   efeito: "M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z",
   trans: "M4 6h7v12H4zM13 6h7v12h-7zM11 12h2",
   star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
-  play: "M7 4.5v15l12-7.5z"
+  play: "M7 4.5v15l12-7.5z",
+  binMine: "M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5zM12 10.4l2.4 2.4-2.4 2.4-2.4-2.4z"
 };
 FD.svg = (d, size, extra) => '<svg aria-hidden="true" width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ' + (extra || "") + '><path d="' + d + '"/></svg>';
 // forma de onda calculada na hora (só na memória, nunca no disco)

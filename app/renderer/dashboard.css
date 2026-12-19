@@ -423,3 +423,45 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 .zoom input[type=range]{-webkit-appearance:none;appearance:none;width:96px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--v,50%),#2a2f3a var(--v,50%));cursor:pointer}
 .zoom input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#e7e9ed;box-shadow:0 1px 4px rgba(0,0,0,.5);transition:transform .15s var(--spring)}
 .zoom input[type=range]:hover::-webkit-slider-thumb,.zoom input[type=range]:active::-webkit-slider-thumb{transform:scale(1.2)}
+/* Biblioteca: estrela vazia sempre visível (contorno), mais clara ao passar o mouse */
+.row .star{opacity:1;width:36px;height:36px;border-radius:10px;color:#8a909c}
+.row:hover .star{color:#b4bac4}.row .star:hover{color:var(--fg);background:#232833}
+.row .star.on,.row .star.on:hover{color:#f5c451;background:transparent}
+/* menu do botão direito da Biblioteca */
+#cm .cmrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#cm .cmrow kbd{font-size:11px;padding:2px 6px;border-bottom-width:2px}
+#cm .cmsec{display:flex;flex-wrap:wrap;gap:6px}
+#cm .cmsec .chip{height:28px;padding:0 11px;font-size:12px;text-align:center}
+#cm .cmsec .chip.on{background:var(--accent);color:var(--on-accent)}
+#cm .cmsec .chip.add{background:transparent;color:var(--muted)}
+#cm .cmsec .chip:hover{background:#262b36}#cm .cmsec .chip.on:hover{background:var(--accent)}
+#cm #cmsecin{height:28px;width:130px;font-size:12px}
+/* pastas do ForeverDeck (aba Sons): azul do app, para não confundir com as pastas do PC (amarelas, como no Premiere) */
+.bin.mine{color:var(--accent)}
+.bin.mine .bico{display:grid;place-items:center}
+.bin.mine.drop,.bin.mine:hover.drop{background:#1a2140;border-color:var(--accent);transform:scale(1.02)}
+.bin.add{color:var(--muted);background:transparent;border:1px dashed var(--line2)}
+.bin.add:hover{color:var(--fg);border-color:#3a4150;background:#151820}
+.bin.new{cursor:default;border-color:#34407a;background:#161a26}
+.bin.new input{flex:1;min-width:0;height:30px;padding:0 10px;border-radius:8px;background:#0f1218;border:1px solid var(--line2);color:var(--fg);font:inherit;font-size:13px;outline:none}
+.bin.new input:focus{border-color:var(--accent)}
+.crumb.mine{display:inline-flex;align-items:center;gap:6px}.crumb.mine svg{color:var(--accent);flex:none}
+/* vários selecionados (Ctrl/Shift) */
+.srow.ms,.tile.ms{background:#182038;box-shadow:inset 0 0 0 1px #3b4c8f}
+.srow,.tile{user-select:none}
+/* faixa para soltar nas pastas, só enquanto arrasta */
+#dock{position:fixed;left:50%;bottom:16px;z-index:55;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px);padding:8px;border-radius:16px;background:#171a22;border:1px solid #2c313c;box-shadow:0 18px 44px -12px rgba(0,0,0,.7);opacity:0;transform:translate(-50%,12px);pointer-events:none;transition:opacity .18s var(--ease),transform .24s var(--ease)}
+#dock.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#dock .dk{font-size:12px;color:var(--muted);padding:0 6px}
+#dock .dchip{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:12px;background:#1d2130;color:var(--fg);font-size:13px;font-weight:550;box-shadow:inset 0 0 0 1px #2e3650;transition:background .15s,box-shadow .15s,transform .2s var(--spring)}
+#dock .dchip svg{color:var(--accent)}
+#dock .dchip.add{background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line2)}
+#dock .dchip.drop{background:var(--accent);color:var(--on-accent);box-shadow:none;transform:scale(1.06)}#dock .dchip.drop svg{color:var(--on-accent)}
+/* "Colocar na pasta" no menu */
+#cm .chev{color:var(--muted);transition:transform .2s var(--ease)}#cm .chev.on{transform:rotate(90deg)}
+#cm .cmbins{display:flex;flex-direction:column;gap:1px;padding:2px 0 4px 8px;margin-bottom:2px;border-bottom:1px solid #262a33}
+#cm .cmbin{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12.5px}
+#cm .cmbin svg{color:var(--accent);flex:none}#cm .cmbin.on{color:var(--fg);font-weight:600}
+#cm .cmbin.add{color:var(--muted)}#cm .cmbin.add svg{color:var(--muted)}
+#cm #cmbinin{height:30px;margin:4px 6px;font-size:12.5px}
+#cm .danger{color:var(--danger);display:flex;flex-direction:column;gap:2px}#cm .danger small{font-size:11.5px;color:var(--muted)}

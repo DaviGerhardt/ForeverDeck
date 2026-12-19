@@ -1,4 +1,11 @@
 {
+  "0.1.33": [
+    "Aba Sons: crie suas próprias pastas (Bass, Whooshes…) com \"Nova pasta\". Elas são só do ForeverDeck: não mexem em nenhum arquivo do PC.",
+    "Ponha sons nas pastas arrastando, ou com o botão direito › Colocar na pasta. Um som pode estar em várias pastas.",
+    "Ctrl e Shift selecionam vários sons de uma vez, para arrastar juntos para a pasta ou para a timeline.",
+    "Biblioteca: a estrela aparece em todos os presets, e o botão direito favorita, escolhe a tecla, a seção e aplica na hora.",
+    "O histórico mostra o tempo em segundos."
+  ],
   "0.1.32": [
     "Vários clipes selecionados: o ForeverDeck busca o preset uma vez só e solta num clipe selecionado; o Premiere aplica em todos de uma vez. Bem mais rápido.",
     "Se o preset cair num clipe que não estava selecionado, o ForeverDeck desfaz na hora."

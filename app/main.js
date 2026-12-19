@@ -220,7 +220,7 @@ function state() {
     lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, how: lib.how, error: lib.error },
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, lvl: s.lvl, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
-    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, ppRunning, pmKeys,
+    prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, ppRunning, pmKeys,
     startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
   };
 }
@@ -394,6 +394,7 @@ ipcMain.handle("set", (e, what, a, b) => {
     }
     case "item": C.items[a] = Object.assign(C.items[a] || {}, b); break;
     case "soundMeta": C.soundMeta[a] = Object.assign(C.soundMeta[a] || {}, b); break;
+    case "sbins": { const v = cleanBins(a); if (!v) return false; C.sbins = v; break; }
     case "pref":
       C.prefs[a] = b;
       if (a === "startWithWindows") app.setLoginItemSettings({ openAtLogin: !!b, args: ["--hidden"] });
@@ -405,6 +406,18 @@ ipcMain.handle("set", (e, what, a, b) => {
   }
   config.save(); push(); return true;
 });
+// pastas do ForeverDeck (aba Sons): só nomes e caminhos guardados na configuração; nenhum arquivo é tocado
+function cleanBins(list) {
+  if (!Array.isArray(list) || list.length > 300) return null;
+  const out = [], ids = new Set();
+  for (const b of list) {
+    if (!b || typeof b.id !== "string" || !b.id || ids.has(b.id) || b.id.length > 40) return null;
+    const name = String(b.name || "").trim().slice(0, 40); if (!name) return null;
+    const paths = Array.isArray(b.paths) ? b.paths.filter((x, i, a) => typeof x === "string" && x && a.indexOf(x) === i).slice(0, 20000) : [];
+    ids.add(b.id); out.push({ id: b.id, name, paths });
+  }
+  return out;
+}
 ipcMain.handle("pickSounds", async () => {
   const r = await dialog.showOpenDialog(dash, { title: "Escolha o som", properties: ["openFile", "multiSelections"], filters: [{ name: "Áudio", extensions: [...sounds.EXT].map((x) => x.slice(1)) }] });
   return r.canceled ? [] : r.filePaths;
@@ -472,7 +485,7 @@ ipcMain.handle("config:export", async () => {
   const r = await dialog.showSaveDialog(dash, { title: "Exportar configurações", defaultPath: path.join(app.getPath("documents"), "ForeverDeck - configurações.json"), filters: [{ name: "Configurações do ForeverDeck", extensions: ["json"] }] });
   if (r.canceled || !r.filePath) return { ok: false };
   const prefs = Object.assign({}, C.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
-  const out = { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta };
+  const out = { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins };
   try { fs.writeFileSync(r.filePath, JSON.stringify(out, null, 1)); return { ok: true }; } catch (e) { return { ok: false, error: "Não consegui salvar: " + e.message }; }
 });
 ipcMain.handle("config:import", async () => {
@@ -485,6 +498,8 @@ ipcMain.handle("config:import", async () => {
   try { fs.writeFileSync(path.join(DATA, "config-antes-de-importar.json"), JSON.stringify(C)); } catch (e) {}
   const merge = how.response === 0, obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
   for (const k of ["favorites", "hidden", "uses", "learned", "slots", "keys", "items", "soundMeta"]) if (k !== "keys" || d.keys) C[k] = merge ? Object.assign({}, C[k], obj(d[k])) : Object.assign({}, obj(d[k]));
+  const nb = cleanBins(d.sbins);
+  if (nb) C.sbins = merge ? (C.sbins || []).concat(nb.filter((b) => !(C.sbins || []).some((x) => x.id === b.id))) : nb;
   const prefs = obj(d.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
   for (const k of Object.keys(prefs)) if (k in Config.DEFAULTS.prefs && k !== "startWithWindows") C.prefs[k] = prefs[k];
   if (Array.isArray(prefs.soundFolders)) C.prefs.soundFolders = (merge ? C.prefs.soundFolders.concat(prefs.soundFolders) : prefs.soundFolders).filter((f, i, a) => a.indexOf(f) === i && fs.existsSync(f));
@@ -526,12 +541,16 @@ ipcMain.on("dragprep", (e, file) => {
   if (!sfx.some((s) => s.path === file) || !bridge.connected) return;
   dragSnap.set(file, { at: Date.now(), p: bridge.call("fd_clipsOf", [file]).then((r) => (r && r.ok ? r.ids : null)).catch(() => null) });
 });
-ipcMain.on("drag", (e, file) => {
+ipcMain.on("drag", (e, file, more) => {
   if (!sfx.some((s) => s.path === file)) return;
-  const snap = dragSnap.get(file); dragSnap.delete(file);
-  e.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON_PNG).resize({ width: 32 }) });
-  const id = "s:" + file, u = C.uses[id] || { n: 0 }; u.n++; u.last = Date.now(); C.uses[id] = u; config.save(); push();
-  if (snap && Date.now() - snap.at < 20000) dragFix(file, snap.p);
+  // vários selecionados: vão todos juntos (cada um ganha o próprio volume e corte)
+  const files = [file].concat(Array.isArray(more) ? more.filter((f, i, a) => f !== file && a.indexOf(f) === i && sfx.some((s) => s.path === f)).slice(0, 60) : []);
+  const snaps = files.map((f) => { const x = dragSnap.get(f); dragSnap.delete(f); return x; });
+  const icon = nativeImage.createFromPath(ICON_PNG).resize({ width: 32 });
+  e.sender.startDrag(files.length > 1 ? { file, files, icon } : { file, icon });
+  for (const f of files) { const id = "s:" + f, u = C.uses[id] || { n: 0 }; u.n++; u.last = Date.now(); C.uses[id] = u; }
+  config.save(); push();
+  files.forEach((f, i) => { const snap = snaps[i]; if (snap && Date.now() - snap.at < 20000) dragFix(f, snap.p); });
 });
 // Depois de soltar o som na timeline: só o clipe novo recebe o volume e o corte (início/fim) do som.
 async function dragFix(file, idsP) {
