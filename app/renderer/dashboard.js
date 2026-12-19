@@ -246,7 +246,7 @@ function viewCfg() {
       '<div class="opt"><span><b>Recuperar backup</b><small>As 10 últimas versões dos seus presets ficam guardadas</small></span><button class="btn" data-act="restore">Recuperar</button></div>'],
     ["Suas configurações", '<div class="opt"><span><b>Levar para outro PC</b><small>Favoritos, atalhos, sons e volumes num arquivo só</small></span><button class="btn" data-act="exportcfg">Exportar</button><button class="btn" data-act="importcfg">Importar</button></div>'],
   ];
-  const about = '<section class="group about' + (ui.anim ? " in" : "") + '"><div class="ab">' + '<svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#7d9bff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="15" rx="3"/><path d="M8 3h10a3 3 0 0 1 3 3v11"/><path d="M7.5 12.5l2 2 3.5-4"/></svg>' +
+  const about = '<section class="group about' + (ui.anim ? " in" : "") + '"><div class="ab"><img src="../build/icon.png" alt="" width="48" height="48">' +
     "<span><b>ForeverDeck</b><small>by revmpt · versão " + E(S.version) + "</small></span>" + updateBtns() + "</div>" + updateRow() +
     tgl("autoUpdate", "Atualizar sozinho", "Baixa em segundo plano e instala quando o Premiere fechar", P.autoUpdate) + "</section>";
   return '<div class="pane scroll' + FA() + '"><h1>Configurações</h1>' + about + groups.map(([t, h], i) => '<section class="group' + (ui.anim ? " in" : "") + '" style="animation-delay:' + i * 50 + 'ms"><h2>' + t + "</h2>" + h + "</section>").join("") +

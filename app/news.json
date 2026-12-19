@@ -1,4 +1,7 @@
 {
+  "0.1.12": [
+    "Ícone novo: o baralho com redemoinho azul, no app, na bandeja, no instalador e nos atalhos."
+  ],
   "0.1.11": [
     "Quando uma versão nova já foi baixada, aparece um aviso no topo, com “Instalar agora”."
   ],
