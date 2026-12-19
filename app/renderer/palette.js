@@ -53,7 +53,7 @@ function render(anim) {
     const at = q ? FD.norm(x.n).indexOf(q) : -1;
     const name = at >= 0 ? E(x.n.slice(0, at)) + "<b>" + E(x.n.slice(at, at + q.length)) + "</b>" + E(x.n.slice(at + q.length)) : E(x.n);
     html += '<button class="it' + (i === st.act ? " on" : "") + '" data-i="' + i + '" style="animation-delay:' + (anim ? Math.min(i, 10) * 18 : 0) + "ms;" + (anim ? "" : "animation:none") + '">' +
-      '<span class="ic ' + x.t + '">' + FD.svg(x.t === "preset" ? FD.icon.lib : x.t === "som" ? FD.icon.sons : x.t === "transicao" ? FD.icon.trans : FD.icon.efeito, 17) + "</span>" +
+      (x.t === "preset" ? "" : '<span class="ic ' + x.t + '">' + FD.svg(x.t === "som" ? FD.icon.sons : x.t === "transicao" ? FD.icon.trans : FD.icon.efeito, 17) + "</span>") +
       '<span class="tx"><span>' + name + "</span><small>" + E(x.meta) + "</small></span>" +
       (x.fav ? '<span class="bd fav">★</span>' : x.uses ? '<span class="bd">' + x.uses + "×</span>" : "") +
       (x.slot ? FD.kbd(x.slot) : "") + "</button>";

@@ -565,6 +565,48 @@ static class Macro {
         do { if (BorderAt(p)) return true; Thread.Sleep(8); } while (t.ElapsedMilliseconds < ms);
         return false;
     }
+    // depois de apertar a tecla do painel: espera a borda azul no lugar guardado; se ela acender em OUTRO lugar
+    // (o layout mudou), desiste na hora e devolve onde o painel está agora
+    static byte[] Full0; static int Fst0; static W.RECT Wr0; static int[] Pre0; static bool PreDone;
+    static bool WaitKeyBorder(int[] p, int ms, int[] skip, out int[] moved) {
+        moved = null; var t = Stopwatch.StartNew(); int[] prev = null; int n = 0;
+        while (true) {
+            if (BorderAt(p)) return true;
+            if (t.ElapsedMilliseconds >= ms) return false;
+            Thread.Sleep(6);
+            if (t.ElapsedMilliseconds > 24 && (++n % 3) == 0) {
+                if (!PreDone) { Pre0 = Full0 == null ? null : FindPanelIn(Full0, Fst0, Wr0); PreDone = true; }
+                var q = FindPanel(Wr0);
+                if (q != null && !Same(q, p) && !Same(q, Pre0) && !Same(q, skip)) { if (prev != null && Same(prev, q)) { moved = q; return false; } prev = q; }
+                else prev = null;
+            }
+        }
+    }
+    // caixa de busca do Effects pelo desenho: a faixa escura e lisa (fundo do campo) logo abaixo das abas.
+    // Devolve a altura do meio dela (a partir do topo do painel) ou -1.
+    static int FieldY(int[] fx, int sxo, double sc) {
+        int x = fx[0] + (int)Math.Round(sxo * sc), y0 = fx[1] + (int)Math.Round(18 * sc), h = (int)Math.Round(80 * sc), w = (int)Math.Round(100 * sc), st;
+        if (x + w > fx[2] - 2) w = fx[2] - 2 - x; if (w < 20 || y0 + h > fx[3]) return -1;
+        var px = Px(x, y0, w, h, out st);
+        var L = new int[h]; var flat = new bool[h];
+        for (int y = 0; y < h; y++) {
+            var v = new int[5]; for (int k = 0; k < 5; k++) { int i = y * st + (k * (w - 1) / 4) * 3; v[k] = (px[i] + px[i + 1] + px[i + 2]) / 3; }
+            Array.Sort(v); L[y] = v[2]; int ok = 0; foreach (var q in v) if (Math.Abs(q - v[2]) <= 4) ok++; flat[y] = ok >= 4;
+        }
+        int minL = (int)Math.Round(10 * sc), maxL = (int)Math.Round(36 * sc);
+        for (int y = 0; y < h; ) {
+            if (!flat[y]) { y++; continue; }
+            int e = y; while (e + 1 < h && flat[e + 1] && Math.Abs(L[e + 1] - L[y]) <= 3) e++;
+            int len = e - y + 1;
+            if (len >= minL && len <= maxL) {
+                // mais escura que o fundo logo abaixo e logo acima (borda/abas)
+                int below = -1; for (int k = e + 1; k < Math.Min(h, e + 8); k++) if (flat[k]) { below = L[k]; break; }
+                if (below >= 0 && below - L[y] >= 8) return y0 - fx[1] + (y + e) / 2;
+            }
+            y = e + 1;
+        }
+        return -1;
+    }
     // aperta a tecla do painel e espera a borda azul mudar para ele (ou ficar, se ele já estava em foco)
     static int[] KeyPanel(string combo, W.RECT wr, int[] notThis, string stage) {
         var pre = FindPanel(wr);
@@ -737,12 +779,13 @@ static class Macro {
         i.u.mi = new W.MOUSEINPUT { dx = (int)(((long)(x - vx) * 65535 + (vw - 1) / 2) / Math.Max(1, vw - 1)), dy = (int)(((long)(y - vy) * 65535 + (vh - 1) / 2) / Math.Max(1, vh - 1)), dwFlags = 0x0001 | 0x8000 | 0x4000 };
         W.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(W.INPUT)));
     }
+    static int DragHold = 16, DragStep = 8, DragEnd = 10;
     static void DragFast(int x, int y, int x2, int y2, int sc4) {
-        MoveAbs(x, y); Thread.Sleep(6);
-        Program.MouseBtn(0x02); Thread.Sleep(16);
-        for (int k = 1; k <= 2; k++) { MoveAbs(x + 8 * k * sc4 / 4, y); Thread.Sleep(8); } // passa da distância mínima de arrasto
-        for (int k = 1; k <= 4; k++) { MoveAbs(x + (x2 - x) * k / 4, y + (y2 - y) * k / 4); Thread.Sleep(8); }
-        for (int k = 0; k < 3; k++) { MoveAbs(x2 + (k % 2), y2); Thread.Sleep(10); } // o painel de destino percebe o preset em cima
+        MoveAbs(x, y); Thread.Sleep(4);
+        Program.MouseBtn(0x02); Thread.Sleep(DragHold);
+        for (int k = 1; k <= 2; k++) { MoveAbs(x + 8 * k * sc4 / 4, y); Thread.Sleep(DragStep); } // passa da distância mínima de arrasto
+        for (int k = 1; k <= 3; k++) { MoveAbs(x + (x2 - x) * k / 3, y + (y2 - y) * k / 3); Thread.Sleep(DragStep); }
+        for (int k = 0; k < 2; k++) { MoveAbs(x2 + (k % 2), y2); Thread.Sleep(DragEnd); } // o painel de destino percebe o preset em cima
         Program.MouseBtn(0x04);
     }
     public static void Run(Dictionary<string, object> r, Dictionary<string, object> o) {
@@ -770,29 +813,34 @@ static class Macro {
             LeaveField("start");
             // foto de como estava antes de qualquer tecla (abas da frente), usada mesmo se o layout mudou
             int fst0; var full0 = Px(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T, out fst0);
+            Full0 = full0; Fst0 = fst0; Wr0 = wr; Pre0 = null; PreDone = false;
+            int[] knownEc = null, knownFx = null;
             if (okc) {
                 int sq; var sF = Strip(fx, sc); tabFx = ActiveTab(Cut(full0, fst0, wr, sF, out sq), sq, sF, sc);
                 if (ec != null) { var sE = Strip(ec, sc); tabEc = ActiveTab(Cut(full0, fst0, wr, sE, out sq), sq, sE, sc); }
                 wasTl = tl != null && BorderAt(tl);
             }
             // se o Effect Controls / Effects já estão na frente, nem aperta a tecla do painel
-            if (okc && mode == "ec") { if (SameTab(tabEc, EcTpl)) St("ec já na frente"); else { PanelKey("shift+5", "ec"); okc = WaitBorder(ec, 260); if (okc && EcTpl == null) EcTpl = NowTab(ec, sc); } }
-            if (okc) { if (SameTab(tabFx, FxTpl)) St("fx já na frente"); else { PanelKey("shift+7", "fx"); okc = WaitBorder(fx, 260); if (okc && FxTpl == null) FxTpl = NowTab(fx, sc); } }
+            int[] mv;
+            if (okc && mode == "ec") { if (SameTab(tabEc, EcTpl)) St("ec já na frente"); else { PanelKey("shift+5", "ec"); okc = WaitKeyBorder(ec, 260, fx, out mv); if (okc && EcTpl == null) EcTpl = NowTab(ec, sc); if (!okc) knownEc = mv; } }
+            if (okc) { if (SameTab(tabFx, FxTpl)) St("fx já na frente"); else { PanelKey("shift+7", "fx"); okc = WaitKeyBorder(fx, 260, ec, out mv); if (okc && FxTpl == null) FxTpl = NowTab(fx, sc); if (!okc && mv != null) { knownFx = mv; if (mode == "ec" && ec != null) knownEc = ec; } } }
             if (!okc) {
                 o["recal"] = true; St("procurando painéis");
-                var pre0 = FindPanelIn(full0, fst0, wr);
-                tl = KeyPanel("shift+3", wr, null, "tl");
-                wasTl = tl != null && pre0 != null && Same(pre0, tl);
-                fx = KeyPanel("shift+7", wr, tl, "fx");
+                if (!PreDone) { Pre0 = FindPanelIn(full0, fst0, wr); PreDone = true; }
+                var pre0 = Pre0;
+                if (knownEc != null) St("ec achado em outro lugar");
+                if (knownFx != null) St("fx achado em outro lugar");
+                fx = knownFx != null ? knownFx : KeyPanel("shift+7", wr, null, "fx");
                 if (fx == null) throw new Stop("fx", "Não achei o painel Effects. Ele está aberto em alguma aba do Premiere?");
+                FxTpl = NowTab(fx, sc);
+                tl = KeyPanel("shift+3", wr, fx, "tl");
+                wasTl = tl != null && pre0 != null && Same(pre0, tl);
                 if (mode == "ec") {
-                    ec = KeyPanel("shift+5", wr, fx, "ec");
+                    ec = knownEc != null && !Same(knownEc, fx) && !Same(knownEc, tl) ? knownEc : KeyPanel("shift+5", wr, tl != null ? tl : fx, "ec");
                     bool overlap = ec != null && !(ec[2] <= fx[0] || ec[0] >= fx[2] || ec[3] <= fx[1] || ec[1] >= fx[3]);
                     if (ec == null || overlap) throw new Stop("ec", "O painel Effect Controls precisa estar aberto numa moldura separada do Effects (Window > Effect Controls). Parei sem aplicar nada.");
                     EcTpl = NowTab(ec, sc);
-                    PanelKey("shift+7", "fx");
-                    if (!WaitBorder(fx, 400)) throw new Stop("fx", "O painel Effects não voltou para a frente. Parei sem digitar nada.");
-                    FxTpl = NowTab(fx, sc);
+                    if (!SameTab(NowTab(fx, sc), FxTpl)) throw new Stop("fx", "O painel Effects saiu da frente. Parei sem digitar nada.");
                     int sq; var cE = Strip(ec, sc); tabEc = ActiveTab(Cut(full0, fst0, wr, cE, out sq), sq, cE, sc);
                 }
                 { int sq; var cF = Strip(fx, sc); tabFx = ActiveTab(Cut(full0, fst0, wr, cF, out sq), sq, cF, sc); }
@@ -801,7 +849,9 @@ static class Macro {
             St("painéis");
             // 2) busca do painel Effects (a altura guardada primeiro; procura as outras só se precisar)
             // alturas bem separadas uma da outra (nunca vira clique duplo)
-            var ys = new List<int> { syo }; foreach (var y in new[] { 52, 64, 40, 58, 46, 70, 34 }) if (y != syo && !ys.Contains(y)) ys.Add(y);
+            var ys = new List<int>();
+            int fy = FieldY(fx, sxo, sc); if (fy > 0) { ys.Add(fy); o["fieldY"] = fy; }
+            foreach (var y in new[] { syo, 52, 64, 40, 58, 46, 70, 34 }) { bool far = true; foreach (var z in ys) if (Math.Abs(z - y) < 6) far = false; if (far) ys.Add(y); }
             bool focused = false;
             for (int k = 0; k < ys.Count && !focused; k++) {
                 if (k > 0) { Thread.Sleep(70); G("busca"); }
@@ -845,6 +895,7 @@ static class Macro {
             o["from"] = new[] { rx, ry }; o["to"] = new[] { dx, dy };
             // 5) arrasta o preset
             GP(rx, ry, "arrastar"); GP(dx, dy, "arrastar");
+            DragHold = Program.I(r, "dHold", 10); DragStep = Program.I(r, "dStep", 6); DragEnd = Program.I(r, "dEnd", 8);
             DragFast(rx, ry, dx, dy, sc4);
             St("arrastado");
             Thread.Sleep(25);
