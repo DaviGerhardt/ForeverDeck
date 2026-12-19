@@ -359,7 +359,14 @@ bridge.on("slot", (n) => {
   if (id) run(id);
   else note({ ok: false, at: Date.now(), msg: "A tecla do ForeverDeck " + n + " ainda não tem nada. Escolha um preset para ela na dashboard." });
 });
-bridge.on("status", (on) => { updateTray(); push(); if (on) loadFx(); });
+// o Premiere só lê o script do painel quando abre: recarrega aqui, para uma atualização valer sem reiniciar o Premiere
+const panelJsx = path.join(process.env.APPDATA || "", "Adobe", "CEP", "extensions", "ForeverDeck", "jsx", "host.jsx").replace(/\\/g, "/");
+bridge.on("status", async (on) => {
+  updateTray(); push();
+  if (!on) return;
+  if (fs.existsSync(panelJsx)) await bridge.call("$.evalFile", [panelJsx], 5000).catch(() => {});
+  loadFx();
+});
 
 // ---------- configurações vindas das janelas ----------
 ipcMain.handle("set", (e, what, a, b) => {
