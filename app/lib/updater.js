@@ -60,7 +60,7 @@ class Updater extends EventEmitter {
     if (!res.ok) throw new Error("download respondeu " + res.status);
     const total = Number(res.headers.get("content-length")) || a.size || 0;
     const reader = res.body.getReader(); const chunks = []; let got = 0;
-    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(Buffer.from(value)); got += value.length; if (total) this.set({ progress: Math.round((got / total) * 100) }); }
+    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(Buffer.from(value)); got += value.length; if (total) { const pc = Math.round((got / total) * 100); if (pc !== this.state.progress) this.set({ progress: pc }); } }
     const buf = Buffer.concat(chunks);
     if (a.size && buf.length !== a.size) throw new Error("download incompleto");
     if (a.digest && /^sha256:/.test(a.digest)) { const h = crypto.createHash("sha256").update(buf).digest("hex"); if ("sha256:" + h !== a.digest) throw new Error("arquivo diferente do publicado"); }
