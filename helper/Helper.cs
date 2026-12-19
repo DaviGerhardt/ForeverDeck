@@ -636,6 +636,15 @@ static class Macro {
     // aba da frente de uma moldura: o nome dela é branco (as outras são cinza). Guarda o "desenho" do nome,
     // porque a fileira de abas rola quando não cabe e a aba muda de lugar.
     class Tab { public bool[] M; public int W, H, X, Cy; public int[] S; }
+    // o desenho da aba do Effects e do Effect Controls quando estão na frente (guardado enquanto o ajudante roda)
+    static Tab FxTpl, EcTpl;
+    static bool SameTab(Tab a, Tab b) {
+        if (a == null || b == null || Math.Abs(a.X - b.X) > 4 || Math.Abs(a.W - b.W) > 3 || a.H != b.H) return false;
+        int w = Math.Min(a.W, b.W), both = 0, any = 0;
+        for (int y = 0; y < a.H; y++) for (int x = 0; x < w; x++) { bool p = a.M[y * a.W + x], q = b.M[y * b.W + x]; if (p && q) both++; if (p || q) any++; }
+        return any > 0 && (double)both / any > 0.8;
+    }
+    static Tab NowTab(int[] p, double sc) { int st; var S = Strip(p, sc); return ActiveTab(Px(S[0], S[1], S[2], S[3], out st), st, S, sc); }
     static bool[] TextMask(byte[] px, int st, int w, int h) {
         long bg = 0; for (int y = 0; y < h; y++) for (int x = 0; x < w; x += 2) { int i = y * st + x * 3; bg += (px[i] + px[i + 1] + px[i + 2]) / 3; }
         int b = (int)(bg / Math.Max(1, h * ((w + 1) / 2)));
@@ -754,8 +763,9 @@ static class Macro {
                 if (ec != null) { var sE = Strip(ec, sc); tabEc = ActiveTab(Px(sE[0], sE[1], sE[2], sE[3], out st1), st1, sE, sc); }
                 wasTl = tl != null && BorderAt(tl);
             }
-            if (okc && mode == "ec") { PanelKey("shift+5", "ec"); okc = WaitBorder(ec, 260); }
-            if (okc) { PanelKey("shift+7", "fx"); okc = WaitBorder(fx, 260); }
+            // se o Effect Controls / Effects já estão na frente, nem aperta a tecla do painel
+            if (okc && mode == "ec") { if (SameTab(tabEc, EcTpl)) St("ec já na frente"); else { PanelKey("shift+5", "ec"); okc = WaitBorder(ec, 260); if (okc && EcTpl == null) EcTpl = NowTab(ec, sc); } }
+            if (okc) { if (SameTab(tabFx, FxTpl)) St("fx já na frente"); else { PanelKey("shift+7", "fx"); okc = WaitBorder(fx, 260); if (okc && FxTpl == null) FxTpl = NowTab(fx, sc); } }
             if (!okc) {
                 o["recal"] = true; St("procurando painéis");
                 int fst0; var full0 = Px(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T, out fst0);
@@ -768,8 +778,10 @@ static class Macro {
                     ec = KeyPanel("shift+5", wr, fx, "ec");
                     bool overlap = ec != null && !(ec[2] <= fx[0] || ec[0] >= fx[2] || ec[3] <= fx[1] || ec[1] >= fx[3]);
                     if (ec == null || overlap) throw new Stop("ec", "O painel Effect Controls precisa estar aberto numa moldura separada do Effects (Window > Effect Controls). Parei sem aplicar nada.");
+                    EcTpl = NowTab(ec, sc);
                     PanelKey("shift+7", "fx");
                     if (!WaitBorder(fx, 400)) throw new Stop("fx", "O painel Effects não voltou para a frente. Parei sem digitar nada.");
+                    FxTpl = NowTab(fx, sc);
                     int sq; var cE = Strip(ec, sc); tabEc = ActiveTab(Cut(full0, fst0, wr, cE, out sq), sq, cE, sc);
                 }
                 { int sq; var cF = Strip(fx, sc); tabFx = ActiveTab(Cut(full0, fst0, wr, cF, out sq), sq, cF, sc); }
