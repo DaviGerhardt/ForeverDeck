@@ -310,7 +310,8 @@ function playVolBox() {
     '<button class="spk" data-act="pvmute" aria-label="' + (v > 0 ? "Silenciar a reprodução" : "Voltar o som da reprodução") + '">' + FD.svg(spkIcon(v), 16) + "</button>" +
     '<input type="range" min="0" max="1" step="0.01" value="' + v + '" data-pvol="1" aria-label="Volume de reprodução" style="--v:' + Math.round(v * 100) + '%">' +
     '<b class="pvn">' + Math.round(v * 100) + "%</b>" +
-    '<button class="calm' + (calm ? " on" : "") + '" data-act="pvcalm" aria-label="Prévia nivelada" title="Prévia nivelada' + (calm ? " (ligada)" : " (desligada)") + ': abaixa só na escuta os sons muito altos. O som no Premiere continua igual.">' + FD.svg("M4 5h16M6 9v10M10 9v6M14 9v8M18 9v4", 15) + "</button></div>";
+    '<span class="calmw"><button class="calm' + (calm ? " on" : "") + '" data-act="pvcalm" aria-label="Prévia nivelada">' + FD.svg("M4 5h16M6 9v10M10 9v6M14 9v8M18 9v4", 15) + '</button>' +
+    '<span class="tip" role="tooltip"><b>Prévia nivelada · ' + (calm ? "ligada" : "desligada") + '</b>Sons muito altos tocam mais baixo só quando você escuta aqui. O som no Premiere não muda.<small>Clique para ' + (calm ? "desligar" : "ligar") + '</small></span></span></div>';
 }
 // som anexado ao preset: guarda na hora e mostra "Salvo" por um instante
 function flashSaved() { ui.savedAt = Date.now(); render(true); setTimeout(() => render(true), 1650); }
