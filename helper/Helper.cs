@@ -593,19 +593,22 @@ static class Macro {
             var v = new int[5]; for (int k = 0; k < 5; k++) { int i = y * st + (k * (w - 1) / 4) * 3; v[k] = (px[i] + px[i + 1] + px[i + 2]) / 3; }
             Array.Sort(v); L[y] = v[2]; int ok = 0; foreach (var q in v) if (Math.Abs(q - v[2]) <= 4) ok++; flat[y] = ok >= 4;
         }
-        int minL = (int)Math.Round(10 * sc), maxL = (int)Math.Round(36 * sc);
-        for (int y = 0; y < h; ) {
+        // de todas as faixas lisas com o tamanho de um campo, cercadas por algo mais claro em cima E embaixo
+        // (a borda do campo e o fundo do painel), fica a mais escura: é o fundo do campo de busca
+        int minL = (int)Math.Round(10 * sc), maxL = (int)Math.Round(36 * sc), best = -1, bestL = 999;
+        for (int y = 1; y < h; ) {
             if (!flat[y]) { y++; continue; }
             int e = y; while (e + 1 < h && flat[e + 1] && Math.Abs(L[e + 1] - L[y]) <= 3) e++;
             int len = e - y + 1;
-            if (len >= minL && len <= maxL) {
-                // mais escura que o fundo logo abaixo e logo acima (borda/abas)
-                int below = -1; for (int k = e + 1; k < Math.Min(h, e + 8); k++) if (flat[k]) { below = L[k]; break; }
-                if (below >= 0 && below - L[y] >= 8) return y0 - fx[1] + (y + e) / 2;
+            if (len >= minL && len <= maxL && e + 1 < h) {
+                int above = 0, below = 0;
+                for (int k = Math.Max(0, y - 4); k < y; k++) above = Math.Max(above, L[k]);
+                for (int k = e + 1; k < Math.Min(h, e + 5); k++) below = Math.Max(below, L[k]);
+                if (above - L[y] >= 8 && below - L[y] >= 8 && L[y] < bestL) { bestL = L[y]; best = y0 - fx[1] + (y + e) / 2; }
             }
             y = e + 1;
         }
-        return -1;
+        return best;
     }
     // aperta a tecla do painel e espera a borda azul mudar para ele (ou ficar, se ele já estava em foco)
     static int[] KeyPanel(string combo, W.RECT wr, int[] notThis, string stage) {
