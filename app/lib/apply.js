@@ -113,7 +113,9 @@ class Applier {
       const args = { hwnd: pm.hwnd, name: preset.name, idx, minText: Math.max(10, Math.min(60, preset.name.length * 3)), sc,
         mode: mode === "auto" ? "ec" : "pt", tx: at ? at.x : cursor.x, ty: at ? at.y : cursor.y, inTl: at ? 1 : 0,
         // transição: a linha dela vem depois de 2 pastas (Video Transitions › Dissolve › Cross Dissolve); espera as 3 aparecerem
-        minRows: opts.tr ? 3 : 2, exactRows: opts.tr ? 3 : 0, byW: byName ? 1 : 0, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
+        minRows: opts.tr ? 3 : 2, exactRows: opts.tr ? 3 : 0, byW: byName ? 1 : 0,
+        // seção do painel Effects onde o item mora (ordem fixa: 2 Audio Effects, 3 Audio Transitions, 4 Video Effects, 5 Video Transitions)
+        sect: opts.tr ? (preset.audio ? 3 : 5) : opts.fx ? (preset.audio ? 2 : 4) : -1, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
       if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
       // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
       // aplica e no fim devolve a seleção inteira

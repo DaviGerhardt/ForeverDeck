@@ -1032,15 +1032,30 @@ static class Macro {
                 int fsx; var fpx = Px(R[0], R[1], R[2], R[3], out fsx);
                 int fw = FieldTextW(fpx, fsx, R[2], R[3], sc);
                 var hits = new List<int>(); var ws = new List<int>();
+                // as pastas de cima (Presets, Audio Effects, Video Effects...) ficam na coluna mais à esquerda e nunca são o item
+                int topX = int.MaxValue; foreach (var bb in bands) topX = Math.Min(topX, bb[3]);
+                int tol3 = (int)Math.Round(3 * sc);
+                var sect = new int[bands.Count]; int si = -1;
+                for (int k = 0; k < bands.Count; k++) { if (bands[k][3] <= topX + tol3) si++; sect[k] = si; }
+                int tops = si + 1;
                 for (int k = 0; k < bands.Count; k++) {
                     var bk = bands[k];
-                    bool leaf = k == bands.Count - 1 || bands[k + 1][3] <= bk[3] + (int)Math.Round(3 * sc);
+                    bool top = bk[3] <= topX + tol3;
+                    bool leaf = !top && (k == bands.Count - 1 || bands[k + 1][3] <= bk[3] + tol3);
                     int rw = RowTextW(listPx, lst, lw, lh, bk, lx, ly, sc); ws.Add(rw);
                     // o campo pode medir até ~4 px a mais: o cursor de texto piscando no fim do nome entra na conta (ou não)
                     int caretW = (int)Math.Round(4 * sc);
                     if (leaf && fw > 0 && rw > 0 && rw >= fw - caretW - 1 && rw <= fw + 1) hits.Add(k);
                 }
-                o["campo"] = fw; o["larguras"] = ws.ToArray(); o["batem"] = hits.Count;
+                // mais de uma: fica só com as da seção certa (2 Audio Effects, 3 Audio Transitions, 4 Video Effects,
+                // 5 Video Transitions, na ordem fixa do Premiere; 6 é Legacy, que só vale se a seção certa não tiver nenhuma)
+                int want = Program.I(r, "sect", -1);
+                if (hits.Count > 1 && want >= 0 && (tops == 6 || tops == 7)) {
+                    var inS = hits.FindAll(k => sect[k] == want);
+                    if (inS.Count == 0) inS = hits.FindAll(k => sect[k] == 6);
+                    if (inS.Count > 0) hits = inS;
+                }
+                o["campo"] = fw; o["larguras"] = ws.ToArray(); o["batem"] = hits.Count; o["secoes"] = tops;
                 if (hits.Count == 1) rowPick = hits[0];
                 else if (exact == 0 || bands.Count != exact) throw new Stop("lista", "Não apliquei: a busca do painel Effects mostrou " + (hits.Count > 1 ? "mais de um item com o nome “" + name + "”" : "outros itens com “" + name + "” e não consegui ter certeza de qual é o certo") + ", então não arrisquei arrastar o errado. Use a tecla ou Aplicar agora.");
             }
