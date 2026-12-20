@@ -1036,13 +1036,14 @@ static class Macro {
         o["ms"] = T.ElapsedMilliseconds;
     }
     // deixa como estava: clica na aba que estava na frente de cada moldura (isso também tira o foco da busca)
-    // e, se o foco estava na timeline, volta para ela
+    // e sempre volta o foco para a timeline, para o Ctrl+Z seguinte desfazer lá (e não no painel Effects).
+    // Não depende de saber onde a timeline estava: com o layout mudado, essa conferência errava.
     static double Sc = 1;
     static void Restore(Tab tabEc, Tab tabFx, bool wasTl, Dictionary<string, object> o) {
         ClickTab(tabEc, Sc, "ec", o);
         ClickTab(tabFx, Sc, "fx", o);
         if (Caret()) { o["warn"] = "O cursor ficou na busca do painel Effects."; return; }
-        if (wasTl) { PanelKey("shift+3", "fim"); St("foco na timeline"); }
+        PanelKey("shift+3", "fim"); St("foco na timeline" + (wasTl ? "" : " (antes estava em outro painel)"));
     }
     static void Clear(int sx, int sy, int[] R, int sc4, Dictionary<string, object> o) {
         // com efeitos pesados (Sapphire, BCC) o Premiere demora a responder: tenta de novo com calma
