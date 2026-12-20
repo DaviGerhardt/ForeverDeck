@@ -1,4 +1,8 @@
 {
+  "0.1.45": [
+    "Depois de um preset, o foco volta para a timeline: o Ctrl+Z seguinte desfaz lá, mesmo com o layout mudado",
+    "Depois de arrastar um som do ForeverDeck, o Premiere volta para a frente"
+  ],
   "0.1.44": [
     "Onde o preset entra: 1) agulha num corte, o clipe da frente; 2) o clipe selecionado, onde estiver (vários: todos); 3) o clipe embaixo da agulha.",
     "Depois de aplicar, a seleção da timeline volta a ser a que você tinha."
