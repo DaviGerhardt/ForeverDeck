@@ -1,4 +1,9 @@
 {
+  "0.1.48": [
+    "Arrastar efeitos e transições funciona mesmo com pastas próprias e nomes repetidos: o ForeverDeck confere o que entrou e tenta de novo se precisar",
+    "Cópia automática das suas configurações (Configurações › Suas configurações). Formatou o PC? Ele acha a cópia e oferece restaurar",
+    "Novo: Gerar diagnóstico, em Configurações › Ajuda"
+  ],
   "0.1.47": [
     "Agora dá para arrastar efeitos (de vídeo e de áudio, de qualquer plugin) do ForeverDeck e soltar num clipe da timeline",
     "Depois de soltar, o ForeverDeck confere se o efeito entrou; se entrou outro, desfaz"

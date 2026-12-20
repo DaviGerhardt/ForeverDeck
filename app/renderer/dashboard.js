@@ -441,6 +441,25 @@ function updateBtns() {
   const U = S.update || {};
   return U.status === "ready" || U.status === "available" ? "" : '<button class="btn" data-act="upcheck"' + (U.status === "checking" || U.status === "downloading" ? " disabled" : "") + ">Procurar atualização</button>";
 }
+// cópia automática das configurações (Configurações › Suas configurações)
+function bkWhen(ms) {
+  if (!ms) return "nenhuma ainda";
+  const d = new Date(ms), now = new Date(), same = d.toDateString() === now.toDateString();
+  return (same ? "hoje" : d.toLocaleDateString("pt-BR")) + " às " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+function bkRows() {
+  const B = S.backup || {}, where = B.custom ? B.dir : "Documentos › ForeverDeck › Cópias automáticas";
+  return '<div class="opt"><span><b>Cópia automática</b><small>Uma por dia, quando algo muda: atalhos, favoritos, pastas, volumes e cortes. Os arquivos de som não são copiados.</small></span><button class="tg' + (B.auto !== false ? " on" : "") + '" aria-label="Cópia automática" aria-pressed="' + (B.auto !== false) + '" data-pref="backupAuto"><i></i></button></div>' +
+    '<div class="opt"><span><b>Onde ficam</b><small title="' + E(B.dir || "") + '">' + E(where) + " · última: " + E(bkWhen(B.last)) + (B.err ? ' · <span class="bad">' + E(B.err) + "</span>" : "") + "</small><small>Vai formatar? Guarde essa pasta, ou escolha uma do Google Drive ou OneDrive.</small></span>" +
+    '<button class="btn" data-act="bkopen">Abrir</button><button class="btn" data-act="bkdir">Trocar pasta</button>' + (B.custom ? '<button class="btn" data-act="bkdirdef">Padrão</button>' : "") + "</div>" +
+    '<div class="opt"><span><b>Restaurar uma cópia</b><small>Escolha o dia. Antes, a configuração de agora também fica guardada.</small></span><button class="btn" data-act="bknow">Copiar agora</button><button class="btn" data-act="bkrestore">Restaurar</button></div>';
+}
+// PC novo ou app reinstalado: achou uma cópia antiga e oferece restaurar (nada muda sozinho)
+function bkFoundBox() {
+  const F = S.backup && S.backup.found; if (!F) return "";
+  const d = F.at ? new Date(F.at).toLocaleDateString("pt-BR") : "";
+  return '<div class="note bkf"><span>Achei uma cópia das suas configurações' + (d ? " de " + E(d) : "") + ": " + F.keys + " atalhos, " + F.favs + " favoritos" + (F.bins ? ", " + F.bins + " pastas" : "") + '.</span><button class="btn primary" data-act="bkfound">Restaurar</button><button class="btn" data-act="bknotnow">Agora não</button></div>';
+}
 function viewCfg() {
   const P = S.prefs;
   const at = [["auto", "Automático (abaixo do áudio do vídeo)"]].concat(Array.from({ length: 8 }, (_, i) => [String(i + 1), "A partir da A" + (i + 1)]));
@@ -455,7 +474,9 @@ function viewCfg() {
     ["Presets", '<div class="opt"><span><b>' + (S.lib.file ? S.lib.presets.length + " presets" + (P.presetFile ? " · escolhido à mão" : " · achado sozinho") : "Nenhum arquivo de presets") + '</b><small title="' + E(S.lib.file || "") + '">' + E(file) + "</small></span>" +
       '<button class="btn" data-act="pickpresets">Trocar</button>' + (P.presetFile ? '<button class="btn" data-act="autopresets">Automático</button>' : "") + "</div>" +
       '<div class="opt"><span><b>Recuperar backup</b><small>As 10 últimas versões dos seus presets ficam guardadas</small></span><button class="btn" data-act="restore">Recuperar</button></div>'],
-    ["Suas configurações", '<div class="opt"><span><b>Levar para outro PC</b><small>Favoritos, atalhos, sons e volumes num arquivo só</small></span><button class="btn" data-act="exportcfg">Exportar</button><button class="btn" data-act="importcfg">Importar</button></div>'],
+    ["Suas configurações", bkFoundBox() + bkRows() +
+      '<div class="opt"><span><b>Levar para outro PC</b><small>Favoritos, atalhos, sons e volumes num arquivo só</small></span><button class="btn" data-act="exportcfg">Exportar</button><button class="btn" data-act="importcfg">Importar</button></div>'],
+    ["Ajuda", '<div class="opt"><span><b>Diagnóstico</b><small>Algo deu errado? Gera um arquivo de texto com o que aconteceu, sem dados pessoais, para mandar para quem te ajuda.</small></span><button class="btn" data-act="diagmake">Gerar diagnóstico</button></div>'],
   ];
   const about = '<section class="group about' + (ui.anim ? " in" : "") + '"><div class="ab"><img src="../build/icon.png" alt="" width="48" height="48">' +
     "<span><b>ForeverDeck</b><small>by revmpt · versão " + E(S.version) + "</small></span>" + updateBtns() + "</div>" + updateRow() +
@@ -470,7 +491,7 @@ function onboarding() {
   if (!ui.ob) return "";
   const nk = Object.keys(S.keys || {}).filter((k) => S.keys[k] !== "busca" && S.keys[k] !== "repetir").length;
   const step = (ok, t, h, extra) => '<li class="' + (ok ? "ok" : "") + '"><i>' + (ok ? FD.svg("M5 12.5l4.5 4.5L19 7.5", 14) : "") + "</i><span><b>" + t + "</b><small>" + h + "</small>" + (extra || "") + "</span></li>";
-  return '<div class="obk' + (ui.anim ? " show" : "") + '"><div class="obc' + FA() + '" role="dialog" aria-label="Primeiros passos"><h2>Primeiros passos</h2><p class="sub">Uma vez só. Cada passo fica verde sozinho.</p><ol>' +
+  return '<div class="obk' + (ui.anim ? " show" : "") + '"><div class="obc' + FA() + '" role="dialog" aria-label="Primeiros passos"><h2>Primeiros passos</h2><p class="sub">Uma vez só. Cada passo fica verde sozinho.</p>' + bkFoundBox() + '<ol>' +
     step(S.premiere, "Abra o painel no Premiere", S.premiere ? "Premiere conectado." : "No Premiere: <b>Janela › Extensões › ForeverDeck</b>. Encaixe o painel num canto, pequeno mesmo, e deixe ele lá. Ele volta sozinho nas próximas vezes.") +
     step(S.lib.presets.length > 0, "Seus presets", S.lib.presets.length ? S.lib.presets.length + " presets achados sozinhos." : "Não achei o arquivo de presets do Premiere.", S.lib.presets.length ? "" : '<button class="mini" data-act="pickpresets">Escolher arquivo</button>') +
     pmKeysStep(step) +
@@ -706,6 +727,11 @@ document.addEventListener("click", async (e) => {
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
     case "insertsound": { if (!ui.ssel) break; toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + ui.ssel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "ppimport": { const r = await window.fd.ppImport(); toast(r.ok ? r.msg : r.error, !r.ok); break; }
+    case "diagmake": { toast("Gerando o diagnóstico…"); const r = await window.fd.diagMake(); if (r && r.ok) toast(r.msg); else if (r && r.error) toast(r.error, true); break; }
+    case "bknow": case "bkopen": case "bkdir": case "bkdirdef": case "bkrestore": case "bkfound": case "bknotnow": {
+      const map = { bknow: "now", bkopen: "open", bkdir: "dir", bkdirdef: "dirdef", bkrestore: "restore", bkfound: "found", bknotnow: "notnow" };
+      const r = await window.fd.backup(map[d.act]); if (r && r.ok && r.msg) toast(r.msg); else if (r && r.error) toast(r.error, true); break;
+    }
     case "exportcfg": { const r = await window.fd.configExport(); if (r && r.ok) toast("Configurações salvas"); else if (r && r.error) toast(r.error, true); break; }
     case "importcfg": { const r = await window.fd.configImport(); if (r && r.ok) toast(r.msg); else if (r && r.error) toast(r.error, true); break; }
     case "upcheck": { const r = await window.fd.update("check"); if (r.status === "uptodate") toast("Você está na versão mais nova"); else if (r.status === "error") toast(r.error, true); break; }

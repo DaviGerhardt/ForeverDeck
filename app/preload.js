@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld("fd", {
   ppImport: () => ipcRenderer.invoke("pp:import"),
   configExport: () => ipcRenderer.invoke("config:export"),
   configImport: () => ipcRenderer.invoke("config:import"),
+  backup: (what) => ipcRenderer.invoke("backup", what),
+  diagMake: () => ipcRenderer.invoke("diag:make"),
   reveal: (p) => ipcRenderer.invoke("reveal", p),
   reload: () => ipcRenderer.invoke("reload"),
   drag: (file, more) => ipcRenderer.send("drag", file, more || []),

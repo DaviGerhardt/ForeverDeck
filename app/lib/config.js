@@ -23,7 +23,9 @@ const DEFAULTS = {
     keysPaused: false,        // "Pausar atalhos" na bandeja
     onboarded: false,         // já viu os primeiros passos
     seenVersion: "",          // última versão cujas novidades a pessoa já viu
-    pmSkip: []                // pastas do Premiere que a pessoa desfez no ForeverDeck (não oferece de novo)
+    pmSkip: [],               // pastas do Premiere que a pessoa desfez no ForeverDeck (não oferece de novo)
+    backupAuto: true,         // cópia automática das configurações (uma por dia, só quando algo mudou)
+    backupDir: ""             // pasta das cópias (vazio = Documentos › ForeverDeck › Cópias automáticas)
   },
   favorites: {},              // id -> ordem
   hidden: {},                 // id -> true
@@ -45,6 +47,7 @@ const DEFAULTS = {
 
 function create(dir) {
   const file = path.join(dir, "config.json");
+  const fresh = !fs.existsSync(file); // PC novo ou app reinstalado do zero
   let data;
   try { data = JSON.parse(fs.readFileSync(file, "utf8")); }
   catch (e) {
@@ -84,7 +87,7 @@ function create(dir) {
     const write = () => { try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file + ".tmp", JSON.stringify(data)); fs.renameSync(file + ".tmp", file); } catch (e) {} };
     if (now) write(); else timer = setTimeout(write, 400);
   }
-  return { data, save, file };
+  return { data, save, file, fresh };
 }
 
 module.exports = { create, DEFAULTS };

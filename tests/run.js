@@ -416,4 +416,32 @@ pr.push((async () => {
   console.log("ok - atalhos dos painéis: Shift+3/5/7 conferidos no conjunto ativo do Premiere");
   n++;
 })();
+t("cópia automática: uma por dia, nunca vazia, nunca por cima da achada, só apaga as próprias", () => {
+  const B = require(path.join(app, "backup"));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "fdbk-")), def = path.join(base, "Cópias");
+  const P = { backupAuto: true, backupDir: "" };
+  let cfg = { foreverdeck: 1, at: "x", prefs: {}, keys: { "Shift+Espaço": "busca" }, favorites: {}, items: {}, sbins: [], pbins: [] };
+  let day = new Date(2026, 11, 20, 12);
+  const bk = B.create({ payload: () => Object.assign({}, cfg, { at: new Date().toISOString() }), prefs: () => P, def, now: () => day });
+  assert.ok(!bk.save().ok, "configuração vazia (PC novo) não vira cópia");
+  assert.ok(!fs.existsSync(def));
+  cfg.keys = { "1": "p:x", "Shift+Espaço": "busca" };
+  const r1 = bk.save(); assert.ok(r1.ok && /ForeverDeck 2026-12-20\.json$/.test(r1.file));
+  assert.ok(bk.save().same, "nada mudou: não escreve de novo");
+  // outro arquivo qualquer na pasta: nunca é tocado
+  fs.writeFileSync(path.join(def, "minhas notas.txt"), "oi"); fs.writeFileSync(path.join(def, "ForeverDeck velho.json"), "{}");
+  for (let i = 1; i <= 70; i++) { day = new Date(2026, 11, 20 + i, 12); cfg.favorites = { ["p:" + i]: i }; assert.ok(bk.save().ok); }
+  const left = fs.readdirSync(def);
+  assert.strictEqual(left.filter((f) => B.RE.test(f)).length, 60, "ficam as 60 mais recentes");
+  assert.ok(left.includes("minhas notas.txt") && left.includes("ForeverDeck velho.json"), "só apaga as cópias que o app criou");
+  assert.ok(!left.includes("ForeverDeck 2026-12-20.json") && left.includes("ForeverDeck 2027-02-28.json"));
+  // PC novo: acha a mais nova com algo dentro; "Agora não" protege ela (a de hoje vai com outro nome)
+  const f = bk.findOld(); assert.ok(f && /2027-02-28/.test(f.file) && f.favs === 1 && f.keys === 1);
+  bk.keep(f.file); bk.reset(); cfg.favorites = { "p:novo": 1 };
+  const r2 = bk.save(); assert.ok(/2027-02-28 b\.json$/.test(r2.file), r2.file);
+  assert.ok(JSON.parse(fs.readFileSync(f.file, "utf8")).favorites["p:70"], "a cópia achada ficou intacta");
+  // desligado: só salva quando pedido
+  P.backupAuto = false; cfg.favorites = { "p:outro": 1 }; assert.ok(!bk.save().ok); assert.ok(bk.save(true).ok);
+  fs.rmSync(base, { recursive: true, force: true });
+});
 Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.stack); process.exit(1); });

@@ -221,7 +221,7 @@ function state() {
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, lvl: s.lvl, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
     prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, pbins: C.pbins, ppRunning, pmKeys,
-    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
+    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, backup: bkState(), update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
   };
 }
 // junta atualizações seguidas (análise dos sons, por exemplo) numa só: no máximo ~8 por segundo
@@ -575,22 +575,28 @@ ipcMain.handle("importFolder", async (e, target) => {
 // ---------- exportar e importar as configurações ----------
 // Vai: favoritos, atalhos, sons e volumes, o que a busca aprendeu e as preferências.
 // Fica de fora o que é só deste PC (arquivo de presets escolhido, posição da busca, método aprendido).
-const LOCAL_PREFS = ["presetFile", "searchClick", "layout", "applyMethod", "skipVersion", "keepShots"];
+const LOCAL_PREFS = ["presetFile", "searchClick", "layout", "applyMethod", "skipVersion", "keepShots", "backupDir"];
+function cfgPayload() {
+  const prefs = Object.assign({}, C.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
+  return { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, pbins: C.pbins };
+}
 ipcMain.handle("config:export", async () => {
   const r = await dialog.showSaveDialog(dash, { title: "Exportar configurações", defaultPath: path.join(app.getPath("documents"), "ForeverDeck - configurações.json"), filters: [{ name: "Configurações do ForeverDeck", extensions: ["json"] }] });
   if (r.canceled || !r.filePath) return { ok: false };
-  const prefs = Object.assign({}, C.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
-  const out = { foreverdeck: 1, version: app.getVersion(), at: new Date().toISOString(), prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, pbins: C.pbins };
-  try { fs.writeFileSync(r.filePath, JSON.stringify(out, null, 1)); return { ok: true }; } catch (e) { return { ok: false, error: "Não consegui salvar: " + e.message }; }
+  try { fs.writeFileSync(r.filePath, JSON.stringify(cfgPayload(), null, 1)); return { ok: true }; } catch (e) { return { ok: false, error: "Não consegui salvar: " + e.message }; }
 });
 ipcMain.handle("config:import", async () => {
   const r = await dialog.showOpenDialog(dash, { title: "Importar configurações", defaultPath: app.getPath("documents"), properties: ["openFile"], filters: [{ name: "Configurações do ForeverDeck", extensions: ["json"] }] });
   if (r.canceled || !r.filePaths[0]) return { ok: false };
-  let d; try { d = JSON.parse(fs.readFileSync(r.filePaths[0], "utf8")); } catch (e) { return { ok: false, error: "Esse arquivo não é de configurações do ForeverDeck." }; }
+  return importFile(r.filePaths[0]);
+});
+async function importFile(file) {
+  let d; try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { return { ok: false, error: "Esse arquivo não é de configurações do ForeverDeck." }; }
   if (!d || d.foreverdeck !== 1) return { ok: false, error: "Esse arquivo não é de configurações do ForeverDeck." };
   const how = await dialog.showMessageBox(dash, { type: "question", title: "Importar configurações", message: "Como você quer importar?", detail: "Juntar: mantém o que você já tem e acrescenta o do arquivo.\nSubstituir: fica igual ao arquivo.\nAs configurações atuais ficam salvas antes, por segurança.", buttons: ["Juntar", "Substituir", "Cancelar"], cancelId: 2, noLink: true });
   if (how.response === 2) return { ok: false };
   try { fs.writeFileSync(path.join(DATA, "config-antes-de-importar.json"), JSON.stringify(C)); } catch (e) {}
+  backupNow("antes de restaurar", true); // a cópia de hoje também guarda como estava antes
   const merge = how.response === 0, obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
   for (const k of ["favorites", "hidden", "uses", "learned", "slots", "keys", "items", "soundMeta"]) if (k !== "keys" || d.keys) C[k] = merge ? Object.assign({}, C[k], obj(d[k])) : Object.assign({}, obj(d[k]));
   const nb = cleanBins(d.sbins);
@@ -602,7 +608,78 @@ ipcMain.handle("config:import", async () => {
   if (Array.isArray(prefs.soundFolders)) C.prefs.soundFolders = (merge ? C.prefs.soundFolders.concat(prefs.soundFolders) : prefs.soundFolders).filter((f, i, a) => a.indexOf(f) === i && fs.existsSync(f));
   config.save(true); loadSounds(); push(); armKeys();
   const nFav = Object.keys(obj(d.favorites)).length, nSlot = Object.keys(obj(d.keys || d.slots)).length;
+  bkFound = null; push();
   return { ok: true, msg: "Importado: " + nFav + " favoritos e " + nSlot + " atalhos" };
+}
+
+// ---------- cópia automática das configurações ----------
+// Uma cópia por dia (só quando algo mudou) em Documentos › ForeverDeck › Cópias automáticas, ou na pasta que você escolher
+// (Google Drive, OneDrive, pendrive...). Ficam as 60 mais recentes. Só os arquivos de cópia que o próprio app criou
+// ("ForeverDeck AAAA-MM-DD.json") podem sair dessa pasta; nada mais é tocado. Sem áudio: só a lista do que você configurou.
+const BK = require("./lib/backup").create({ payload: () => cfgPayload(), prefs: () => C.prefs, def: path.join(app.getPath("documents"), "ForeverDeck", "Cópias automáticas") });
+let bkFound = null;
+const bkDir = () => BK.dir();
+function backupNow(why, force) { if (bkFound) return { ok: false, error: "Tem uma cópia para restaurar esperando: não salvo por cima dela." }; return BK.save(force); }
+function bkState() { return Object.assign(BK.state(), { found: bkFound }); }
+function bkStart() {
+  // PC novo (ou ForeverDeck reinstalado sem configuração): procura uma cópia e oferece restaurar, sem mexer em nada sozinho
+  if (config.fresh || !BK.has(cfgPayload())) bkFound = BK.findOld();
+  setTimeout(() => backupNow("início"), 60000);
+  setInterval(() => backupNow("a cada 10 minutos"), 10 * 60000);
+}
+ipcMain.handle("backup", async (e, what) => {
+  if (what === "now") { const r = backupNow("agora", true); push(); return r.ok ? { ok: true, msg: "Cópia salva" } : { ok: false, error: r.error || "Nada para copiar ainda." }; }
+  if (what === "open") { const d = bkDir(); try { fs.mkdirSync(d, { recursive: true }); } catch (x) {} shell.openPath(d); return { ok: true }; }
+  if (what === "dir") {
+    const r = await dialog.showOpenDialog(dash, { title: "Pasta das cópias automáticas", defaultPath: bkDir(), properties: ["openDirectory", "createDirectory"] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false };
+    C.prefs.backupDir = r.filePaths[0]; BK.reset(); config.save(true); const b = backupNow("pasta nova", true); push();
+    return { ok: true, msg: b.ok ? "As cópias vão para essa pasta agora" : b.error || "Pasta trocada" };
+  }
+  if (what === "dirdef") { C.prefs.backupDir = ""; BK.reset(); config.save(true); backupNow("pasta padrão", true); push(); return { ok: true, msg: "As cópias voltaram para Documentos › ForeverDeck" }; }
+  if (what === "restore") {
+    const r = await dialog.showOpenDialog(dash, { title: "Restaurar uma cópia", defaultPath: bkDir(), properties: ["openFile"], filters: [{ name: "Cópias do ForeverDeck", extensions: ["json"] }] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false };
+    return importFile(r.filePaths[0]);
+  }
+  if (what === "found") { if (!bkFound) return { ok: false }; return importFile(bkFound.file); }
+  if (what === "notnow") { if (bkFound) BK.keep(bkFound.file); bkFound = null; push(); return { ok: true }; }
+  return { ok: false };
+});
+
+// ---------- diagnóstico ----------
+// Um arquivo de texto com o que o ForeverDeck viu e fez por último, para mandar para quem ajuda.
+// Sem seus arquivos e sem dados pessoais: o nome de usuário do Windows e o nome do projeto saem do texto.
+ipcMain.handle("diag:make", async () => {
+  const os = require("os"), home = os.homedir(), user = (() => { try { return os.userInfo().username; } catch (e) { return ""; } })();
+  const proj = (bridge.info && bridge.info.project) || "";
+  const clean = (t) => { let x = String(t); if (home) x = x.split(home).join("%USERPROFILE%"); if (user && user.length > 2) x = x.split(user).join("<usuário>"); if (proj && proj.length > 2) x = x.split(proj).join("<projeto>"); return x; };
+  const L = [], add = (k, v) => L.push(k + ": " + (typeof v === "string" ? v : JSON.stringify(v)));
+  const pm = await helper.cmd("premiere").catch(() => null);
+  add("ForeverDeck", app.getVersion()); add("Windows", os.release() + " " + os.arch()); add("Memória", Math.round(os.totalmem() / 1073741824) + " GB");
+  add("Gerado em", new Date().toLocaleString("pt-BR"));
+  add("Painel no Premiere", bridge.connected ? "conectado" : "desconectado"); add("Premiere", (bridge.info && (bridge.info.premiere || bridge.info.version)) || "?");
+  add("Ajudante", helper.available ? "ok" : "não encontrado");
+  add("Janela do Premiere", pm && pm.found ? pm.w + "x" + pm.h + " em " + pm.x + "," + pm.y : "não achei");
+  try { add("Monitores", screen.getAllDisplays().map((d) => d.size.width + "x" + d.size.height + " escala " + Math.round(d.scaleFactor * 100) + "%")); } catch (e) {}
+  add("Atalhos do Premiere (Shift+3/5/7)", pmKeys);
+  add("Presets", lib.presets.length + " · pastas " + lib.folders.length + " · " + (lib.how || "") + (lib.error ? " · erro: " + lib.error : ""));
+  add("Efeitos e transições lidos", fxLib ? Object.keys(fxLib).filter((k) => Array.isArray(fxLib[k])).map((k) => k + " " + fxLib[k].length).join(", ") : "nenhum");
+  add("Sons", sfx.length + " · pastas " + C.prefs.soundFolders.length + " (" + C.prefs.soundFolders.filter((f) => fs.existsSync(f)).length + " existem)");
+  add("Teclas", Object.keys(C.keys || {}).length); add("Favoritos", Object.keys(C.favorites || {}).length);
+  const P = Object.assign({}, C.prefs); delete P.soundFolders; delete P.presetFile; delete P.backupDir; add("Preferências", P);
+  add("Atualização", updater.state); add("Cópias automáticas", Object.assign(bkState(), { found: !!bkFound }));
+  L.push("", "== Últimas aplicações ==");
+  for (const l of lastLog) L.push(new Date(l.at).toLocaleString("pt-BR") + " · " + (l.ok ? "OK" : "FALHOU") + " · " + l.msg + (l.ms ? " · " + (l.ms / 1000).toFixed(1).replace(".", ",") + " s" : ""));
+  L.push("", "== Passos das últimas falhas ==");
+  const sd = path.join(DATA, "diagnostico");
+  let dirs = []; try { dirs = fs.readdirSync(sd).filter((f) => fs.statSync(path.join(sd, f)).isDirectory()).sort().reverse().slice(0, 8); } catch (e) {}
+  for (const d of dirs) { try { L.push("-- " + d, fs.readFileSync(path.join(sd, d, "passos.json"), "utf8").slice(0, 20000)); } catch (e) {} }
+  const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace("T", " ").replace(":", "h");
+  const r = await dialog.showSaveDialog(dash, { title: "Salvar diagnóstico", defaultPath: path.join(app.getPath("desktop"), "ForeverDeck diagnóstico " + stamp + ".txt"), filters: [{ name: "Texto", extensions: ["txt"] }] });
+  if (r.canceled || !r.filePath) return { ok: false };
+  try { fs.writeFileSync(r.filePath, clean(L.join("\r\n"))); shell.showItemInFolder(r.filePath); return { ok: true, msg: "Diagnóstico salvo. Mande esse arquivo para quem te ajuda." }; }
+  catch (e) { return { ok: false, error: "Não consegui salvar: " + e.message }; }
 });
 // ---------- trazer favoritos e atalhos do Preset Pilot (só lê o arquivo dele, nunca altera) ----------
 const PP_FILE = path.join(app.getPath("appData"), "com.cygnusfx.presetpilot", "settings.json");
@@ -845,9 +922,10 @@ app.whenReady().then(() => {
   }
   createTray();
   armKeys(); checkPP(); setInterval(checkPP, 30000);
+  bkStart();
   updater.start();
   // escondido só quando abre junto com o Windows; instalar, atualizar ou abrir pelo atalho sempre mostra a janela
   const hidden = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin;
   if (!hidden) showDash();
 });
-app.on("will-quit", () => { helper.stop(); config.save(true); });
+app.on("will-quit", () => { helper.stop(); config.save(true); try { backupNow("ao fechar"); } catch (e) {} });
