@@ -759,9 +759,10 @@ static class Macro {
         for (int y = 0; y < h; y += 2) for (int x = 0; x < w; x += 2) { int i = y * st + x * 3; bg += (p[i] + p[i + 1] + p[i + 2]) / 3; cnt++; }
         return cnt > 0 ? (int)(bg / cnt) : 40;
     }
-    // largura do texto digitado na busca: o maior grupo de letras (a lupa e o "x" de limpar ficam separados)
+    // largura do texto digitado na busca: o maior grupo de letras (a lupa e o "x" de limpar ficam separados).
+    // Só o meio do campo: a borda azul do campo em foco (em cima e embaixo) não entra na conta.
     static int FieldTextW(byte[] p, int st, int w, int h, double sc) {
-        var s = Segs(p, st, w, 0, h - 1, Bgv(p, st, w, h) + 70);
+        var s = Segs(p, st, w, h / 4, Math.Max(h / 4, h * 3 / 4), Bgv(p, st, w, h) + 70);
         int gap = (int)Math.Round(7 * sc), best = 0, a = -1, e = -1;
         foreach (var g in s) {
             if (a >= 0 && g[0] - e - 1 <= gap) e = g[1];
