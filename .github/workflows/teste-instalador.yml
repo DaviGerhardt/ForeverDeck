@@ -16,6 +16,12 @@ jobs:
       - name: Montar o ForeverDeck
         shell: pwsh
         run: ./release/build-release.ps1
+      - name: Versao do Inno Setup
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          "ISCC: $iscc"; if ($iscc) { (Get-Item $iscc).VersionInfo.ProductVersion; & $iscc /? 2>&1 | Select-Object -First 3 }
       - name: Montar o instalador (.exe)
         shell: pwsh
         run: ./release/build-setup.ps1
