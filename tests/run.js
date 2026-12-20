@@ -283,9 +283,15 @@ pr.push((async () => {
 pr.push((async () => {
   // transição arrastada e solta num corte: última linha da busca, confere qual entrou, desfaz se for outra
   const tl = { ok: true, ms: 300, steps: [], fx: [630, 84, 919, 620], ec: [12, 84, 625, 622], syo: 52, tl: [58, 631, 1846, 1006] };
-  const mk = (scn) => { const r = fakeRun({ macro: () => tl }); const call0 = r.ap.bridge.call; r.ap.bridge.call = async function (fn) {
+  const mk = (scn) => { const r = fakeRun({ macro: (a) => Object.assign({}, tl, { batem: scn.batem || 1 }) }); const call0 = r.ap.bridge.call; r.ap.bridge.call = async function (fn) {
     if (fn === "fd_tr0") return { ok: true, n: 1, can: scn.can !== false };
-    if (fn === "fd_tr1") return { ok: true, fps: 60, list: scn.list };
+    if (fn === "fd_tr1") {
+      // depois do Ctrl+Z do app, a transição sai; na tentativa seguinte (nth), entra a da lista daquela tentativa
+      const ms = r.sent.filter((x) => x.c === "macro"), lastM = r.sent.lastIndexOf(ms[ms.length - 1]);
+      if (r.sent.slice(lastM).some((x) => x.c === "keys" && x.a.combo === "ctrl+z")) return { ok: true, fps: 60, list: [] };
+      const nth = (ms[ms.length - 1].a.nth) || 0;
+      return { ok: true, fps: 60, list: scn.tries ? scn.tries[nth] : scn.list };
+    }
     if (fn === "fd_trFrames") { scn.framesCall = arguments[1]; return { ok: true, exact: true }; }
     return call0.apply(this, arguments); }; return r; };
   const tr = { id: "t:v:Cross Dissolve", name: "Cross Dissolve", audio: false };
@@ -298,6 +304,12 @@ pr.push((async () => {
   const s2 = { list: [{ name: "Dip to Black", start: 10, end: 11, audio: false, track: 0 }] }, r2 = mk(s2);
   await assert.rejects(r2.ap.apply(tr, lib, { at: { x: 700, y: 800 }, tr: { name: "Cross Dissolve" } }), /desfiz/);
   assert.ok(r2.sent.some((x) => x.c === "keys" && x.a.combo === "ctrl+z"));
+  assert.strictEqual(r2.sent.filter((x) => x.c === "macro").length, 1, "uma linha só: não tenta outra");
+  // duas linhas com o mesmo nome: a 1ª era outra (desfaz), a 2ª é a certa
+  const s4 = { batem: 2, tries: [[{ name: "Dip to Black", start: 10, end: 11, audio: false, track: 0 }], [{ name: "Cross Dissolve", start: 10, end: 10.5, audio: false, track: 0 }]] }, r4 = mk(s4);
+  const res4 = await r4.ap.apply(tr, lib, { at: { x: 700, y: 800 }, tr: { name: "Cross Dissolve" } });
+  const m4 = r4.sent.filter((x) => x.c === "macro");
+  assert.ok(res4.ok); assert.strictEqual(m4.length, 2); assert.strictEqual(m4[0].a.nth, 0); assert.strictEqual(m4[1].a.nth, 1);
   // Premiere sem como conferir: não aplica
   const r3 = mk({ can: false, list: [] });
   await assert.rejects(r3.ap.apply(tr, lib, { at: { x: 700, y: 800 }, tr: { name: "Cross Dissolve" } }), /conferir/);

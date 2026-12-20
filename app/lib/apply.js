@@ -120,9 +120,11 @@ class Applier {
       // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
       // aplica e no fim devolve a seleção inteira
       const multi = tgt && tgt.count > 1;
-      const one = async (base, i) => {
-        const m = await this.helper.cmd("macro", Object.assign({}, args), 9000);
-        step("macro" + (multi ? " " + (i + 1) : ""), { ok: m.ok, ms: m.ms, passos: m.steps, recal: !!m.recal, etapa: m.stage, linhas: m.bands, texto: m.textPx, de: m.from, para: m.to });
+      let lastM = null;
+      const one = async (base, i, more) => {
+        const m = await this.helper.cmd("macro", Object.assign({}, args, more || {}), 9000);
+        lastM = m;
+        step("macro" + (multi ? " " + (i + 1) : "") + (more && more.nth ? " tentativa " + (more.nth + 1) : ""), { ok: m.ok, ms: m.ms, passos: m.steps, recal: !!m.recal, etapa: m.stage, linhas: m.bands, texto: m.textPx, de: m.from, para: m.to, batem: m.batem });
         if (m.fx) {
           P.layout = { win: pm.w + "x" + pm.h, fx: m.fx, ec: m.ec || L.ec || null, tl: m.tl || L.tl || null };
           if (m.syo) P.searchClick = { x: args.sxo, y: m.syo };
@@ -146,6 +148,16 @@ class Applier {
         }
         return true;
       };
+      const undoMine = async (check) => {
+        await this.helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd }).catch(() => {});
+        await sleep(120);
+        await this.helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd }).catch(() => {});
+        for (let k = 0; k < 8; k++) { await sleep(k ? 90 : 60); const r = await this.bridge.call(check, []).catch(() => null); if (r && r.ok && Array.isArray(r.list) && !r.list.length) return true; }
+        return false;
+      };
+      // várias linhas com o mesmo nome no painel Effects (pastas próprias, plugins com nomes iguais):
+      // tenta uma, confere pelo nome o que entrou e, se for outro, desfaz e tenta a próxima (até 3)
+      const MAXTRY = 3;
       if (multi) {
         result.starts = [];
         let fails = 0, ran = 0, done = new Set(), starts0 = null;
@@ -200,23 +212,27 @@ class Applier {
         result.start = tgt.start;
         result.hist = (done.size ? 1 : 0) + ran; // passos no histórico: 1 pelo jeito rápido + 1 por clipe do jeito seguro
       } else if (at && opts.tr) {
-        await one(null, 0);
-        // qual transição entrou (e em qual corte); se for outra, desfaz na hora
+        // qual transição entrou (e em qual corte); se for outra, desfaz e tenta a próxima linha com o mesmo nome
         let list = null, fps = 0;
-        for (let k = 0; k < 14; k++) {
-          await sleep(k ? 90 : 40);
-          const r = await this.bridge.call("fd_tr1", []).catch(() => null);
-          if (r && r.ok && Array.isArray(r.list)) { list = r.list; fps = r.fps || 0; if (list.length) break; }
-        }
-        step("conferência", { entraram: list ? list.map((x) => x.name) : null });
-        result.drop = true;
-        const want = lower(opts.tr.name), bad = (list || []).filter((x) => lower(x.name) !== want);
-        if (bad.length) {
-          await this.helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd }).catch(() => {});
-          await sleep(120);
-          await this.helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd }).catch(() => {});
+        const want = lower(opts.tr.name);
+        for (let n = 0; ; n++) {
+          await one(null, 0, { nth: n });
+          list = null;
+          for (let k = 0; k < 14; k++) {
+            await sleep(k ? 90 : 40);
+            const r = await this.bridge.call("fd_tr1", []).catch(() => null);
+            if (r && r.ok && Array.isArray(r.list)) { list = r.list; fps = r.fps || 0; if (list.length) break; }
+          }
+          step("conferência", { entraram: list ? list.map((x) => x.name) : null, tentativa: n + 1 });
+          result.drop = true;
+          const bad = (list || []).filter((x) => lower(x.name) !== want);
+          if (!bad.length) break;
           keep = true;
-          throw new Error("Entrou outra transição (" + bad[0].name + "), então desfiz. Nada mudou. Use a tecla ou Aplicar agora.");
+          const back = await undoMine("fd_tr1");
+          const hits = (lastM && +lastM.batem) || 1;
+          if (!back) throw new Error("Entrou outra transição (" + bad[0].name + ") e tentei desfazer, mas não consegui confirmar. Confira no Premiere (Ctrl+Z).");
+          if (n + 1 >= Math.min(hits, MAXTRY)) throw new Error("Entrou outra transição (" + bad[0].name + "), então desfiz. Nada mudou." + (hits > 1 ? " Tentei " + Math.min(hits, MAXTRY) + " linhas com esse nome." : "") + " Use a tecla ou Aplicar agora.");
+          await sleep(150);
         }
         if (!list || !list.length) {
           keep = true; result.unchanged = true;
@@ -233,30 +249,33 @@ class Applier {
           } else if (fr > 0) result.frames = fr;
         }
       } else if (at) {
-        await one(null, 0);
         // quais clipes mudaram (o do ponto, ou todos os selecionados se soltou num selecionado)
         let list = null;
-        for (let k = 0; k < 14; k++) {
-          await sleep(k ? 90 : 40);
-          const r = await this.bridge.call("fd_drop1", []).catch(() => null);
-          if (r && r.ok && Array.isArray(r.list)) { list = r.list; if (list.length) break; }
+        const wantFx = opts.fx ? lower(opts.fx.name) : "";
+        for (let n = 0; ; n++) {
+          await one(null, 0, opts.fx ? { nth: n } : null);
+          list = null;
+          for (let k = 0; k < 14; k++) {
+            await sleep(k ? 90 : 40);
+            const r = await this.bridge.call("fd_drop1", []).catch(() => null);
+            if (r && r.ok && Array.isArray(r.list)) { list = r.list; if (list.length) break; }
+          }
+          step("conferência", { mudaram: list ? list.length : null, tentativa: n + 1 });
+          if (!opts.fx || !list || !list.length) break;
+          const wrong = list.filter((c) => Array.isArray(c.fx) && !c.fx.some((x) => lower(x) === wantFx));
+          if (!(wrong.length && wrong.length === list.length)) break;
+          keep = true;
+          const nm = wrong[0].fx[wrong[0].fx.length - 1] || "?", back = await undoMine("fd_drop1");
+          const hits = (lastM && +lastM.batem) || 1;
+          if (!back) throw new Error("Entrou outro efeito (" + nm + ") e tentei desfazer, mas não consegui confirmar. Confira no Premiere (Ctrl+Z).");
+          if (n + 1 >= Math.min(hits, MAXTRY)) throw new Error("Entrou outro efeito (" + nm + "), então desfiz. Nada mudou." + (hits > 1 ? " Tentei " + Math.min(hits, MAXTRY) + " linhas com esse nome." : "") + " Use a tecla ou Aplicar agora.");
+          await sleep(150);
         }
-        step("conferência", { mudaram: list ? list.length : null });
         result.drop = true;
         if (!list || !list.length) {
           keep = true; result.unchanged = true;
           result.warn = "Não deu para confirmar que o preset entrou. Confira no Premiere antes de soltar de novo.";
         } else {
-          if (opts.fx) {
-            const want = lower(opts.fx.name), wrong = list.filter((c) => Array.isArray(c.fx) && !c.fx.some((n) => lower(n) === want));
-            if (wrong.length && wrong.length === list.length) {
-              await this.helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd }).catch(() => {});
-              await sleep(120);
-              await this.helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd }).catch(() => {});
-              keep = true;
-              throw new Error("Entrou outro efeito (" + (wrong[0].fx[wrong[0].fx.length - 1] || "?") + "), então desfiz. Nada mudou. Use a tecla ou Aplicar agora.");
-            }
-          }
           const vis = list.filter((c) => !c.audio), use = vis.length ? vis : list;
           result.target = { name: use[0].name, count: use.length, track: use[0].track };
           result.starts = use.map((c) => c.start).filter((t, i, a) => a.indexOf(t) === i).sort((x, y) => x - y);

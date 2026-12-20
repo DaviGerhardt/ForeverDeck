@@ -497,7 +497,7 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 }
 
 /* arrastar preset: a linha fica clarinha enquanto o preset vai junto com o mouse */
-.row.dragging{opacity:.45}
+.row.dragging,.srow.dragging,.tile.dragging{opacity:.45}
 body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none}
 .pbins{margin:2px 0 8px}
 .pbar{margin-top:2px}

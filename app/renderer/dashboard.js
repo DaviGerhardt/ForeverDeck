@@ -262,6 +262,8 @@ function sndDir() {
 }
 const PCFOLD = "M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z";
 const baseName = (f) => String(f).split(/[\\/]/).filter(Boolean).pop() || f;
+// vários sons selecionados (e este é um deles): arrastam juntos pelo Windows. Um som só: arrastar do próprio app
+function sndMulti(p) { return !!(ui.msel && ui.msel.has(p) && ui.msel.size > 1); }
 function sndTrim(s) { return FD.trimOf(s, S.soundMeta[s.path], S.prefs); }
 const isFav = (s) => S.favorites[s.id] != null;
 // favoritos primeiro, depois os mais usados, depois em ordem de nome
@@ -309,7 +311,7 @@ function sndEditor(s, n) {
 }
 function sndRow(s, i) {
   const on = ui.ssel === s.path, t = sndTrim(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
-  return '<div class="srow' + (ui.anim && i < 24 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 24) * 18 + 'ms">' +
+  return '<div class="srow' + (ui.anim && i < 24 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="' + sndMulti(s.path) + '" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 24) * 18 + 'ms">' +
     sndPlayBtn(s, "pl", 14) +
     '<span class="nm"><b>' + E(s.name) + "</b><small>" + E((ui.sq || ui.sfilter ? (s.folder.join(" › ") || baseName(s.root)) + " · " : "") + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : s.file)) + "</small></span>" +
     sndWave(s, 96, false) + starBtn(s) +
@@ -333,7 +335,7 @@ function sndList(L) {
 }
 function sndTile(s, i) {
   const on = ui.ssel === s.path, fav = isFav(s), big = sZoom() > 200;
-  return '<div class="tile' + (ui.anim && i < 40 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 40) * 14 + 'ms">' +
+  return '<div class="tile' + (ui.anim && i < 40 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="' + sndMulti(s.path) + '" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 40) * 14 + 'ms">' +
     '<div class="tw">' + sndWave(s, big ? 90 : 56, false) + sndPlayBtn(s, "pl tpl", 12) + (fav ? '<span class="tfav">' + FD.svg(FD.icon.star, 11) + "</span>" : "") + "</div>" +
     '<span class="tn"><b title="' + E(s.name) + '">' + E(s.name) + "</b><small>" + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</small></span></div>";
 }
@@ -1146,6 +1148,7 @@ document.addEventListener("dragstart", (e) => {
   const r = e.target.closest("[data-dragfile]"); if (!r) return;
   e.preventDefault();
   const paths = dragSet(r.dataset.dragfile);
+  if (paths.length < 2) return; // um som só: vai pelo arrastar do app (abaixo)
   // enquanto arrasta, as pastas do ForeverDeck aparecem embaixo para soltar (para o Premiere, nada muda)
   ui.drag = { paths, at: Date.now() }; renderDock();
   window.fd.drag(r.dataset.dragfile, paths.filter((p) => p !== r.dataset.dragfile));
@@ -1205,6 +1208,79 @@ function renderDock() {
     '<span class="dchip add" data-dockbin="+">' + FD.svg("M12 5v14M5 12h14", 14) + "Nova pasta</span>";
   void el.offsetWidth; el.classList.add("show");
 }
+
+// Arrastar UM som: o app leva a etiqueta (a onda já cortada, o nome e a duração) e, solto na timeline do Premiere,
+// o som entra já cortado (pelo Source Monitor, com o início e o fim marcados). Numa pasta do ForeverDeck: entra nela.
+// Dentro de uma pasta: soltar em cima de outro som muda a ordem.
+async function sndGhost(s) {
+  const t = sndTrim(s), dur = s.durMs || 0, a = Math.max(0, t.start || 0), b = t.end > a ? t.end : dur;
+  let d = "", n = 0;
+  try {
+    const w = FD.waveReady(s.path, 160) || (await Promise.race([FD.wave(s.path, 160), new Promise((r) => setTimeout(() => r(null), 250))]));
+    if (w && w.bars && w.dur) {
+      const i0 = Math.floor((a / w.dur) * w.bars.length), i1 = Math.max(i0 + 2, Math.ceil(((b || w.dur) / w.dur) * w.bars.length));
+      const bars = w.bars.slice(i0, i1), mx = Math.max(0.05, ...bars);
+      n = bars.length; d = FD.wavePath(bars.map((v) => v / mx));
+    }
+  } catch (x) {}
+  const len = (b || dur) - a;
+  return { wave: d, n, dur: len > 0 ? (len / 1000).toFixed(1).replace(".", ",") + " s" : "" };
+}
+document.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || ui.tab !== "sons" || ui.sdrag || ui.pdrag) return;
+  const r = e.target.closest("#main [data-dragfile]"); if (!r || e.target.closest("button,input,[data-wave],.hd,.fh")) return;
+  const file = r.dataset.dragfile; if (sndMulti(file)) return; // vários: arrastar do Windows
+  const s = soundByPath(file); if (!s) return;
+  const x0 = e.clientX, y0 = e.clientY, pid = e.pointerId; let on = false, ins = null, gh = null;
+  const out = (ev) => ev.clientX < 0 || ev.clientY < 0 || ev.clientX >= innerWidth || ev.clientY >= innerHeight;
+  const spot = (ev) => { if (out(ev)) return null; const el = document.elementFromPoint(ev.clientX, ev.clientY); return el && el.closest("[data-sbin],[data-dockbin]"); };
+  const insAt = (ev) => {
+    if (!ui.sdir || !ui.sdir.bin || out(ev)) return null;
+    const el = document.elementFromPoint(ev.clientX, ev.clientY), x = el && el.closest("#main .srow,#main .tile");
+    if (!x || x.dataset.ssel === file) return null;
+    const bb = x.getBoundingClientRect(), tile = x.classList.contains("tile");
+    return { el: x, path: x.dataset.ssel, after: tile ? ev.clientX > bb.left + bb.width / 2 : ev.clientY > bb.top + bb.height / 2 };
+  };
+  const mark = (t) => { const k = t ? t.dataset.sbin || t.dataset.dockbin : null; if (ui.binDrop === k) return; ui.binDrop = k; document.querySelectorAll(".drop").forEach((x) => x.classList.remove("drop")); if (t) t.classList.add("drop"); };
+  const move = (ev) => {
+    if (!on) {
+      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 10) return;
+      on = true; holdOn(); ui.sdrag = true; ui.drag = { paths: [file], at: Date.now(), own: true }; if (ui.cm) closeCm();
+      try { r.setPointerCapture(pid); } catch (x) {}
+      r.classList.add("dragging"); document.body.classList.add("pdragging"); renderDock();
+      const sx = ev.screenX, sy = ev.screenY;
+      gh = sndGhost(s).then((g) => { if (on) window.fd.pghost("start", s.name, sx, sy, g); });
+    }
+    if (gh) gh.then(() => { if (on) window.fd.pghost("move", "", ev.screenX, ev.screenY); });
+    const t = spot(ev); mark(t); sndInsMark(t ? null : insAt(ev));
+  };
+  const stop = () => { document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", up, true); document.removeEventListener("pointercancel", cancel, true); r.removeEventListener("lostpointercapture", cancel); document.removeEventListener("keydown", esc, true); };
+  const finish = () => { on = false; ui.sdrag = false; ui.drag = null; ui.pdragJust = Date.now(); holdOff(); mark(null); sndInsMark(null); r.classList.remove("dragging"); document.body.classList.remove("pdragging"); renderDock(); window.fd.pghost("end"); };
+  const cancel = () => { const was = on; stop(); if (was) finish(); };
+  const esc = (ev) => { if (ev.key === "Escape" && on) { ev.preventDefault(); ev.stopPropagation(); cancel(); } };
+  const up = async (ev) => {
+    stop(); if (!on) return;
+    const t = spot(ev), outside = out(ev), at = t ? null : insAt(ev);
+    finish();
+    if (t) {
+      const id = t.dataset.sbin || t.dataset.dockbin;
+      if (id === "+") { ui.binNew = true; ui.binNewPaths = [file]; if (ui.tab === "sons") ui.sdir = null; render(true); requestAnimationFrame(() => { const i = $("binin"); if (i) i.focus(); }); return; }
+      putInBin(id, [file]); return;
+    }
+    if (at) {
+      const b = binById(ui.sdir.bin); if (!b) return;
+      const rest = b.paths.filter((p) => p !== file); let i = rest.indexOf(at.path); if (i < 0) return; if (at.after) i++;
+      if (b.paths.indexOf(file) >= 0) rest.splice(i, 0, file);
+      saveBins(sbins().map((y) => (y.id === b.id ? { id: y.id, name: y.name, paths: rest } : y))); return;
+    }
+    if (!outside) return;
+    toast("Pondo o som na timeline…");
+    const res = await window.fd.sdrop(file, ev.screenX, ev.screenY);
+    toast(res.ok ? res.msg : res.error, !res.ok);
+  };
+  document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", up, true); document.addEventListener("pointercancel", cancel, true); r.addEventListener("lostpointercapture", cancel);
+  document.addEventListener("keydown", esc, true);
+});
 
 // arrastar um preset da Biblioteca: numa pasta (aqui dentro) ou, fora da janela, num clipe da timeline do Premiere.
 // Soltou num clipe selecionado: o Premiere aplica em todos os selecionados. Soltou em outro: só nele.
