@@ -36,6 +36,17 @@ function visibleRows(lib, q) {
   return rows;
 }
 
+// diagnóstico: guarda só as últimas `keep` pastas de aplicação (as mais velhas saem). Só pastas com nome de data
+// criadas aqui dentro (2026-12-20T10-30-00-000Z); nenhum outro arquivo é tocado.
+function pruneShots(dir, keep) {
+  try {
+    const old = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/.test(d.name)).map((d) => d.name).sort();
+    for (const n of old.slice(0, Math.max(0, old.length - keep))) {
+      const p = path.join(dir, n);
+      try { for (const f of fs.readdirSync(p)) if (f === "passos.json" || f === "tela.png") fs.unlinkSync(path.join(p, f)); fs.rmdirSync(p); } catch (e) {} // só sai se ficou vazia
+    }
+  } catch (e) {}
+}
 class Applier {
   constructor({ helper, bridge, config, screen, shotsDir, log }) {
     Object.assign(this, { helper, bridge, config, screen, shotsDir, log: log || (() => {}) });
@@ -89,6 +100,8 @@ class Applier {
           step("foto antes", { clipes: d0.n });
         }
       }
+      // arrastado com som junto: o arquivo do som já fica pronto no projeto antes de soltar (depois só entra na timeline)
+      if (at && opts.preload) { await opts.preload().catch(() => {}); step("som pronto"); }
       const fo = await this.helper.cmd("focus", { hwnd: pm.hwnd }).catch(() => null);
       if (!fo) throw new Error("Não consegui trazer o Premiere para a frente. Clique nele e tente de novo.");
       const rows = opts.tr ? [] : visibleRows(lib, preset.name);
@@ -99,7 +112,7 @@ class Applier {
       const args = { hwnd: pm.hwnd, name: preset.name, idx, minText: Math.max(10, Math.min(60, preset.name.length * 3)), sc,
         mode: mode === "auto" ? "ec" : "pt", tx: at ? at.x : cursor.x, ty: at ? at.y : cursor.y, inTl: at ? 1 : 0,
         // transição: a linha dela vem depois de 2 pastas (Video Transitions › Dissolve › Cross Dissolve); espera as 3 aparecerem
-        minRows: opts.tr ? 3 : 2, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
+        minRows: opts.tr ? 3 : 2, exactRows: opts.tr ? 3 : 0, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
       if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
       // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
       // aplica e no fim devolve a seleção inteira
@@ -115,6 +128,8 @@ class Applier {
         }
         if (!m.ok) { keep = true; if (m.stage === "ec" || m.stage === "fx") { P.layout = null; this.config.save(); } throw new Error((multi && i ? "Apliquei em " + i + " de " + tgt.count + " clipes e parei: " : "") + (m.error || "Não consegui aplicar.")); }
         if (m.warn) result.warn = m.warn;
+        // som preparado: entra logo depois de soltar o preset, sem esperar a conferência do clipe
+        if (opts.early && !multi && !at) { await opts.early(); step("som"); }
         if (base) {
           // confere o clipe assim que o Premiere registrar (sem esperar à toa)
           let now = null, changed = false;
@@ -255,9 +270,10 @@ class Applier {
       if (keep || this.prefs().keepShots) {
         try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "passos.json"), JSON.stringify({ preset: preset.name, ok, steps }, null, 2)); } catch (e) {}
         try { const pm = await this.helper.cmd("premiere"); if (pm.found) await this.helper.cmd("shot", { x: pm.x, y: pm.y, w: pm.w, h: pm.h, file: path.join(dir, "tela.png") }, 8000); } catch (e) {}
+        pruneShots(this.shotsDir, 20);
       }
     }
   }
 }
 
-module.exports = { Applier, visibleRows };
+module.exports = { Applier, visibleRows, pruneShots };

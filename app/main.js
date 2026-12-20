@@ -296,13 +296,17 @@ async function run(id, opts) {
         if (!r || !r.ok) throw new Error("Não apliquei nada: " + ((r && r.err) || "não consegui preparar o som."));
         prepared = true;
       } : null;
-      const res = await applier.apply(p, lib, { method: opts.method, prepare, at: opts.at });
+      // o som entra logo depois do preset (sem esperar a conferência); arrastado, o arquivo fica pronto antes
+      let put = null;
+      const early = sa ? async () => { if (prepared) put = await bridge.call("fd_soundPut", [sa.db]).catch((e) => ({ ok: false, err: e.message })); } : null;
+      const preload = sa ? () => bridge.call("fd_soundItem", [snd.path]) : null;
+      const res = await applier.apply(p, lib, { method: opts.method, prepare, at: opts.at, early, preload });
       add(res.unsure ? -1 : res.unchanged ? 0 : res.hist != null ? res.hist : (res.target && res.target.count) || 1);
       msg = p.name + " aplicado em " + (res.target ? res.target.name + (res.target.count > 1 ? " e mais " + (res.target.count - 1) : "") : "clipe sob o mouse");
       if (res.warn) msg += " · " + res.warn;
       if (snd) {
         let r = null;
-        if (prepared) r = await bridge.call("fd_soundPut", [sa.db]);
+        if (prepared) r = put || await bridge.call("fd_soundPut", [sa.db]);
         else if (res.drop) {
           // solto num clipe: o som vai no começo dele (sem saber o clipe, não põe som)
           const at0 = res.starts && res.starts.length ? res.starts[0] : null;
@@ -335,11 +339,8 @@ async function run(id, opts) {
     } else if (/^t:[va]:/.test(id) && opts.at) {
       // transição arrastada e solta num corte: o próprio Premiere põe (do painel Effects), e o app confere qual entrou
       if (pmKeys.known && !pmKeys.ok) { const bad = pmKeys.rows.filter((r) => !r.ok).map((r) => r.combo).join(", "); throw new Error("Não apliquei nada: o atalho " + bad + " do Premiere não está no padrão. Veja em Primeiros passos › Atalhos do Premiere."); }
-      const name = id.slice(4), k = name.toLowerCase(), fr = (C.items[id] && +C.items[id].frames) || 0;
-      const names = lib.presets.map((p) => p.name).concat(fxLib ? [].concat(fxLib.videoEffects || [], fxLib.audioEffects || [], fxLib.videoTransitions || [], fxLib.audioTransitions || []) : []);
-      const hits = names.filter((n) => String(n).toLowerCase().includes(k)).length;
-      if (!hits) throw new Error("Não apliquei: ainda não sei as transições do seu Premiere. Abra o painel do ForeverDeck no Premiere e tente de novo.");
-      if (hits !== 1) throw new Error("Não apliquei: “" + name + "” aparece em mais de um item na busca do painel Effects, então não dá para achar a linha certa. Use a tecla ou Aplicar agora.");
+      const name = id.slice(4), fr = (C.items[id] && +C.items[id].frames) || 0;
+      // a linha certa é conferida na própria busca do painel Effects (exatamente as 3 linhas da transição), e o que entrou é conferido depois
       const res = await applier.apply({ id, name, audio: id[2] === "a" }, lib, { at: opts.at, tr: { name, frames: fr } });
       add(res.unchanged ? 0 : res.hist || 1);
       msg = name + (res.frames ? " (" + res.frames + " frames)" : "") + (res.target ? " no corte da " + res.target.track : "");
@@ -766,6 +767,11 @@ helper.on("dead", () => { if (!helper.stopped && Object.keys(C.keys).length) set
 helper.on("event", async (m) => {
   const combo = K.fromVk(m.vk, m.mods);
   if (m.ev === "pass") { keyLog(combo + " passou para o Premiere: " + m.why); return; }
+  if (m.ev === "group") {
+    keyLog("Ctrl+Z junto: " + m.what + " (" + m.why + ")");
+    if (m.what === "cancel") note({ ok: true, at: Date.now(), msg: "O próximo Ctrl+Z vai desfazer um passo por vez (" + m.why + " antes dele)." });
+    return;
+  }
   if (m.ev !== "hotkey") return;
   const id = C.keys[combo];
   keyLog(combo + " -> " + (id || "nada"));

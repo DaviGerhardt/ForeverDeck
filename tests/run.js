@@ -256,6 +256,31 @@ pr.push((async () => {
   n++;
 })());
 pr.push((async () => {
+  // som junto: entra logo depois da macro, ANTES da conferência do clipe; arrastado, o arquivo fica pronto antes da macro
+  const order = [], r = fakeRun({ changes: true });
+  const h0 = r.ap.helper.cmd; r.ap.helper.cmd = async (c, a) => { if (c === "macro") order.push("macro"); return h0(c, a); };
+  const b0 = r.ap.bridge.call; r.ap.bridge.call = async function (fn) { if (fn === "fd_comps") order.push("confere"); return b0.apply(this, arguments); };
+  await r.ap.apply(preset, lib, { prepare: async () => order.push("prepara"), early: async () => order.push("som") });
+  assert.deepStrictEqual(order.slice(0, 4), ["prepara", "macro", "som", "confere"]);
+  const o2 = [], r2 = fakeRun({ macro: () => ({ ok: true, ms: 300, steps: [], fx: [630, 84, 919, 620], ec: [12, 84, 625, 622], syo: 52, tl: [58, 631, 1846, 1006] }) });
+  const h2 = r2.ap.helper.cmd; r2.ap.helper.cmd = async (c, a) => { if (c === "macro") o2.push("macro"); return h2(c, a); };
+  const c2 = r2.ap.bridge.call; r2.ap.bridge.call = async function (fn) { if (fn === "fd_drop0") return { ok: true, n: 1 }; if (fn === "fd_drop1") return { ok: true, list: [{ name: "c", start: 2, audio: false, track: "V1" }] }; return c2.apply(this, arguments); };
+  await r2.ap.apply(preset, lib, { at: { x: 700, y: 800 }, preload: async () => o2.push("arquivo"), early: async () => o2.push("som cedo") });
+  assert.deepStrictEqual(o2, ["arquivo", "macro"], "arrastado: arquivo antes, som só depois de saber o clipe");
+  // diagnóstico: só as 20 últimas pastas; outras coisas da pasta ficam
+  const { pruneShots } = require("../app/lib/apply");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "fd-prune-"));
+  for (let i = 0; i < 25; i++) { const f = path.join(d, "2026-12-20T10-00-" + String(i).padStart(2, "0") + "-000Z"); fs.mkdirSync(f); fs.writeFileSync(path.join(f, "passos.json"), "{}"); fs.writeFileSync(path.join(f, "tela.png"), "x"); }
+  fs.writeFileSync(path.join(d, "teclas.log"), "x"); fs.mkdirSync(path.join(d, "minha pasta"));
+  const k = path.join(d, "2026-12-20T10-00-00-000Z"); fs.writeFileSync(path.join(k, "outro.txt"), "x");
+  pruneShots(d, 20);
+  const left = fs.readdirSync(d).sort();
+  assert.ok(left.includes("teclas.log") && left.includes("minha pasta") && fs.existsSync(path.join(k, "outro.txt")), "só apaga o que o app criou");
+  assert.strictEqual(left.filter((x) => /Z$/.test(x)).length, 21); // 20 + a que tinha outro arquivo dentro
+  console.log("ok - som logo depois do preset; arrastado, arquivo antes; diagnóstico com só as últimas 20");
+  n++;
+})());
+pr.push((async () => {
   // transição arrastada e solta num corte: última linha da busca, confere qual entrou, desfaz se for outra
   const tl = { ok: true, ms: 300, steps: [], fx: [630, 84, 919, 620], ec: [12, 84, 625, 622], syo: 52, tl: [58, 631, 1846, 1006] };
   const mk = (scn) => { const r = fakeRun({ macro: () => tl }); const call0 = r.ap.bridge.call; r.ap.bridge.call = async function (fn) {
@@ -277,6 +302,7 @@ pr.push((async () => {
   const r3 = mk({ can: false, list: [] });
   await assert.rejects(r3.ap.apply(tr, lib, { at: { x: 700, y: 800 }, tr: { name: "Cross Dissolve" } }), /conferir/);
   assert.ok(!r3.sent.some((x) => x.c === "macro"));
+  assert.strictEqual(m.a.minRows, 3); assert.strictEqual(m.a.exactRows, 3);
   console.log("ok - soltar transição num corte: última linha, conferida, outra é desfeita");
   n++;
 })());

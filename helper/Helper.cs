@@ -90,15 +90,19 @@ static class HotKeys {
     static int groupN; static long groupUntil; static bool groupRedo, redoOk;
     public static void Group(int n, int ms, bool redo) { lock (L) { groupN = Math.Max(0, Math.Min(20, n)); groupUntil = Clock.ElapsedMilliseconds + ms; groupRedo = false; redoOk = redo; } }
     static IntPtr MProc(int code, IntPtr w, IntPtr l) {
-        if (code >= 0) { int m = w.ToInt32(); if (m == 0x201 || m == 0x204 || m == 0x207 || m == 0x20A) lock (L) groupN = 0; }
+        // clique cancela (pode mudar algo no Premiere); a rodinha não (só rola ou dá zoom na timeline, não entra no histórico)
+        if (code >= 0) { int m = w.ToInt32(); if (m == 0x201 || m == 0x204 || m == 0x207) lock (L) { if (groupN > 0) GroupNote("cancel", "clique do mouse"); groupN = 0; } }
         return W.CallNextHookEx(mhook, code, w, l);
     }
     // manda os passos extras (desfazer ou refazer); só arma o próximo (refazer ou desfazer) se mandou todos
+    // avisa o app o que aconteceu com o "um Ctrl+Z desfaz tudo" (aparece no registro, para saber por que não agrupou)
+    static void GroupNote(string what, string why) { Emit(new Dictionary<string, object> { { "ev", "group" }, { "what", what }, { "why", why } }); }
     static void UndoMore(int n, bool redo) {
         Program.WaitKeysUp(1500);
         Thread.Sleep(60);
-        if (Quick() != null || Writing() != null) return;
-        for (int i = 0; i < n; i++) { if (Quick() != null) return; Program.Keys(redo ? "ctrl+shift+z" : "ctrl+z"); Thread.Sleep(140); }
+        if (Quick() != null || Writing() != null) { GroupNote("cancel", Quick() ?? "campo de texto em foco"); return; }
+        for (int i = 0; i < n; i++) { if (Quick() != null) { GroupNote("cancel", "o Premiere saiu da frente"); return; } Program.Keys(redo ? "ctrl+shift+z" : "ctrl+z"); Thread.Sleep(140); }
+        GroupNote(redo ? "redo" : "undo", (n + 1) + " passos");
         // desfez tudo: o Ctrl+Shift+Z seguinte refaz tudo (se for Refazer no Premiere); refez tudo: o Ctrl+Z seguinte desfaz tudo
         lock (L) { if (!redo && !redoOk) return; groupN = n; groupUntil = Clock.ElapsedMilliseconds + 120000; groupRedo = !redo; }
     }
@@ -147,6 +151,7 @@ static class HotKeys {
                 if (vk == 0x5A && Clock.ElapsedMilliseconds < groupUntil && Mods() == (rd ? CTRL | SHIFT : CTRL) && Quick() == null) {
                     var th = new Thread(() => UndoMore(g, rd)); th.IsBackground = true; th.Start();
                 }
+                else GroupNote("cancel", vk == 0x5A ? (Clock.ElapsedMilliseconds >= groupUntil ? "passou o tempo" : "Ctrl+Z com outra tecla junto ou fora do Premiere") : "outra tecla antes do Ctrl+Z");
             }
             if (pending) { Q.Enqueue(ev); Monitor.Pulse(L); return (IntPtr)1; }
             if (DropUp.Contains(vk)) { if (up) DropUp.Remove(vk); return (IntPtr)1; } // o resto (e as repetições) de uma tecla que virou preset
@@ -977,6 +982,9 @@ static class Macro {
             }
             o["bands"] = bands == null ? 0 : bands.Count;
             if (!ready) throw new Stop("lista", "Não achei a linha do preset no painel Effects (" + (bands == null ? 0 : bands.Count) + " linhas na tela). Deixe o painel Effects mais alto e tente de novo.");
+            // transição: só arrasta se a busca mostrou exatamente as linhas dela (Video Transitions › Dissolve › Cross Dissolve)
+            int exact = Program.I(r, "exactRows", 0);
+            if (exact > 0 && bands.Count != exact) throw new Stop("lista", "Não apliquei: a busca do painel Effects mostrou mais de um item com “" + name + "” (" + bands.Count + " linhas), então não arrisquei arrastar o errado. Use a tecla ou Aplicar agora.");
             St("lista pronta");
             var b = bands[idx >= 0 ? idx : bands.Count - 1];
             int rx = Math.Min(b[4], b[3] + (int)Math.Round(28 * sc)), ry = b[2];

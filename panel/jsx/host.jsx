@@ -163,6 +163,8 @@ function fd_item(path) {
     app.project.importFiles([path], true, bin, false);
     return find();
 }
+// só deixa o arquivo do som pronto no projeto (bin ForeverDeck SFX), sem pôr na timeline
+function fd_soundItem(path) { try { return fd_item(path) ? fd_ok({}) : fd_fail("Não consegui importar o som."); } catch (e) { return fd_fail(e); } }
 function fd_locked(track) { try { return !!track.isLocked(); } catch (e) { return false; } }
 function fd_busy(track, a, b) {
     if (fd_locked(track)) return true; // faixa com cadeado: pula
