@@ -516,6 +516,48 @@ function fd_transition(name, kind, frames) {
     } catch (e) { return fd_fail(e); }
 }
 
+// transição arrastada do ForeverDeck e solta num corte: foto das transições antes, e quais entraram depois
+var FD_TRS = null;
+function fd_trWalk(fn) {
+    var seq = fd_seq(), groups = [seq.videoTracks, seq.audioTracks], can = false;
+    for (var g = 0; g < 2; g++) for (var a = 0; a < groups[g].numTracks; a++) {
+        var L = null; try { L = groups[g][a].transitions; } catch (e) {}
+        if (!L) continue; can = true;
+        for (var b = 0; b < L.numItems; b++) fn(L[b], g === 1, a);
+    }
+    return can;
+}
+function fd_trKey(t, isA, a) { return (isA ? "A" : "V") + a + "|" + t.name + "|" + Math.round(t.start.seconds * 1000) + "|" + Math.round(t.end.seconds * 1000); }
+function fd_tr0() {
+    try {
+        var all = {}, n = 0;
+        var can = fd_trWalk(function (t, isA, a) { all[fd_trKey(t, isA, a)] = true; n++; });
+        FD_TRS = all;
+        return fd_ok({ n: n, can: can });
+    } catch (e) { return fd_fail(e); }
+}
+function fd_tr1() {
+    try {
+        if (!FD_TRS) return fd_fail("sem foto de antes");
+        var list = [];
+        fd_trWalk(function (t, isA, a) { if (!FD_TRS[fd_trKey(t, isA, a)]) list.push({ name: t.name, start: t.start.seconds, end: t.end.seconds, audio: isA, track: a }); });
+        return fd_ok({ list: list, fps: Math.round(1 / fd_frameSec(fd_seq())) });
+    } catch (e) { return fd_fail(e); }
+}
+// duração escolhida (em frames) na transição que acabou de entrar, mantendo o meio dela no mesmo lugar
+function fd_trFrames(isA, track, start, end, frames) {
+    try {
+        var seq = fd_seq(), tr = (isA === true || isA === "true" ? seq.audioTracks : seq.videoTracks)[Number(track)], fs = fd_frameSec(seq), t = null;
+        for (var b = 0; b < tr.transitions.numItems; b++) { var x = tr.transitions[b]; if (Math.abs(x.start.seconds - Number(start)) < fs / 2 && Math.abs(x.end.seconds - Number(end)) < fs / 2) { t = x; break; } }
+        if (!t) return fd_fail("transição não achada");
+        var want = Number(frames) * fs, mid = (t.start.seconds + t.end.seconds) / 2;
+        var a = new Time(); a.seconds = mid - want / 2; var z = new Time(); z.seconds = mid + want / 2;
+        try { t.start = a; t.end = z; } catch (e1) {}
+        var got = t.end.seconds - t.start.seconds;
+        return fd_ok({ exact: Math.abs(got - want) < fs / 2 });
+    } catch (e) { return fd_fail(e); }
+}
+
 // ---------- importar uma pasta de sons, com as subpastas viram bins ----------
 // bins: ["Pasta", "Sub", ...] | files: caminhos (texto JSON gerado pelo app)
 function fd_binPath(names) {

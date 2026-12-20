@@ -22,7 +22,8 @@ const DEFAULTS = {
     skipVersion: "",          // versão que a pessoa mandou pular
     keysPaused: false,        // "Pausar atalhos" na bandeja
     onboarded: false,         // já viu os primeiros passos
-    seenVersion: ""           // última versão cujas novidades a pessoa já viu
+    seenVersion: "",          // última versão cujas novidades a pessoa já viu
+    pmSkip: []                // pastas do Premiere que a pessoa desfez no ForeverDeck (não oferece de novo)
   },
   favorites: {},              // id -> ordem
   hidden: {},                 // id -> true

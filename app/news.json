@@ -1,4 +1,11 @@
 {
+  "0.1.39": [
+    "Instalador todo escuro, combinando com o app.",
+    "Ctrl + clique marca vários presets (Biblioteca) ou sons (aba Sons). Depois é só arrastar todos juntos para uma pasta.",
+    "Dentro das pastas do ForeverDeck a ordem é a sua: arraste um item para cima ou para baixo (a linha azul mostra onde ele entra). Vale para presets e sons.",
+    "Pastas do Premiere com um clique: o ForeverDeck cria as mesmas pastas dos seus presets no Premiere. Depois, só presets novos entram; o que você tirou ou desfez não volta. Nada muda no Premiere.",
+    "Arraste uma transição da Biblioteca e solte num corte da timeline. O ForeverDeck confere qual entrou e desfaz se for outra."
+  ],
   "0.1.38": [
     "Logo corrigido: a carta de trás aparecia cortada embaixo. Agora aparece inteira em todo lugar (app, barra de tarefas, bandeja e instalador)."
   ],

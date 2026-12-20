@@ -256,6 +256,31 @@ pr.push((async () => {
   n++;
 })());
 pr.push((async () => {
+  // transição arrastada e solta num corte: última linha da busca, confere qual entrou, desfaz se for outra
+  const tl = { ok: true, ms: 300, steps: [], fx: [630, 84, 919, 620], ec: [12, 84, 625, 622], syo: 52, tl: [58, 631, 1846, 1006] };
+  const mk = (scn) => { const r = fakeRun({ macro: () => tl }); const call0 = r.ap.bridge.call; r.ap.bridge.call = async function (fn) {
+    if (fn === "fd_tr0") return { ok: true, n: 1, can: scn.can !== false };
+    if (fn === "fd_tr1") return { ok: true, fps: 60, list: scn.list };
+    if (fn === "fd_trFrames") { scn.framesCall = arguments[1]; return { ok: true, exact: true }; }
+    return call0.apply(this, arguments); }; return r; };
+  const tr = { id: "t:v:Cross Dissolve", name: "Cross Dissolve", audio: false };
+  const s1 = { list: [{ name: "Cross Dissolve", start: 10, end: 10.5, audio: false, track: 1 }] }, r1 = mk(s1);
+  const res = await r1.ap.apply(tr, lib, { at: { x: 700, y: 800 }, tr: { name: "Cross Dissolve", frames: 8 } });
+  const m = r1.sent.filter((x) => x.c === "macro")[0];
+  assert.strictEqual(m.a.idx, -1); assert.strictEqual(m.a.mode, "pt"); assert.strictEqual(m.a.name, "Cross Dissolve");
+  assert.strictEqual(res.target.track, "V2"); assert.strictEqual(res.frames, 8); assert.deepStrictEqual(s1.framesCall, [false, 1, 10, 10.5, 8]);
+  // entrou outra: Ctrl+Z e para
+  const s2 = { list: [{ name: "Dip to Black", start: 10, end: 11, audio: false, track: 0 }] }, r2 = mk(s2);
+  await assert.rejects(r2.ap.apply(tr, lib, { at: { x: 700, y: 800 }, tr: { name: "Cross Dissolve" } }), /desfiz/);
+  assert.ok(r2.sent.some((x) => x.c === "keys" && x.a.combo === "ctrl+z"));
+  // Premiere sem como conferir: não aplica
+  const r3 = mk({ can: false, list: [] });
+  await assert.rejects(r3.ap.apply(tr, lib, { at: { x: 700, y: 800 }, tr: { name: "Cross Dissolve" } }), /conferir/);
+  assert.ok(!r3.sent.some((x) => x.c === "macro"));
+  console.log("ok - soltar transição num corte: última linha, conferida, outra é desfeita");
+  n++;
+})());
+pr.push((async () => {
   // 1) caminho feliz: uma macro só, com a linha certa e o modo Effect Controls; posições guardadas
   const r = fakeRun({ changes: true });
   const ok = await r.ap.apply(preset, lib, {});

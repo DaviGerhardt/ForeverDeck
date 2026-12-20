@@ -78,19 +78,26 @@ class Applier {
       if (at) {
         if (at.x < pm.x || at.y < pm.y || at.x >= pm.x + pm.w || at.y >= pm.y + pm.h) throw new Error("Solte o preset em cima de um clipe na timeline do Premiere. Não apliquei nada.");
         if (L0.tl && (at.x < L0.tl[0] || at.x > L0.tl[2] || at.y < L0.tl[1] || at.y > L0.tl[3])) throw new Error("Solte o preset em cima de um clipe na timeline do Premiere. Não apliquei nada.");
-        const d0 = await this.bridge.call("fd_drop0", []).catch(() => null);
-        if (!d0 || !d0.ok) throw new Error("Não consegui ler a timeline do Premiere. Não apliquei nada.");
-        step("foto antes", { clipes: d0.n });
+        if (opts.tr) {
+          const t0 = await this.bridge.call("fd_tr0", []).catch(() => null);
+          if (!t0 || !t0.ok) throw new Error("Não consegui ler a timeline do Premiere. Não apliquei nada.");
+          if (!t0.can) throw new Error("Esta versão do Premiere não deixa o ForeverDeck conferir a transição, então não apliquei. Use a tecla ou Aplicar agora.");
+          step("foto antes", { transicoes: t0.n });
+        } else {
+          const d0 = await this.bridge.call("fd_drop0", []).catch(() => null);
+          if (!d0 || !d0.ok) throw new Error("Não consegui ler a timeline do Premiere. Não apliquei nada.");
+          step("foto antes", { clipes: d0.n });
+        }
       }
       const fo = await this.helper.cmd("focus", { hwnd: pm.hwnd }).catch(() => null);
       if (!fo) throw new Error("Não consegui trazer o Premiere para a frente. Clique nele e tente de novo.");
-      const rows = visibleRows(lib, preset.name);
-      const idx = rows.findIndex((r) => r.id === preset.id);
-      if (idx < 0) throw new Error("Esse preset não está na lista de presets do Premiere. Feche e abra o Premiere para ele gravar os presets novos.");
+      const rows = opts.tr ? [] : visibleRows(lib, preset.name);
+      const idx = opts.tr ? -1 : rows.findIndex((r) => r.id === preset.id);
+      if (idx < 0 && !opts.tr) throw new Error("Esse preset não está na lista de presets do Premiere. Feche e abra o Premiere para ele gravar os presets novos.");
       const L = P.layout && P.layout.win === pm.w + "x" + pm.h ? P.layout : {};
       const sc = this.scaleAt(pm.x + 10, pm.y + 10);
       const args = { hwnd: pm.hwnd, name: preset.name, idx, minText: Math.max(10, Math.min(60, preset.name.length * 3)), sc,
-        mode: mode === "auto" ? "ec" : "pt", tx: at ? at.x : cursor.x, ty: at ? at.y : cursor.y, inTl: at ? 1 : 0, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
+        mode: mode === "auto" ? "ec" : "pt", tx: at ? at.x : cursor.x, ty: at ? at.y : cursor.y, inTl: at ? 1 : 0, minRows: 2, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
       if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
       // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
       // aplica e no fim devolve a seleção inteira
@@ -172,6 +179,39 @@ class Applier {
         if (fails) { keep = true; result.unchanged = fails === tgt.count; result.unsure = !result.unchanged; result.warn = "Em " + fails + " de " + tgt.count + " clipes não deu para confirmar que o preset entrou (se já tinham esse preset, está tudo certo)."; }
         result.start = tgt.start;
         result.hist = (done.size ? 1 : 0) + ran; // passos no histórico: 1 pelo jeito rápido + 1 por clipe do jeito seguro
+      } else if (at && opts.tr) {
+        await one(null, 0);
+        // qual transição entrou (e em qual corte); se for outra, desfaz na hora
+        let list = null, fps = 0;
+        for (let k = 0; k < 14; k++) {
+          await sleep(k ? 90 : 40);
+          const r = await this.bridge.call("fd_tr1", []).catch(() => null);
+          if (r && r.ok && Array.isArray(r.list)) { list = r.list; fps = r.fps || 0; if (list.length) break; }
+        }
+        step("conferência", { entraram: list ? list.map((x) => x.name) : null });
+        result.drop = true;
+        const want = lower(opts.tr.name), bad = (list || []).filter((x) => lower(x.name) !== want);
+        if (bad.length) {
+          await this.helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd }).catch(() => {});
+          await sleep(120);
+          await this.helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd }).catch(() => {});
+          keep = true;
+          throw new Error("Entrou outra transição (" + bad[0].name + "), então desfiz. Nada mudou. Use a tecla ou Aplicar agora.");
+        }
+        if (!list || !list.length) {
+          keep = true; result.unchanged = true;
+          result.warn = "Não deu para confirmar que a transição entrou. Solte bem em cima do corte e confira no Premiere.";
+        } else {
+          const t = list[0];
+          result.target = { name: t.name, count: list.length, track: (t.audio ? "A" : "V") + (t.track + 1) };
+          result.hist = 1;
+          const fr = Math.round(+opts.tr.frames || 0);
+          if (fr > 0 && fps > 0 && Math.abs((t.end - t.start) * fps - fr) > 0.5) {
+            const r = await this.bridge.call("fd_trFrames", [!!t.audio, t.track, t.start, t.end, fr]).catch(() => null);
+            if (r && r.ok && r.exact) { result.frames = fr; result.hist = 2; }
+            else result.warn = "Entrou com a duração padrão do Premiere (não consegui mudar para " + fr + " frames).";
+          } else if (fr > 0) result.frames = fr;
+        }
       } else if (at) {
         await one(null, 0);
         // quais clipes mudaram (o do ponto, ou todos os selecionados se soltou num selecionado)

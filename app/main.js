@@ -332,6 +332,18 @@ async function run(id, opts) {
       if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
       msg = "Som inserido na " + r.track; add(r.steps);
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0 });
+    } else if (/^t:[va]:/.test(id) && opts.at) {
+      // transição arrastada e solta num corte: o próprio Premiere põe (do painel Effects), e o app confere qual entrou
+      if (pmKeys.known && !pmKeys.ok) { const bad = pmKeys.rows.filter((r) => !r.ok).map((r) => r.combo).join(", "); throw new Error("Não apliquei nada: o atalho " + bad + " do Premiere não está no padrão. Veja em Primeiros passos › Atalhos do Premiere."); }
+      const name = id.slice(4), k = name.toLowerCase(), fr = (C.items[id] && +C.items[id].frames) || 0;
+      const names = lib.presets.map((p) => p.name).concat(fxLib ? [].concat(fxLib.videoEffects || [], fxLib.audioEffects || [], fxLib.videoTransitions || [], fxLib.audioTransitions || []) : []);
+      const hits = names.filter((n) => String(n).toLowerCase().includes(k)).length;
+      if (hits !== 1) throw new Error("Não apliquei: “" + name + "” aparece em mais de um item na busca do painel Effects, então não dá para achar a linha certa. Use a tecla ou Aplicar agora.");
+      const res = await applier.apply({ id, name, audio: id[2] === "a" }, lib, { at: opts.at, tr: { name, frames: fr } });
+      add(res.unchanged ? 0 : res.hist || 1);
+      msg = name + (res.frames ? " (" + res.frames + " frames)" : "") + (res.target ? " no corte da " + res.target.track : "");
+      if (res.warn) msg += " · " + res.warn;
+      note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0, steps: res.steps });
     } else if (/^[et]:[va]:/.test(id)) {
       const kind = id[2] === "a" ? "audio" : "video", name = id.slice(4);
       if (id[0] === "e") {
@@ -369,10 +381,10 @@ ipcMain.handle("run", (e, id, opts) => run(id, opts));
 // preset arrastado da Biblioteca e solto fora da janela: aplica no clipe embaixo do ponto (coordenadas de tela de verdade)
 ipcMain.handle("pdrop", async (e, id, x, y) => {
   pghost("end");
-  if (typeof id !== "string" || !id.startsWith("p:") || !isFinite(x) || !isFinite(y)) return { ok: false, error: "Arraste um preset." };
+  if (typeof id !== "string" || !/^(p:|t:[va]:)/.test(id) || !isFinite(x) || !isFinite(y)) return { ok: false, error: "Arraste um preset ou uma transição." };
   let pt = { x, y }; try { pt = screen.dipToScreenPoint({ x: Math.round(x), y: Math.round(y) }); } catch (er) {}
   // soltou longe da timeline (área de trabalho, outro programa): só avisa aqui, sem balão e sem tocar em nada
-  const miss = { ok: false, error: "Solte o preset em cima de um clipe na timeline do Premiere." };
+  const miss = { ok: false, error: id.startsWith("t:") ? "Solte a transição em cima de um corte na timeline do Premiere." : "Solte o preset em cima de um clipe na timeline do Premiere." };
   const pm = await helper.cmd("premiere").catch(() => null);
   if (!pm || !pm.found) return { ok: false, error: "Premiere não encontrado. Ele está aberto?" };
   if (pt.x < pm.x || pt.y < pm.y || pt.x >= pm.x + pm.w || pt.y >= pm.y + pm.h) return miss;
@@ -467,7 +479,10 @@ function cleanPbins(list) {
     if (!b || typeof b.id !== "string" || !b.id || ids.has(b.id) || b.id.length > 40) return null;
     const name = String(b.name || "").trim().slice(0, 40); if (!name) return null;
     const items = Array.isArray(b.ids) ? b.ids.filter((x, i, a) => typeof x === "string" && /^(p:|[et]:)/.test(x) && a.indexOf(x) === i).slice(0, 20000) : [];
-    ids.add(b.id); out.push({ id: b.id, name, parent: typeof b.parent === "string" ? b.parent : null, ids: items });
+    const o = { id: b.id, name, parent: typeof b.parent === "string" ? b.parent : null, ids: items };
+    // veio de uma pasta do Premiere: o caminho dela e os presets que já vieram (para não pôr de volta o que você tirou)
+    if (typeof b.pm === "string" && b.pm.length < 600) { o.pm = b.pm; o.pmIds = Array.isArray(b.pmIds) ? b.pmIds.filter((x) => typeof x === "string").slice(0, 20000) : []; }
+    ids.add(b.id); out.push(o);
   }
   // pai que não existe (ou que daria volta) sobe para o começo
   const byId = new Map(out.map((b) => [b.id, b]));

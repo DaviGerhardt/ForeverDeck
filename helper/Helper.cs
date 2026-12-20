@@ -969,14 +969,16 @@ static class Macro {
                 var now = Px(lx, ly, lw, lh, out lst);
                 bool changed = Diff(listBefore, now, lst, lw, lh, 50) > 20;
                 bands = Bands(now, lst, lw, lh, lx, ly);
-                bool stable = prev != null && prev.Count == bands.Count && (bands.Count <= idx || prev[idx][2] == bands[idx][2]);
-                if (bands.Count > idx && stable && (changed || t.ElapsedMilliseconds > 350)) { ready = true; break; }
+                // idx -1: a última linha (transição com nome único na busca: as de cima são só as pastas dela)
+                int want = idx >= 0 ? idx : bands.Count - 1, need = idx >= 0 ? idx : Math.Max(1, Program.I(r, "minRows", 2) - 1);
+                bool stable = prev != null && prev.Count == bands.Count && (bands.Count <= want || want < 0 || prev[want][2] == bands[want][2]);
+                if (bands.Count > need && stable && (changed || t.ElapsedMilliseconds > 350)) { ready = true; break; }
                 prev = bands;
             }
             o["bands"] = bands == null ? 0 : bands.Count;
             if (!ready) throw new Stop("lista", "Não achei a linha do preset no painel Effects (" + (bands == null ? 0 : bands.Count) + " linhas na tela). Deixe o painel Effects mais alto e tente de novo.");
             St("lista pronta");
-            var b = bands[idx];
+            var b = bands[idx >= 0 ? idx : bands.Count - 1];
             int rx = Math.Min(b[4], b[3] + (int)Math.Round(28 * sc)), ry = b[2];
             int dx, dy;
             if (mode == "ec") { dx = ec[0] + (ec[2] - ec[0]) * 3 / 10; dy = ec[1] + (ec[3] - ec[1]) * 55 / 100; }

@@ -501,3 +501,9 @@ button.crumb:hover{background:#1d2028;color:var(--fg)}
 body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none}
 .pbins{margin:2px 0 8px}
 .pbar{margin-top:2px}
+/* vários marcados com Ctrl, e a linha azul de onde o item entra ao mudar a ordem */
+.row.ms{background:#182038;box-shadow:inset 0 0 0 1px #3b4c8f}
+.row.insb,.srow.insb{box-shadow:inset 0 2px 0 var(--accent)}
+.row.insa,.srow.insa{box-shadow:inset 0 -2px 0 var(--accent)}
+.tile.insb{box-shadow:inset 2px 0 0 var(--accent)}
+.tile.insa{box-shadow:inset -2px 0 0 var(--accent)}
