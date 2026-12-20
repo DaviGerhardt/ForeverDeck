@@ -104,15 +104,16 @@ class Applier {
       if (at && opts.preload) { await opts.preload().catch(() => {}); step("som pronto"); }
       const fo = await this.helper.cmd("focus", { hwnd: pm.hwnd }).catch(() => null);
       if (!fo) throw new Error("Não consegui trazer o Premiere para a frente. Clique nele e tente de novo.");
-      const rows = opts.tr ? [] : visibleRows(lib, preset.name);
-      const idx = opts.tr ? -1 : rows.findIndex((r) => r.id === preset.id);
-      if (idx < 0 && !opts.tr) throw new Error("Esse preset não está na lista de presets do Premiere. Feche e abra o Premiere para ele gravar os presets novos.");
+      const byName = !!(opts.tr || opts.fx); // transição ou efeito: a linha é achada pela largura do nome na busca
+      const rows = byName ? [] : visibleRows(lib, preset.name);
+      const idx = byName ? -1 : rows.findIndex((r) => r.id === preset.id);
+      if (idx < 0 && !byName) throw new Error("Esse preset não está na lista de presets do Premiere. Feche e abra o Premiere para ele gravar os presets novos.");
       const L = P.layout && P.layout.win === pm.w + "x" + pm.h ? P.layout : {};
       const sc = this.scaleAt(pm.x + 10, pm.y + 10);
       const args = { hwnd: pm.hwnd, name: preset.name, idx, minText: Math.max(10, Math.min(60, preset.name.length * 3)), sc,
         mode: mode === "auto" ? "ec" : "pt", tx: at ? at.x : cursor.x, ty: at ? at.y : cursor.y, inTl: at ? 1 : 0,
         // transição: a linha dela vem depois de 2 pastas (Video Transitions › Dissolve › Cross Dissolve); espera as 3 aparecerem
-        minRows: opts.tr ? 3 : 2, exactRows: opts.tr ? 3 : 0, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
+        minRows: opts.tr ? 3 : 2, exactRows: opts.tr ? 3 : 0, byW: byName ? 1 : 0, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
       if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
       // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
       // aplica e no fim devolve a seleção inteira
@@ -244,6 +245,16 @@ class Applier {
           keep = true; result.unchanged = true;
           result.warn = "Não deu para confirmar que o preset entrou. Confira no Premiere antes de soltar de novo.";
         } else {
+          if (opts.fx) {
+            const want = lower(opts.fx.name), wrong = list.filter((c) => Array.isArray(c.fx) && !c.fx.some((n) => lower(n) === want));
+            if (wrong.length && wrong.length === list.length) {
+              await this.helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd }).catch(() => {});
+              await sleep(120);
+              await this.helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd }).catch(() => {});
+              keep = true;
+              throw new Error("Entrou outro efeito (" + (wrong[0].fx[wrong[0].fx.length - 1] || "?") + "), então desfiz. Nada mudou. Use a tecla ou Aplicar agora.");
+            }
+          }
           const vis = list.filter((c) => !c.audio), use = vis.length ? vis : list;
           result.target = { name: use[0].name, count: use.length, track: use[0].track };
           result.starts = use.map((c) => c.start).filter((t, i, a) => a.indexOf(t) === i).sort((x, y) => x - y);

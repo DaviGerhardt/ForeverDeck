@@ -1262,8 +1262,8 @@ document.addEventListener("pointerdown", (e) => {
     }
     if (!outside) return;
     if (ids.length > 1) { toast("Para a timeline, arraste um por vez.", true); return; }
-    const isTr = /^t:/.test(id);
-    if (!presetById(id) && !isTr) { toast("Soltar na timeline funciona com presets e transições. Efeitos: use a tecla ou Aplicar agora.", true); return; }
+    const isTr = /^t:/.test(id), isFx = /^e:[va]:/.test(id);
+    if (!presetById(id) && !isTr && !isFx) { toast("Esse item não dá para soltar na timeline. Use a tecla ou Aplicar agora.", true); return; }
     toast(isTr ? "Pondo a transição no corte…" : "Aplicando no clipe…");
     const r = await window.fd.pdrop(id, ev.screenX, ev.screenY);
     toast(r.ok ? r.msg : r.error, !r.ok);

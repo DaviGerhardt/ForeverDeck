@@ -1028,7 +1028,7 @@ static class Macro {
             // única transição (linha sem nada dentro) com o texto da mesma largura do nome digitado na busca.
             // Se nenhuma ou mais de uma bater, não arrasta. Depois de soltar, o app ainda confere qual entrou.
             int exact = Program.I(r, "exactRows", 0), rowPick = idx >= 0 ? idx : bands.Count - 1;
-            if (exact > 0) {
+            if (exact > 0 || Program.I(r, "byW", 0) == 1) {
                 int fsx; var fpx = Px(R[0], R[1], R[2], R[3], out fsx);
                 int fw = FieldTextW(fpx, fsx, R[2], R[3], sc);
                 var hits = new List<int>(); var ws = new List<int>();
@@ -1040,7 +1040,7 @@ static class Macro {
                 }
                 o["campo"] = fw; o["larguras"] = ws.ToArray(); o["batem"] = hits.Count;
                 if (hits.Count == 1) rowPick = hits[0];
-                else if (bands.Count != exact) throw new Stop("lista", "Não apliquei: a busca do painel Effects mostrou " + (hits.Count > 1 ? "mais de uma transição com o nome “" + name + "”" : "outras transições com “" + name + "” e não consegui ter certeza de qual é a certa") + ", então não arrisquei arrastar a errada. Use a tecla ou Aplicar agora.");
+                else if (exact == 0 || bands.Count != exact) throw new Stop("lista", "Não apliquei: a busca do painel Effects mostrou " + (hits.Count > 1 ? "mais de um item com o nome “" + name + "”" : "outros itens com “" + name + "” e não consegui ter certeza de qual é o certo") + ", então não arrisquei arrastar o errado. Use a tecla ou Aplicar agora.");
             }
             St("lista pronta");
             var b = bands[rowPick];

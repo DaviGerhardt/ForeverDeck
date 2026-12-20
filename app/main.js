@@ -347,6 +347,15 @@ async function run(id, opts) {
       msg = name + (res.frames ? " (" + res.frames + " frames)" : "") + (res.target ? " no corte da " + res.target.track : "");
       if (res.warn) msg += " · " + res.warn;
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0, steps: res.steps });
+    } else if (/^e:[va]:/.test(id) && opts.at) {
+      // efeito arrastado e solto num clipe: o próprio Premiere põe (do painel Effects), e o app confere qual entrou
+      if (pmKeys.known && !pmKeys.ok) { const bad = pmKeys.rows.filter((r) => !r.ok).map((r) => r.combo).join(", "); throw new Error("Não apliquei nada: o atalho " + bad + " do Premiere não está no padrão. Veja em Primeiros passos › Atalhos do Premiere."); }
+      const name = id.slice(4);
+      const res = await applier.apply({ id, name, audio: id[2] === "a" }, lib, { at: opts.at, fx: { name } });
+      add(res.unchanged ? 0 : res.hist || 1);
+      msg = name + " aplicado em " + (res.target ? res.target.name + (res.target.count > 1 ? " e mais " + (res.target.count - 1) : "") : "clipe");
+      if (res.warn) msg += " · " + res.warn;
+      note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0, steps: res.steps });
     } else if (/^[et]:[va]:/.test(id)) {
       const kind = id[2] === "a" ? "audio" : "video", name = id.slice(4);
       if (id[0] === "e") {
@@ -386,7 +395,7 @@ ipcMain.handle("run", (e, id, opts) => run(id, opts));
 // preset arrastado da Biblioteca e solto fora da janela: aplica no clipe embaixo do ponto (coordenadas de tela de verdade)
 ipcMain.handle("pdrop", async (e, id, x, y) => {
   pghost("end");
-  if (typeof id !== "string" || !/^(p:|t:[va]:)/.test(id) || !isFinite(x) || !isFinite(y)) return { ok: false, error: "Arraste um preset ou uma transição." };
+  if (typeof id !== "string" || !/^(p:|[te]:[va]:)/.test(id) || !isFinite(x) || !isFinite(y)) return { ok: false, error: "Arraste um preset, um efeito ou uma transição." };
   let pt = { x, y }; try { pt = screen.dipToScreenPoint({ x: Math.round(x), y: Math.round(y) }); } catch (er) {}
   // soltou longe da timeline (área de trabalho, outro programa): só avisa aqui, sem balão e sem tocar em nada
   const miss = { ok: false, error: id.startsWith("t:") ? "Solte a transição em cima de um corte na timeline do Premiere." : "Solte o preset em cima de um clipe na timeline do Premiere." };

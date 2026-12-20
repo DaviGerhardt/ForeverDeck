@@ -147,7 +147,11 @@ function fd_drop1() {
         var list = [];
         fd_dropWalk(function (c, isA, ti) {
             var old = FD_DROP[c.nodeId]; if (old == null) return;
-            if (fd_dropSig(c, old.charAt(0) === "s") !== old) list.push({ name: c.name, start: c.start.seconds, audio: isA, track: (isA ? "A" : "V") + (ti + 1) });
+            if (fd_dropSig(c, old.charAt(0) === "s") !== old) {
+                // nomes dos efeitos do clipe (para conferir se o efeito arrastado está lá)
+                var fx = null; try { fx = []; for (var k = 0; k < c.components.numItems; k++) fx.push(String(c.components[k].displayName)); } catch (e1) { fx = null; }
+                list.push({ name: c.name, start: c.start.seconds, audio: isA, track: (isA ? "A" : "V") + (ti + 1), fx: fx });
+            }
         });
         return fd_ok({ list: list });
     } catch (e) { return fd_fail(e); }
