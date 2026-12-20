@@ -663,6 +663,9 @@ async function dragFix(file, idsP) {
       if (!r || !r.ok) { fixed = true; if (r && r.err) note({ ok: false, at: Date.now(), msg: "Som arrastado: " + r.err }); continue; }
       if (r.n) {
         fixed = true;
+        // o som caiu na timeline, mas o arrasto deixa o ForeverDeck como janela ativa: o Premiere volta para a frente
+        // (só se o ForeverDeck ainda está na frente), para o Ctrl+Z seguinte ir para o Premiere
+        if (dash && !dash.isDestroyed() && dash.isFocused()) { try { const pm = await helper.cmd("premiere"); if (pm.found) await helper.cmd("focus", { hwnd: pm.hwnd }); } catch (x) {} }
         const parts = [];
         if (db !== "") parts.push((Math.round(db * 10) / 10).toString().replace(".", ",") + " dB");
         if (sa.start || sa.end) parts.push(r.trimmed ? "cortado" : "sem o corte (não consegui cortar este clipe)");
