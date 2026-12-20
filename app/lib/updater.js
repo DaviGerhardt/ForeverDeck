@@ -76,6 +76,7 @@ class Updater extends EventEmitter {
   // só quando a pessoa clica em "Atualizar agora"
   async installNow() {
     if (this.state.status !== "ready") return { ok: false, error: "Nada para instalar." };
+    this.state.error = "";
     // pode com o Premiere aberto: o painel reconecta sozinho e o app recarrega o script dele
     this.install(); return { ok: true };
   }
@@ -83,7 +84,12 @@ class Updater extends EventEmitter {
     if (!this.file || !fs.existsSync(this.file)) return;
     this.set({ status: "installing" });
     // o instalador fecha o ForeverDeck, atualiza app e painel, e abre o app de novo (o app apaga o instalador da pasta temporária ao abrir)
-    spawn(this.file, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    // se der certo, o instalador fecha este app antes de terminar; se ele terminar e o app ainda estiver aqui, não instalou
+    let p; try { p = spawn(this.file, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"], { detached: true, stdio: "ignore", windowsHide: true }); }
+    catch (e) { this.set({ status: "ready", error: "não consegui abrir o instalador" }); return; }
+    p.on("error", () => this.set({ status: "ready", error: "não consegui abrir o instalador" }));
+    p.on("exit", (code) => { if (this.state.status === "installing") this.set({ status: "ready", error: "a instalação não terminou" + (code ? " (código " + code + ")" : "") + ", tente de novo" }); });
+    p.unref();
   }
   skip() { if (this.state.version) { this.prefs.skipVersion = this.state.version; this.config.save(); this.set({ status: "skipped" }); } }
 }

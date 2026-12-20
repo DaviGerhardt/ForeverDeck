@@ -564,7 +564,7 @@ function updPill() {
   if (U.status !== "ready" && U.status !== "installing") return "";
   if (U.status === "installing") return '<span class="updp in"><i></i><span>Instalando a versão ' + E(U.version) + "…</span></span>";
   if (ui.updLater === U.version) return "";
-  return '<span class="updp in"><i></i><span><b>Versão ' + E(U.version) + " disponível</b>" + (S.premiere ? "<small> · feche o Premiere antes</small>" : "") + '</span><button class="later" data-act="uplater">Depois</button><button data-act="upinstall">Atualizar agora</button></span>';
+  return '<span class="updp in"><i></i><span><b>Versão ' + E(U.version) + " disponível</b>" + (U.error ? "<small> · " + E(U.error) + "</small>" : "") + '</span><button class="later" data-act="uplater">Depois</button><button data-act="upinstall">Atualizar agora</button></span>';
 }
 // ---------- novidades (uma vez só, depois de atualizar) ----------
 function newsBox() {

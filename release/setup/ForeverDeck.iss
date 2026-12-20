@@ -296,28 +296,10 @@ begin
   Sleep(600);
 end;
 
-function PremiereAberto(): Boolean;
-var R: Integer;
-begin
-  Result := Exec(ExpandConstant('{cmd}'), '/c tasklist /FI "IMAGENAME eq Adobe Premiere Pro.exe" | find /I "Premiere" >nul', '', SW_HIDE, ewWaitUntilTerminated, R) and (R = 0);
-end;
-
+// Pode instalar com o Premiere aberto: ele não prende os arquivos do painel, e o app recarrega o script do painel sozinho.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  while PremiereAberto() do
-  begin
-    if WizardSilent() then
-    begin
-      Result := 'Premiere aberto: a atualização fica para quando ele fechar.';
-      Exit;
-    end;
-    if MsgBox('O Premiere Pro está aberto.' + #13#10 + #13#10 + 'Feche o Premiere e clique em OK para continuar a instalação.', mbInformation, MB_OKCANCEL) = IDCANCEL then
-    begin
-      Result := 'Instalação cancelada: feche o Premiere Pro e rode o instalador de novo.';
-      Exit;
-    end;
-  end;
   FecharApp();
 end;
 

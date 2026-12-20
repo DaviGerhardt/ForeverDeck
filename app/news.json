@@ -1,4 +1,8 @@
 {
+  "0.1.42": [
+    "Dá para atualizar com o Premiere aberto: o app fecha, atualiza e abre sozinho de novo.",
+    "Se a atualização não terminar, o aviso volta para Atualizar agora e diz o que houve, em vez de ficar parado em Instalando."
+  ],
   "0.1.41": [
     "O som junto do preset entra logo depois do preset, sem esperar a conferência; arrastando, o arquivo do som já fica pronto antes.",
     "Transição arrastada para o corte: o app confere na própria busca do Effects se apareceu só ela, em vez de adivinhar pelos nomes.",

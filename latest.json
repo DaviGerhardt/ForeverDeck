@@ -1,4 +1,4 @@
 {
-  "version": "0.1.41",
-  "notes": "Som junto entra mais rápido, transição arrastada conferida na própria busca do Effects, diagnóstico com limite, registro do Ctrl+Z junto."
+  "version": "0.1.42",
+  "notes": "Atualizar com o Premiere aberto: o instalador não trava mais, e se a instalação falhar o app avisa em vez de ficar em Instalando."
 }
