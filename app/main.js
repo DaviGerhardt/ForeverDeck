@@ -644,7 +644,7 @@ async function dragFix(file, idsP) {
   const before = await Promise.race([idsP, sleep(4000).then(() => null)]);
   if (before === null) return; // sem a foto de antes, não mexe em nada
   // 1) o item novo vai para a bin ForeverDeck SFX (só se a foto de antes tem a lista de itens: versão nova do painel)
-  let binned = typeof before.items !== "string";
+  let binned = typeof before.items !== "string", moved = false;
   // 2) volume, corte e fades só no clipe novo
   let fixed = db === "" && !sa.start && !sa.end && !sa.fi && !sa.fo;
   for (const wait of [600, 1200, 2500, 5000]) {
@@ -653,6 +653,7 @@ async function dragFix(file, idsP) {
     if (!binned) {
       let r = null; try { r = await bridge.call("fd_binNew", [file, before.items]); } catch (x) { binned = true; }
       if (!r || !r.ok || r.n > 0) binned = true;
+      if (r && r.ok && r.n > 0 && r.moved !== 0) moved = true; // sem a resposta nova do painel: conta como mudou (não agrupa)
     }
     if (!fixed) {
       let r = null; try { r = await bridge.call("fd_fixNew", [file, before.ids, db, sa.start, sa.end, sa.fi, sa.fo]); } catch (x) { fixed = true; continue; }
@@ -663,6 +664,12 @@ async function dragFix(file, idsP) {
         if (db !== "") parts.push((Math.round(db * 10) / 10).toString().replace(".", ",") + " dB");
         if (sa.start || sa.end) parts.push(r.trimmed ? "cortado" : "sem o corte (não consegui cortar este clipe)");
         note({ ok: !(sa.start || sa.end) || !!r.trimmed, at: Date.now(), msg: (soundOf(file) || { name: "Som" }).name + " arrastado para a " + r.track + (parts.length ? " · " + parts.join(" · ") : "") });
+        // cortado: o próximo Ctrl+Z tira o som inteiro de uma vez (só quando dá para contar os passos com certeza:
+        // um som só, sem fade, e sem a mudança de bin do mesmo arrasto, que ainda não sabemos se entra no histórico)
+        if (r.trimmed && r.steps > 0 && r.many === 1 && !moved) {
+          let u = { undo: false, redo: false }; try { u = kys.undoCheck(lib.file); } catch (e) {}
+          if (u.undo) helper.cmd("undoGroup", { n: r.steps, ms: 120000, redo: u.redo ? 1 : 0 }).catch(() => {});
+        }
       }
     }
   }

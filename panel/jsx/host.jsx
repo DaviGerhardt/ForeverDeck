@@ -350,36 +350,34 @@ function fd_binNew(path, before) {
         var fresh = []; for (i = 0; i < its.length; i++) if (!old[String(its[i].c.nodeId)]) fresh.push(its[i]);
         if (!fresh.length) return fd_ok({ n: 0 });
         if (fresh.length > 3) return fd_fail("itens novos demais: não mexi em nada");
-        var bin = fd_bin(), n = 0;
+        var bin = fd_bin(), n = 0, mv = 0;
         for (i = 0; i < fresh.length; i++) {
             if (fresh[i].p && fresh[i].p.nodeId === bin.nodeId) { n++; continue; }
-            try { fresh[i].c.moveBin(bin); n++; } catch (e2) {}
+            try { fresh[i].c.moveBin(bin); n++; mv++; } catch (e2) {}
         }
-        return fd_ok({ n: n, found: fresh.length });
+        return fd_ok({ n: n, found: fresh.length, moved: mv });
     } catch (e) { return fd_fail(e); }
 }
-// Corta o clipe recém-solto: tira o começo/fim e deixa o ataque onde você soltou.
-// Tudo acontece dentro do espaço que o próprio clipe já ocupava: nunca encosta nos vizinhos.
-// Se algo não sair como esperado, volta o clipe para como estava.
 function fd_tm(sec) { var t = new Time(); t.seconds = sec; return t; }
-function fd_trimClip(c, inMs, outMs) {
-    var s0 = c.start.seconds, e0 = c.end.seconds, in0 = c.inPoint.seconds, eps = 0.004;
-    if (Math.abs(in0) > 0.01) return false; // não é um clipe inteiro recém-solto
-    var cutIn = Math.max(0, Number(inMs) / 1000 || 0), cutOut = Number(outMs) > 0 ? Number(outMs) / 1000 : 0;
-    var len = (cutOut || (e0 - s0)) - cutIn;
-    if (!(len > 0.02) || len > e0 - s0 + eps) return false;
-    var restore = function () { try { c.start = fd_tm(s0); } catch (x) {} try { c.end = fd_tm(e0); } catch (y) {} };
-    var inside = function () { return c.start.seconds >= s0 - eps && c.end.seconds <= e0 + eps; };
-    try {
-        if (cutOut) { c.end = fd_tm(s0 + cutOut); if (Math.abs(c.end.seconds - (s0 + cutOut)) > 0.01 || !inside()) { restore(); return false; } }
-        if (cutIn) {
-            c.start = fd_tm(s0 + cutIn);
-            if (Math.abs(c.inPoint.seconds - cutIn) > 0.01 || !inside()) { restore(); return false; }
-            try { c.move(fd_tm(-cutIn)); } catch (m) {} // traz o ataque de volta para onde você soltou
-            if (!inside()) { restore(); return false; }
-        }
-        return true;
-    } catch (e) { restore(); return false; }
+// Corte do som arrastado, pelo mesmo caminho que já funciona no som junto do preset: marca o início e o fim no item
+// da bin ForeverDeck SFX e troca o clipe que acabou de cair (inteiro) pelo cortado, no mesmo ponto e na mesma faixa.
+// Só mexe nesse clipe novo; o cortado é menor que o inteiro, então nunca encosta nos vizinhos.
+// Devolve o clipe novo (ou null) e quantos passos isso deixou no histórico.
+function fd_swapCut(c, trIdx, path, inMs, outMs) {
+    var seq = fd_seq(), track = seq.audioTracks[trIdx], s0 = c.start.seconds, e0 = c.end.seconds, full = e0 - s0;
+    var inSec = Math.max(0, Number(inMs) / 1000 || 0), outSec = Number(outMs) > 0 ? Number(outMs) / 1000 : 0;
+    if (outSec && outSec <= inSec + 0.02) outSec = 0;
+    var len = (outSec || full) - inSec;
+    if (!(len > 0.02) || len > full + 0.004) return { c: null, steps: 0 };
+    var item = fd_item(path); if (!item) return { c: null, steps: 0 };
+    var marks = fd_marks(item, inSec, outSec, full);
+    c.remove(false, false);
+    track.overwriteClip(item, s0);
+    var nc = fd_clipAt(track, s0, 0.02, true);
+    if (nc && Math.abs((nc.end.seconds - nc.start.seconds) - len) < 0.05) return { c: nc, steps: marks + 2 };
+    // não saiu como esperado: devolve o som inteiro no mesmo lugar
+    try { if (nc) nc.remove(false, false); fd_marks(item, 0, 0, full); track.overwriteClip(item, s0); } catch (e) {}
+    return { c: null, steps: -1, back: fd_clipAt(track, s0, 0.02, true) };
 }
 function fd_fixNew(path, before, db, inMs, outMs, fiMs, foMs) {
     try {
@@ -391,15 +389,19 @@ function fd_fixNew(path, before, db, inMs, outMs, fiMs, foMs) {
         }
         if (!fresh.length) return fd_ok({ n: 0 });
         if (fresh.length > 3) return fd_fail("clipes novos demais: não mexi em nada");
-        var n = 0, cut = 0, where = "";
+        var n = 0, cut = 0, where = "", steps = 0;
         for (i = 0; i < fresh.length; i++) {
             var ok = false;
-            if (db !== "" && db !== null && db !== undefined) ok = fd_volume(fresh[i].c, db);
-            if (Number(inMs) > 0 || Number(outMs) > 0) { if (fd_trimClip(fresh[i].c, inMs, outMs)) { cut++; ok = true; } }
+            if (Number(inMs) > 0 || Number(outMs) > 0) {
+                var sw = fd_swapCut(fresh[i].c, fresh[i].t, path, inMs, outMs);
+                if (sw.c) { fresh[i].c = sw.c; cut++; ok = true; } else if (sw.back) fresh[i].c = sw.back;
+                steps = steps < 0 || sw.steps < 0 ? -1 : steps + sw.steps;
+            }
+            if (db !== "" && db !== null && db !== undefined && fd_volume(fresh[i].c, db)) ok = true;
             if (Number(fiMs) > 0 || Number(foMs) > 0) { try { if (fd_fades(fresh[i].c, fiMs, foMs)) ok = true; } catch (e3) {} }
             if (ok) { n++; where = "A" + (fresh[i].t + 1); }
         }
-        return fd_ok({ n: n || fresh.length, track: where || ("A" + (fresh[0].t + 1)), trimmed: cut > 0 });
+        return fd_ok({ n: n || fresh.length, track: where || ("A" + (fresh[0].t + 1)), trimmed: cut > 0, steps: (Number(fiMs) > 0 || Number(foMs) > 0) ? -1 : steps, many: fresh.length });
     } catch (e) { return fd_fail(e); }
 }
 function fd_levelNew(path, before, db) {
