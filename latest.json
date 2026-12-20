@@ -1,4 +1,4 @@
 {
-  "version": "0.1.39",
-  "notes": "Instalador escuro, Ctrl para marcar vários, ordem própria nas pastas, pastas do Premiere e transição arrastada para o corte."
+  "version": "0.1.40",
+  "notes": "Correções de bugs: arrastar preset não trava mais, soltar som na janela não troca a tela, atualização não baixa de novo, configurações e backups mais seguros."
 }

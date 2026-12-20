@@ -1,4 +1,12 @@
 {
+  "0.1.40": [
+    "Arrastar um preset (e as agulhas e fades dos sons) não trava mais se a lista mudar no meio.",
+    "Soltar um som dentro da janela do ForeverDeck não troca mais a tela do app pelo arquivo.",
+    "A atualização pronta não é baixada de novo a cada meia hora.",
+    "Se o arquivo de configurações estragar, uma cópia dele fica guardada antes.",
+    "Recuperar backup nunca escreve por cima de um arquivo da Área de Trabalho.",
+    "Transição solta no corte: espera a linha certa aparecer na busca do Effects."
+  ],
   "0.1.39": [
     "Instalador todo escuro, combinando com o app.",
     "Ctrl + clique marca vários presets (Biblioteca) ou sons (aba Sons). Depois é só arrastar todos juntos para uma pasta.",
