@@ -1,4 +1,8 @@
 {
+  "0.1.43": [
+    "Logo novo: borda fina e discreta, no app, no ícone e no instalador.",
+    "Som arrastado da aba Sons para a timeline agora entra cortado do jeito que você marcou (ou do automático), com volume e fades."
+  ],
   "0.1.42": [
     "Dá para atualizar com o Premiere aberto: o app fecha, atualiza e abre sozinho de novo.",
     "Se a atualização não terminar, o aviso volta para Atualizar agora e diz o que houve, em vez de ficar parado em Instalando."
