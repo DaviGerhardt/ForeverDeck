@@ -305,7 +305,6 @@ static class Program {
             case "snap": Snap(r); break;
             case "cmp": Cmp(r, o); break;
             case "macro": Macro.Run(r, o); break;
-            case "srcdrag": Macro.RunSrc(r, o); break;
             case "wheel": Guarded(r, I(r, "x"), I(r, "y")); Macro.WheelAt(I(r, "x"), I(r, "y"), I(r, "delta", -120)); break;
             default: throw new Exception("comando desconhecido");
         }
@@ -928,59 +927,6 @@ static class Macro {
     public static void Run(Dictionary<string, object> r, Dictionary<string, object> o) {
         W.timeBeginPeriod(1); // pausas de 1 ms de verdade (sem isso o Windows arredonda para ~15 ms)
         try { RunIn(r, o); } finally { W.timeEndPeriod(1); }
-    }
-    public static void RunSrc(Dictionary<string, object> r, Dictionary<string, object> o) {
-        W.timeBeginPeriod(1);
-        try { SrcIn(r, o); } finally { W.timeEndPeriod(1); }
-    }
-    // Som arrastado do ForeverDeck: o app já abriu o som no Source Monitor com o início e o fim marcados.
-    // Aqui: mostra o Source Monitor (Shift+2), arrasta da imagem dele até o ponto onde a pessoa soltou
-    // (o Premiere põe só o trecho marcado, já cortado) e deixa tudo como estava (aba da frente e foco na timeline).
-    static void SrcIn(Dictionary<string, object> r, Dictionary<string, object> o) {
-        T = Stopwatch.StartNew(); Steps = new List<object>(); o["steps"] = Steps;
-        Hw = Program.S(r, "hwnd");
-        long hv; long.TryParse(Hw, out hv); var main = new IntPtr(hv);
-        uint pid0; Tid = W.GetWindowThreadProcessId(main, out pid0);
-        double sc = D(r, "sc", 1); Sc = sc; int sc4 = Math.Max(4, (int)Math.Round(sc * 4));
-        int tx = Program.I(r, "tx"), ty = Program.I(r, "ty");
-        int[] tl = Arr(r, "tl");
-        W.POINT cur; W.GetCursorPos(out cur);
-        Tab tabSrc = null;
-        try {
-            { var t0 = Stopwatch.StartNew(); string w0; while ((w0 = Program.Guard(Hw, int.MinValue, 0)) != null && t0.ElapsedMilliseconds < 300) Thread.Sleep(10); Chk(w0, "start"); }
-            W.RECT wr; W.GetWindowRect(main, out wr);
-            if (tl != null && (tx < tl[0] || tx > tl[2] || ty < tl[1] || ty > tl[3])) throw new Stop("pt", "Solte o som em cima da timeline do Premiere. Não pus nada.");
-            LeaveField("start");
-            int fst0; var full0 = Px(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T, out fst0);
-            var src = KeyPanel("shift+2", wr, null, "src");
-            if (src == null) throw new Stop("src", "Não achei o Source Monitor do Premiere (Window > Source Monitor). Não pus nada.");
-            o["src"] = src;
-            if (tl != null && !(src[2] <= tl[0] || src[0] >= tl[2] || src[3] <= tl[1] || src[1] >= tl[3])) throw new Stop("src", "O Source Monitor está na mesma moldura da timeline. Abra ele numa moldura separada (Window > Source Monitor). Não pus nada.");
-            // a aba que estava na frente dessa moldura antes do Shift+2 (para devolver no fim)
-            { int sq; var sS = Strip(src, sc); tabSrc = ActiveTab(Cut(full0, fst0, wr, sS, out sq), sq, sS, sc); }
-            St("source na frente");
-            Thread.Sleep(120); // o Premiere desenha o som que o app abriu
-            // arrasta da imagem do monitor (o meio, acima dos botões de baixo)
-            int sxp = (src[0] + src[2]) / 2, syp = src[1] + (src[3] - src[1]) * 40 / 100;
-            GP(sxp, syp, "arrastar");
-            DragFast(sxp, syp, tx, ty, sc4);
-            St("arrastado");
-            Thread.Sleep(25);
-            string why = Program.Guard(Hw, int.MinValue, 0);
-            if (why != null) throw new Stop("depois", "Depois de soltar o som apareceu algo no Premiere (" + why + "). Não mexi em mais nada.");
-            ClickTab(tabSrc, Sc, "src", o);
-            if (Caret()) { try { LeaveField("fim"); } catch { } }
-            if (!Caret()) { PanelKey("shift+3", "fim"); St("foco na timeline"); }
-            W.SetCursorPos(cur.X, cur.Y);
-            St("fim");
-            o["ok"] = true;
-        } catch (Stop e) {
-            if (e.Stage != "depois" && e.Stage != "start") { try { ClickTab(tabSrc, Sc, "src", o); if (!Caret()) PanelKey("shift+3", "fim"); } catch { } }
-            try { W.SetCursorPos(cur.X, cur.Y); } catch { }
-            St("parou: " + e.Stage);
-            o["ok"] = false; o["stage"] = e.Stage; o["error"] = e.Message;
-        }
-        o["ms"] = T.ElapsedMilliseconds;
     }
     static void RunIn(Dictionary<string, object> r, Dictionary<string, object> o) {
         T = Stopwatch.StartNew(); Steps = new List<object>(); o["steps"] = Steps;

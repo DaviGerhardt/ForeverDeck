@@ -380,9 +380,6 @@ function fd_swapCut(c, trIdx, path, inMs, outMs) {
     var inSec = Math.max(0, Number(inMs) / 1000 || 0), outSec = Number(outMs) > 0 ? Number(outMs) / 1000 : 0;
     if (outSec && outSec <= inSec + 0.02) outSec = 0;
     var len = (outSec || full) - inSec;
-    // já chegou cortado (arrastado pelo Source Monitor com início e fim marcados): não troca nada
-    var cin = -1; try { cin = c.inPoint.seconds; } catch (e0) {}
-    if (cin >= 0 && Math.abs(cin - inSec) < 0.03 && (outSec ? Math.abs(full - len) < 0.05 : true)) return { c: c, steps: 0, already: true };
     if (!(len > 0.02) || len > full + 0.004) return { c: null, steps: 0 };
     var item = fd_item(path); if (!item) return { c: null, steps: 0 };
     var marks = fd_marks(item, inSec, outSec, full);
@@ -393,31 +390,6 @@ function fd_swapCut(c, trIdx, path, inMs, outMs) {
     // não saiu como esperado: devolve o som inteiro no mesmo lugar
     try { if (nc) nc.remove(false, false); fd_marks(item, 0, 0, full); track.overwriteClip(item, s0); } catch (e) {}
     return { c: null, steps: -1, back: fd_clipAt(track, s0, 0.02, true) };
-}
-// Som arrastado do ForeverDeck: abre o som (do bin ForeverDeck SFX) no Source Monitor com o início e o fim marcados,
-// para o arrasto do monitor até a timeline já pôr só o trecho certo. Guarda o que estava no Source Monitor antes.
-var FD_SRC_PREV = null;
-function fd_srcOpen(path, inMs, outMs, durMs) {
-    try {
-        if (!app.sourceMonitor || !app.sourceMonitor.openProjectItem) return fd_fail("Esta versão do Premiere não deixa abrir o som no Source Monitor.");
-        var item = fd_item(path); if (!item) return fd_fail("Não consegui importar o som.");
-        FD_SRC_PREV = null;
-        try { var pv = app.sourceMonitor.getProjectItem(); if (pv && pv.nodeId !== item.nodeId) FD_SRC_PREV = pv; } catch (e0) {}
-        var inSec = Math.max(0, Number(inMs) / 1000 || 0), outSec = Number(outMs) > 0 ? Number(outMs) / 1000 : 0, dur = Number(durMs) > 0 ? Number(durMs) / 1000 : 0;
-        if (outSec && outSec <= inSec + 0.02) outSec = 0;
-        var n = fd_marks(item, inSec, outSec, dur);
-        app.sourceMonitor.openProjectItem(item);
-        return fd_ok({ marks: n, prev: FD_SRC_PREV ? 1 : 0 });
-    } catch (e) { return fd_fail(e); }
-}
-// depois de soltar: o Source Monitor volta a mostrar o que mostrava (ou fecha o som, se estava vazio)
-function fd_srcBack() {
-    try {
-        var pv = FD_SRC_PREV; FD_SRC_PREV = null;
-        if (pv) { try { app.sourceMonitor.openProjectItem(pv); return fd_ok({ back: 1 }); } catch (e1) {} }
-        try { app.sourceMonitor.closeClip(); } catch (e2) {}
-        return fd_ok({ back: 0 });
-    } catch (e) { return fd_fail(e); }
 }
 function fd_fixNew(path, before, db, inMs, outMs, fiMs, foMs) {
     try {

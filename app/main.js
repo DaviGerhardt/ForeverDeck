@@ -408,29 +408,22 @@ ipcMain.handle("pdrop", async (e, id, x, y) => {
 });
 // etiqueta que acompanha o mouse enquanto arrasta um preset (por cima de tudo, sem pegar cliques)
 let ghost = null;
-function pghost(what, name, x, y, extra) {
+function pghost(what, name, x, y) {
   try {
     if (what === "end") { if (ghost && !ghost.isDestroyed()) ghost.hide(); return; }
     if (what === "start") {
-      const snd = !!(extra && typeof extra === "object"), W = snd ? 240 : 260, H = snd ? 58 : 40;
-      if (ghost && !ghost.isDestroyed()) { try { ghost.setSize(W, H); } catch (x) {} }
       if (!ghost || ghost.isDestroyed()) {
-        ghost = new BrowserWindow({ width: W, height: H, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false, webPreferences: { sandbox: true, contextIsolation: true } });
+        ghost = new BrowserWindow({ width: 260, height: 40, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false, webPreferences: { sandbox: true, contextIsolation: true } });
         ghost.setIgnoreMouseEvents(true); ghost.setAlwaysOnTop(true, "screen-saver");
       }
       const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-      const wave = snd && typeof extra.wave === "string" && /^[MLZ0-9. ]+$/.test(extra.wave) && extra.wave.length < 20000 ? extra.wave : "", wn = Math.max(1, Math.min(400, Math.round(+(snd && extra.n) || 1)));
-      // som: etiqueta no jeito de um clipe de áudio do Premiere (verde), com a onda do trecho que vai entrar (já cortado)
-      const html = snd ? '<html><body style="margin:0;background:transparent;font:600 11px Segoe UI,sans-serif;overflow:hidden"><div style="margin:4px;width:228px;height:48px;box-sizing:border-box;border-radius:6px;background:linear-gradient(#3fa977,#2e8a5e);border:1px solid #7fe0ae;box-shadow:0 6px 18px rgba(0,0,0,.45);overflow:hidden;position:relative">' +
-        '<div style="position:absolute;left:7px;right:7px;top:3px;display:flex;gap:6px;color:#f3fff8;white-space:nowrap"><span style="overflow:hidden;text-overflow:ellipsis;flex:1">' + esc(String(name || "").slice(0, 60)) + '</span><span style="opacity:.85">' + esc(String(extra.dur || "").slice(0, 12)) + "</span></div>" +
-        (wave ? '<svg viewBox="0 0 ' + wn + ' 100" preserveAspectRatio="none" style="position:absolute;left:4px;right:4px;bottom:3px;width:220px;height:28px"><path d="' + wave + '" fill="rgba(235,255,244,.9)"/></svg>' : '<div style="position:absolute;left:8px;right:8px;bottom:16px;height:1px;background:rgba(235,255,244,.7)"></div>') +
-        "</div></body></html>" : '<html><body style="margin:0;background:transparent;font:600 12px Segoe UI,sans-serif;overflow:hidden"><div style="display:inline-flex;align-items:center;gap:7px;max-width:244px;margin:4px;padding:6px 11px;border-radius:9px;background:rgba(24,28,40,.94);border:1px solid #5a74e6;color:#eef0f4;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:#7d9bff">●</span>' + esc(String(name || "").slice(0, 60)) + "</div></body></html>";
+      const html = '<html><body style="margin:0;background:transparent;font:600 12px Segoe UI,sans-serif;overflow:hidden"><div style="display:inline-flex;align-items:center;gap:7px;max-width:244px;margin:4px;padding:6px 11px;border-radius:9px;background:rgba(24,28,40,.94);border:1px solid #5a74e6;color:#eef0f4;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:#7d9bff">●</span>' + esc(String(name || "").slice(0, 60)) + "</div></body></html>";
       ghost.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch(() => {});
     }
     if (ghost && !ghost.isDestroyed() && isFinite(x) && isFinite(y)) { ghost.setPosition(Math.round(x) + 14, Math.round(y) + 14); if (!ghost.isVisible()) ghost.showInactive(); }
   } catch (e) {}
 }
-ipcMain.on("pghost", (e, what, name, x, y, extra) => pghost(what, name, x, y, extra));
+ipcMain.on("pghost", (e, what, name, x, y) => pghost(what, name, x, y));
 
 bridge.on("slot", (n) => {
   if (n === "busca") { showPalette(); return; }
@@ -656,46 +649,8 @@ ipcMain.on("drag", (e, file, more) => {
   config.save(); push();
   files.forEach((f, i) => { const snap = snaps[i]; if (snap && Date.now() - snap.at < 20000) dragFix(f, snap.p); });
 });
-// Um som arrastado pelo próprio app e solto fora da janela: se caiu na timeline do Premiere, entra JÁ CORTADO.
-// O som abre no Source Monitor com o início e o fim marcados e o ajudante arrasta de lá até o ponto onde você soltou
-// (o mesmo que arrastar à mão do Source Monitor). Depois o Source Monitor volta como estava.
-let sdropBusy = false;
-ipcMain.handle("sdrop", async (e, file, x, y) => {
-  pghost("end");
-  if (typeof file !== "string" || !sfx.some((s) => s.path === file) || !isFinite(x) || !isFinite(y)) return { ok: false, error: "Arraste um som da aba Sons." };
-  if (sdropBusy) return { ok: false, error: "Ainda pondo o som anterior." };
-  if (!bridge.connected) return { ok: false, error: "O painel do ForeverDeck no Premiere não está conectado (Window > Extensions > ForeverDeck)." };
-  let pt = { x, y }; try { pt = screen.dipToScreenPoint({ x: Math.round(x), y: Math.round(y) }); } catch (er) {}
-  const miss = { ok: false, error: "Solte o som em cima da timeline do Premiere." };
-  const pm = await helper.cmd("premiere").catch(() => null);
-  if (!pm || !pm.found) return { ok: false, error: "Premiere não encontrado. Ele está aberto?" };
-  if (pt.x < pm.x || pt.y < pm.y || pt.x >= pm.x + pm.w || pt.y >= pm.y + pm.h) return miss;
-  const L = C.prefs.layout, tl = L && L.win === pm.w + "x" + pm.h && L.tl;
-  if (tl && (pt.x < tl[0] || pt.x > tl[2] || pt.y < tl[1] || pt.y > tl[3])) return miss;
-  sdropBusy = true;
-  const name = (soundOf(file) || { name: "Som" }).name;
-  try {
-    const sa = soundArgs(file);
-    const before = await bridge.call("fd_clipsOf", [file]).catch(() => null);
-    if (!before || !before.ok) return { ok: false, error: "Não consegui ler a timeline do Premiere. Não pus nada." };
-    const so = await bridge.call("fd_srcOpen", [file, sa.start, sa.end, sa.dur]).catch((x) => ({ ok: false, err: x.message }));
-    if (!so || !so.ok) return { ok: false, error: (so && so.err) || "Não consegui abrir o som no Source Monitor." };
-    await helper.cmd("waitKeysUp", { ms: 900 }).catch(() => {});
-    await helper.cmd("focus", { hwnd: pm.hwnd }).catch(() => {});
-    const sc = applier.scaleAt(pm.x + 10, pm.y + 10);
-    let m = null;
-    try { m = await helper.cmd("srcdrag", { hwnd: pm.hwnd, sc, tx: pt.x, ty: pt.y, tl: tl || undefined }, 9000); }
-    catch (x) { m = { ok: false, error: x.message }; }
-    finally { await bridge.call("fd_srcBack", []).catch(() => {}); }
-    if (!m || !m.ok) { note({ ok: false, at: Date.now(), msg: "Som arrastado: " + ((m && m.error) || "não consegui pôr") }); return { ok: false, error: (m && m.error) || "Não consegui pôr o som." }; }
-    const id = "s:" + file, u = C.uses[id] || { n: 0 }; u.n++; u.last = Date.now(); C.uses[id] = u; config.save(); push();
-    // volume e fades no clipe novo (o corte já veio do Source Monitor; se não veio, corrige como antes)
-    dragFix(file, Promise.resolve({ ids: before.ids, items: before.items }), { src: true });
-    return { ok: true, msg: name + " na timeline" };
-  } finally { sdropBusy = false; }
-});
 // Depois de soltar o som na timeline: só o clipe novo recebe o volume e o corte (início/fim) do som.
-async function dragFix(file, idsP, how) {
+async function dragFix(file, idsP) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const sa = soundArgs(file), db = Math.abs(sa.db) > 0.01 ? sa.db : "";
   const before = await Promise.race([idsP, sleep(4000).then(() => null)]);
@@ -704,8 +659,7 @@ async function dragFix(file, idsP, how) {
   let binned = typeof before.items !== "string", moved = false;
   // 2) volume, corte e fades só no clipe novo
   let fixed = db === "" && !sa.start && !sa.end && !sa.fi && !sa.fo;
-  const waits = how && how.src ? [150, 400, 1000, 2500] : [600, 1200, 2500, 5000];
-  for (const wait of waits) {
+  for (const wait of [600, 1200, 2500, 5000]) {
     if (binned && fixed) return;
     await sleep(wait);
     if (!binned) {
