@@ -329,6 +329,7 @@ async function run(id, opts) {
         if (more.length) msg += extra === more.length ? " (em cada clipe)" : " · som em " + (extra + 1) + " de " + (more.length + 1) + " clipes";
       }
       note({ ok: true, at: Date.now(), msg, ms: Date.now() - t0, steps: res.steps });
+      if (!opts.at) await bridge.call("fd_restoreSel", []).catch(() => {});
     } else if (id.startsWith("s:")) {
       const file = id.slice(2), sa = soundArgs(file);
       const pos = await bridge.call("fd_playhead", []);
@@ -354,6 +355,7 @@ async function run(id, opts) {
         const r = await bridge.call("fd_effect", [name, kind]);
         if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui aplicar o efeito.");
         add(r.n || 1);
+        await bridge.call("fd_restoreSel", []).catch(() => {});
         msg = name + " aplicado em " + (r.of > 1 ? r.n + (r.n < r.of ? " de " + r.of : "") + " clipes" : tg.name);
       } else {
         const fr = (C.items[id] && +C.items[id].frames) || 0;
@@ -374,6 +376,7 @@ async function run(id, opts) {
     C.last = id; config.save();
     return { ok: true, msg };
   } catch (e) {
+    if (!opts.at && /^(p:|e:)/.test(id)) await bridge.call("fd_restoreSel", []).catch(() => {}); // a seleção volta como estava
     note({ ok: false, at: Date.now(), msg: e.message, ms: Date.now() - t0, steps: e.steps, dir: e.dir });
     if (tray) try { tray.displayBalloon({ title: "ForeverDeck", content: e.message, iconType: "warning" }); } catch (x) {}
     return { ok: false, error: e.message };

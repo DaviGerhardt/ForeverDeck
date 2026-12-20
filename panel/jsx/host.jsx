@@ -4,6 +4,7 @@
 var FD_BIN = "ForeverDeck SFX";
 var FD_TARGET = null; // último clipe escolhido como alvo
 var FD_PICKED = []; // todos os alvos (vários clipes selecionados)
+var FD_PREVSEL = null; // seleção que você tinha antes de aplicar (volta como estava no fim)
 
 function fd_q(s) { return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, "\\n") + '"'; }
 function fd_json(o) {
@@ -35,11 +36,11 @@ function fd_clipAt(track, t, tol, startOnly) {
     return null;
 }
 
-// Onde aplicar (modo automático), na ordem:
-//  1) clipe(s) SELECIONADO(s) que estão na agulha (começam no corte ou passam por ela) - obedece a seleção
-//  2) sem seleção na agulha: o clipe que COMEÇA no corte (direita do X), o de cima se houver vários
-//  3) sem corte na agulha: o clipe embaixo da agulha, o de cima
-// Seleção esquecida longe da agulha é ignorada (e desmarcada, para o preset não ir parar nela).
+// Onde aplicar (modo automático), na ordem que você escolheu:
+//  1) agulha num corte: o clipe que COMEÇA no corte (direita do X), o de cima se houver vários
+//  2) clipe(s) SELECIONADO(s), onde estiverem (vários: todos)
+//  3) nada disso: o clipe embaixo da agulha, o de cima
+// No fim, a seleção volta a ser a que você tinha (fd_restoreSel), para o próximo preset não cair no clipe errado.
 function fd_touches(c, t, tol) { var s = c.start.seconds, e = c.end.seconds; return Math.abs(s - t) <= tol || (s <= t + tol && e > t + tol); }
 function fd_target(mode, track, kind) {
     try {
@@ -48,14 +49,12 @@ function fd_target(mode, track, kind) {
         var isA = kind === "audio", tracks = isA ? seq.audioTracks : seq.videoTracks;
         var picked = [], how = "", ti = -1;
         var sel = seq.getSelection(), mine = [];
+        FD_PREVSEL = []; for (var a0 = 0; a0 < sel.length; a0++) if (sel[a0]) FD_PREVSEL.push(sel[a0]);
         for (var b = 0; b < sel.length; b++) { var c0 = sel[b]; if (c0 && c0.mediaType === (isA ? "Audio" : "Video")) mine.push(c0); }
-        // 2+ clipes selecionados: seleção de propósito, vale onde estiverem. 1 só: vale se estiver na agulha
-        // (seleção esquecida longe da agulha é ignorada).
-        if (mine.length > 1) { picked = mine.slice(); picked.sort(function (x, y) { return x.start.seconds - y.start.seconds; }); how = picked.length + " selecionados"; }
-        else if (mine.length === 1 && fd_touches(mine[0], t, tol)) { picked = mine; how = "selecionado"; }
-        if (!picked.length) {
-            for (var i = tracks.numTracks - 1; i >= 0 && !picked.length; i--) { if (fd_locked(tracks[i])) continue; var c1 = fd_clipAt(tracks[i], t, tol, true); if (c1) { picked.push(c1); ti = i; how = "corte"; } }
-        }
+        // 1) corte na agulha
+        for (var i = tracks.numTracks - 1; i >= 0 && !picked.length; i--) { if (fd_locked(tracks[i])) continue; var c1 = fd_clipAt(tracks[i], t, tol, true); if (c1) { picked.push(c1); ti = i; how = "corte"; } }
+        // 2) selecionado(s), onde estiverem
+        if (!picked.length && mine.length) { picked = mine.slice(); picked.sort(function (x, y) { return x.start.seconds - y.start.seconds; }); how = picked.length > 1 ? picked.length + " selecionados" : "selecionado"; }
         if (!picked.length) {
             for (var j = tracks.numTracks - 1; j >= 0 && !picked.length; j--) { if (fd_locked(tracks[j])) continue; var c2 = fd_clipAt(tracks[j], t, tol, false); if (c2) { picked.push(c2); ti = j; how = "agulha"; } }
         }
@@ -92,6 +91,15 @@ function fd_sig(clip) {
         }
     }
     return { comps: clip.components.numItems, keys: keys, sig: fd_hash(out.join("|")) };
+}
+// devolve a seleção que você tinha antes de aplicar
+function fd_restoreSel() {
+    try {
+        var prev = FD_PREVSEL; FD_PREVSEL = null; if (!prev) return fd_ok({ n: -1 });
+        fd_deselectAll(fd_seq());
+        for (var i = 0; i < prev.length; i++) { try { prev[i].setSelected(true, i === prev.length - 1); } catch (e1) {} }
+        return fd_ok({ n: prev.length });
+    } catch (e) { return fd_fail(e); }
 }
 function fd_comps() {
     try { if (!FD_TARGET) return fd_fail("sem alvo"); return fd_ok(fd_sig(FD_TARGET)); } catch (e) { return fd_fail(e); }

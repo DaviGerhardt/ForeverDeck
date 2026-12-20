@@ -1,4 +1,4 @@
 {
-  "version": "0.1.43",
-  "notes": "Logo novo com borda fina e discreta, e som arrastado da aba Sons entra cortado."
+  "version": "0.1.44",
+  "notes": "Ordem de onde o preset entra: corte na agulha, depois o selecionado (onde estiver), depois embaixo da agulha; a seleção volta como estava."
 }

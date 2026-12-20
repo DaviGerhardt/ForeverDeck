@@ -1,4 +1,8 @@
 {
+  "0.1.44": [
+    "Onde o preset entra: 1) agulha num corte, o clipe da frente; 2) o clipe selecionado, onde estiver (vários: todos); 3) o clipe embaixo da agulha.",
+    "Depois de aplicar, a seleção da timeline volta a ser a que você tinha."
+  ],
   "0.1.43": [
     "Logo novo: borda fina e discreta, no app, no ícone e no instalador.",
     "Som arrastado da aba Sons para a timeline agora entra cortado do jeito que você marcou (ou do automático), com volume e fades."
