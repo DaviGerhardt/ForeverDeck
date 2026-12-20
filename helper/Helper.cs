@@ -1099,7 +1099,8 @@ static class Macro {
     static void Restore(Tab tabEc, Tab tabFx, bool wasTl, Dictionary<string, object> o) {
         ClickTab(tabEc, Sc, "ec", o);
         ClickTab(tabFx, Sc, "fx", o);
-        if (Caret()) { o["warn"] = "O cursor ficou na busca do painel Effects."; return; }
+        // o cursor ainda na busca: sai dela com Esc (como no começo); só então o Shift+3 não vira "#" no campo
+        if (Caret()) { try { LeaveField("fim"); } catch { o["warn"] = "O cursor ficou na busca do painel Effects."; return; } }
         PanelKey("shift+3", "fim"); St("foco na timeline" + (wasTl ? "" : " (antes estava em outro painel)"));
     }
     static void Clear(int sx, int sy, int[] R, int sc4, Dictionary<string, object> o) {
