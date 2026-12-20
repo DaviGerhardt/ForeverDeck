@@ -1,4 +1,8 @@
 {
+  "0.1.46": [
+    "Arrastar uma transição para um corte agora acha a linha certa na busca do Effects, mesmo com plugins (BCC, Sapphire...) mostrando outras parecidas",
+    "Depois de um preset, o cursor sai da busca do Effects e o foco volta para a timeline"
+  ],
   "0.1.45": [
     "Depois de um preset, o foco volta para a timeline: o Ctrl+Z seguinte desfaz lá, mesmo com o layout mudado",
     "Depois de arrastar um som do ForeverDeck, o Premiere volta para a frente"

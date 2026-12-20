@@ -1,4 +1,4 @@
 {
-  "version": "0.1.45",
-  "notes": "Ctrl+Z sempre no Premiere depois de um preset ou de arrastar um som"
+  "version": "0.1.46",
+  "notes": "Transição arrastada funciona com plugins de transição instalados"
 }
