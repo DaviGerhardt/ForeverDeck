@@ -1,4 +1,10 @@
 {
+  "0.1.41": [
+    "O som junto do preset entra logo depois do preset, sem esperar a conferência; arrastando, o arquivo do som já fica pronto antes.",
+    "Transição arrastada para o corte: o app confere na própria busca do Effects se apareceu só ela, em vez de adivinhar pelos nomes.",
+    "As prints de diagnóstico guardam só as 20 últimas.",
+    "Rolar a rodinha do mouse não cancela mais o “um Ctrl+Z desfaz tudo”, e o registro mostra quando ele foi cancelado e por quê."
+  ],
   "0.1.40": [
     "Arrastar um preset (e as agulhas e fades dos sons) não trava mais se a lista mudar no meio.",
     "Soltar um som dentro da janela do ForeverDeck não troca mais a tela do app pelo arquivo.",

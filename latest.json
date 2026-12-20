@@ -1,4 +1,4 @@
 {
-  "version": "0.1.40",
-  "notes": "Correções de bugs: arrastar preset não trava mais, soltar som na janela não troca a tela, atualização não baixa de novo, configurações e backups mais seguros."
+  "version": "0.1.41",
+  "notes": "Som junto entra mais rápido, transição arrastada conferida na própria busca do Effects, diagnóstico com limite, registro do Ctrl+Z junto."
 }
