@@ -97,7 +97,9 @@ class Applier {
       const L = P.layout && P.layout.win === pm.w + "x" + pm.h ? P.layout : {};
       const sc = this.scaleAt(pm.x + 10, pm.y + 10);
       const args = { hwnd: pm.hwnd, name: preset.name, idx, minText: Math.max(10, Math.min(60, preset.name.length * 3)), sc,
-        mode: mode === "auto" ? "ec" : "pt", tx: at ? at.x : cursor.x, ty: at ? at.y : cursor.y, inTl: at ? 1 : 0, minRows: 2, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
+        mode: mode === "auto" ? "ec" : "pt", tx: at ? at.x : cursor.x, ty: at ? at.y : cursor.y, inTl: at ? 1 : 0,
+        // transição: a linha dela vem depois de 2 pastas (Video Transitions › Dissolve › Cross Dissolve); espera as 3 aparecerem
+        minRows: opts.tr ? 3 : 2, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
       if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
       // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
       // aplica e no fim devolve a seleção inteira

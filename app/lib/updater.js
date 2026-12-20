@@ -47,6 +47,8 @@ class Updater extends EventEmitter {
       if (!best || !newer(best.tag_name, cur)) { this.set({ status: "uptodate", version: cur, checkedAt: Date.now() }); return; }
       const v = best.tag_name.replace(/^v/, "");
       if (!manual && this.prefs.skipVersion === v) { this.set({ status: "skipped", version: v, checkedAt: Date.now() }); return; }
+      // já baixada e pronta: não baixa de novo a cada busca
+      if (this.ready === v && this.file && fs.existsSync(this.file)) { this.set({ status: "ready", version: v, checkedAt: Date.now() }); return; }
       this.release = best;
       this.set({ status: "available", version: v, notes: String(best.body || "").slice(0, 600), checkedAt: Date.now() });
       if (this.prefs.autoUpdate || manual) await this.download();
@@ -68,7 +70,7 @@ class Updater extends EventEmitter {
     if (a.size && buf.length !== a.size) throw new Error("download incompleto");
     if (a.digest && /^sha256:/.test(a.digest)) { const h = crypto.createHash("sha256").update(buf).digest("hex"); if ("sha256:" + h !== a.digest) throw new Error("arquivo diferente do publicado"); }
     fs.writeFileSync(out, buf);
-    this.file = out;
+    this.file = out; this.ready = this.release.tag_name.replace(/^v/, "");
     this.set({ status: "ready", progress: 100 });
   }
   // só quando a pessoa clica em "Atualizar agora"

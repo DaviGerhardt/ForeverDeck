@@ -577,14 +577,20 @@ function newsBox() {
 // ---------- desenhar ----------
 // enquanto um slider está sendo arrastado nada é redesenhado (senão o slider é trocado no meio e o arrasto se perde)
 document.addEventListener("pointerdown", (e) => { if (e.target && e.target.type === "range") ui.sliding = true; }, true);
-const endSlide = () => { if (!ui.sliding) return; ui.sliding = false; if (ui.slideRender) { ui.slideRender = false; render(true); } };
+const endSlide = () => { if (!ui.sliding) return; ui.sliding = false; if (ui.slideRender && !ui.hold) { ui.slideRender = false; render(true); } };
+// arrastando algo (preset, agulha, fade, onda): o redesenho espera o mouse soltar, para o que você segura não sumir de baixo dele
+function holdOn() { ui.hold = (ui.hold || 0) + 1; }
+function holdOff() { ui.hold = Math.max(0, (ui.hold || 0) - 1); if (!ui.hold && !ui.sliding && ui.slideRender) setTimeout(() => { if (!ui.hold && !ui.sliding && ui.slideRender) { ui.slideRender = false; render(true); } }, 0); }
+// rede de segurança: soltou o mouse (ou a janela perdeu o foco) e nada liberou: libera, para a tela nunca ficar parada
+function holdReset() { setTimeout(() => { if (ui.hold && !ui.pdrag) { ui.hold = 1; holdOff(); } }, 60); }
+document.addEventListener("pointerup", holdReset, true); document.addEventListener("pointercancel", holdReset, true); window.addEventListener("blur", holdReset);
 window.addEventListener("pointerup", endSlide, true); window.addEventListener("pointercancel", endSlide, true); window.addEventListener("blur", endSlide);
 function render(keepFocus) {
   if (!S) return;
   // o que você acabou de mudar vale até o app confirmar que salvou (senão uma atualização no meio traz o valor antigo)
   for (const k in ui.local || {}) { const l = ui.local[k]; if (Date.now() - l.t < 2500) S.prefs[k] = l.v; else delete ui.local[k]; }
   FD.usePrefs(S);
-  if (ui.sliding) { ui.slideRender = true; return; }
+  if (ui.sliding || ui.hold) { ui.slideRender = true; return; }
   const st = $("status"); st.className = "status click" + (S.premiere ? " on" : ""); st.title = S.premiere ? "" : "Como abrir o painel";
   const stxt = S.premiere ? "Premiere conectado" : "Abra o painel no Premiere"; if ($("statusText").textContent !== stxt) $("statusText").textContent = stxt;
   if (ui.ob == null) { ui.ob = !S.prefs.onboarded; if (ui.ob) ui.anim = true; }
@@ -1022,7 +1028,7 @@ document.addEventListener("pointerdown", (e) => {
   const ed = h.closest(".wedit"), wv = ed.querySelector(".wave"), dur = +ed.dataset.dur, s = soundByPath(ed.dataset.edit); if (!s || !dur) return;
   const t = sndTrim(s); let a = t.start, b = t.end || dur;
   try { h.setPointerCapture(e.pointerId); } catch (x) {}
-  ed.classList.add("drag"); h.classList.add("grab");
+  ed.classList.add("drag"); h.classList.add("grab"); holdOn();
   const move = (ev) => {
     const r = wv.getBoundingClientRect(), ms = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * dur;
     if (h.dataset.h === "in") a = Math.max(0, Math.min(ms, b - 30)); else b = Math.min(dur, Math.max(ms, a + 30));
@@ -1030,7 +1036,7 @@ document.addEventListener("pointerdown", (e) => {
   };
   const up = () => {
     h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
-    ed.classList.remove("drag"); h.classList.remove("grab");
+    ed.classList.remove("drag"); h.classList.remove("grab"); holdOff();
     saveManual(s, a, b);
   };
   h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
@@ -1042,7 +1048,7 @@ document.addEventListener("pointerdown", (e) => {
   const ed = h.closest(".wedit"), wv = ed.querySelector(".wave"), dur = +ed.dataset.dur, s = soundByPath(ed.dataset.edit); if (!s || !dur) return;
   const t = sndTrim(s), a = t.start, b = t.end || dur, f = FD.fadesOf(S.soundMeta[s.path]); let fi = f.fi, fo = f.fo;
   try { h.setPointerCapture(e.pointerId); } catch (x) {}
-  ed.classList.add("fdrag"); h.classList.add("grab", "on");
+  ed.classList.add("fdrag"); h.classList.add("grab", "on"); holdOn();
   const move = (ev) => {
     const r = wv.getBoundingClientRect(), ms = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * dur, room = Math.max(0, b - a - 10);
     if (h.dataset.f === "in") fi = Math.round(Math.max(0, Math.min(ms - a, room - fo))); else fo = Math.round(Math.max(0, Math.min(b - ms, room - fi)));
@@ -1052,7 +1058,7 @@ document.addEventListener("pointerdown", (e) => {
   };
   const up = () => {
     h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
-    ed.classList.remove("fdrag"); h.classList.remove("grab");
+    ed.classList.remove("fdrag"); h.classList.remove("grab"); holdOff();
     const patch = h.dataset.f === "in" ? { fadeInMs: fi || null } : { fadeOutMs: fo || null };
     S.soundMeta[s.path] = Object.assign(S.soundMeta[s.path] || {}, patch); FD.usePrefs(S); // já vale na prévia, antes do app confirmar
     window.fd.set("soundMeta", s.path, patch);
@@ -1072,9 +1078,9 @@ document.addEventListener("pointerdown", (e) => {
   const frac = (ev) => { const r = wv.getBoundingClientRect(); return Math.max(0, Math.min(0.999, (ev.clientX - r.left) / r.width)); };
   FD.seek(file, frac(e), db, end);
   try { wv.setPointerCapture(e.pointerId); } catch (x) {}
-  wv.classList.add("scrub"); ui.scrub = true;
+  wv.classList.add("scrub"); ui.scrub = true; holdOn();
   const move = (ev) => { const P = FD.play, f = frac(ev); wv.style.setProperty("--h", (f * 100).toFixed(2) + "%"); if (P.a && P.file === file && P.a.duration) { P.a.currentTime = f * P.a.duration; if (P.end && P.a.currentTime >= P.end) P.end = 0; wv.style.setProperty("--p", (f * 100).toFixed(2) + "%"); } };
-  const up = () => { ui.scrub = false; wv.classList.remove("scrub"); wv.removeEventListener("pointermove", move); wv.removeEventListener("pointerup", up); wv.removeEventListener("pointercancel", up); };
+  const up = () => { ui.scrub = false; holdOff(); wv.classList.remove("scrub"); wv.removeEventListener("pointermove", move); wv.removeEventListener("pointerup", up); wv.removeEventListener("pointercancel", up); };
   wv.addEventListener("pointermove", move); wv.addEventListener("pointerup", up); wv.addEventListener("pointercancel", up);
 });
 // linha fraquinha mostrando onde vai tocar
@@ -1224,7 +1230,7 @@ document.addEventListener("pointerdown", (e) => {
     last = ev;
     if (!on) {
       if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 10) return;
-      on = true; ui.pdrag = { id, ids, at: Date.now() }; if (ui.cm) closeCm();
+      on = true; holdOn(); ui.pdrag = { id, ids, at: Date.now() }; if (ui.cm) closeCm();
       document.querySelectorAll(".list .row").forEach((r) => { const k = r.querySelector("[data-sel]"); if (k && ids.indexOf(k.dataset.sel) >= 0) r.classList.add("dragging"); });
       document.body.classList.add("pdragging"); renderDock();
       window.fd.pghost("start", ids.length > 1 ? ids.length + " itens" : nameOf(id), ev.screenX, ev.screenY);
@@ -1232,8 +1238,8 @@ document.addEventListener("pointerdown", (e) => {
     window.fd.pghost("move", "", ev.screenX, ev.screenY);
     const t = spot(ev); mark(t); markIns(t ? null : insAt(ev));
   };
-  const stop = () => { pk.removeEventListener("pointermove", move); pk.removeEventListener("pointerup", up); pk.removeEventListener("pointercancel", cancel); document.removeEventListener("keydown", esc, true); };
-  const finish = () => { ui.pdragJust = Date.now(); ui.pdrag = null; mark(null); markIns(null); document.querySelectorAll(".list .row.dragging").forEach((r) => r.classList.remove("dragging")); document.body.classList.remove("pdragging"); renderDock(); window.fd.pghost("end"); };
+  const stop = () => { pk.removeEventListener("pointermove", move); pk.removeEventListener("pointerup", up); pk.removeEventListener("pointercancel", cancel); pk.removeEventListener("lostpointercapture", cancel); document.removeEventListener("keydown", esc, true); };
+  const finish = () => { ui.pdragJust = Date.now(); ui.pdrag = null; holdOff(); mark(null); markIns(null); document.querySelectorAll(".list .row.dragging").forEach((r) => r.classList.remove("dragging")); document.body.classList.remove("pdragging"); renderDock(); window.fd.pghost("end"); };
   const cancel = () => { stop(); if (on) finish(); };
   const esc = (ev) => { if (ev.key === "Escape" && on) { ev.preventDefault(); ev.stopPropagation(); cancel(); } };
   const up = async (ev) => {
@@ -1262,7 +1268,7 @@ document.addEventListener("pointerdown", (e) => {
     const r = await window.fd.pdrop(id, ev.screenX, ev.screenY);
     toast(r.ok ? r.msg : r.error, !r.ok);
   };
-  pk.addEventListener("pointermove", move); pk.addEventListener("pointerup", up); pk.addEventListener("pointercancel", cancel);
+  pk.addEventListener("pointermove", move); pk.addEventListener("pointerup", up); pk.addEventListener("pointercancel", cancel); pk.addEventListener("lostpointercapture", cancel);
   document.addEventListener("keydown", esc, true);
 });
 

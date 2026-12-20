@@ -338,6 +338,7 @@ async function run(id, opts) {
       const name = id.slice(4), k = name.toLowerCase(), fr = (C.items[id] && +C.items[id].frames) || 0;
       const names = lib.presets.map((p) => p.name).concat(fxLib ? [].concat(fxLib.videoEffects || [], fxLib.audioEffects || [], fxLib.videoTransitions || [], fxLib.audioTransitions || []) : []);
       const hits = names.filter((n) => String(n).toLowerCase().includes(k)).length;
+      if (!hits) throw new Error("Não apliquei: ainda não sei as transições do seu Premiere. Abra o painel do ForeverDeck no Premiere e tente de novo.");
       if (hits !== 1) throw new Error("Não apliquei: “" + name + "” aparece em mais de um item na busca do painel Effects, então não dá para achar a linha certa. Use a tecla ou Aplicar agora.");
       const res = await applier.apply({ id, name, audio: id[2] === "a" }, lib, { at: opts.at, tr: { name, frames: fr } });
       add(res.unchanged ? 0 : res.hist || 1);
@@ -512,7 +513,10 @@ ipcMain.handle("restoreBackup", async () => {
   const labels = list.map((f) => f.slice(0, 16).replace(/^(\d{4})-(\d\d)-(\d\d)-(\d\d)-(\d\d)/, "$3/$2/$1 $4:$5"));
   const pick = await dialog.showMessageBox(dash, { type: "question", title: "Recuperar presets", message: "Qual cópia você quer recuperar?", detail: "A mais nova é a de cima. Se um preset sumiu, escolha uma de antes do sumiço.", buttons: labels.slice(0, 8).concat(["Cancelar"]), cancelId: Math.min(8, labels.length), noLink: true });
   if (pick.response >= Math.min(8, labels.length)) return { ok: false, cancel: true };
-  const out = path.join(app.getPath("desktop"), "Presets ForeverDeck " + labels[pick.response].replace(/[/:]/g, "-") + ".prfpset");
+  // nunca escreve por cima de um arquivo que já existe na Área de Trabalho
+  const base = path.join(app.getPath("desktop"), "Presets ForeverDeck " + labels[pick.response].replace(/[/:]/g, "-"));
+  let out = base + ".prfpset"; for (let n = 2; fs.existsSync(out) && n < 100; n++) out = base + " (" + n + ").prfpset";
+  if (fs.existsSync(out)) return { ok: false, error: "Já há cópias demais na Área de Trabalho." };
   fs.writeFileSync(out, require("zlib").gunzipSync(fs.readFileSync(path.join(BACKUP, list[pick.response]))));
   shell.showItemInFolder(out);
   return { ok: true, file: out };
@@ -665,6 +669,11 @@ async function dragFix(file, idsP) {
 ipcMain.on("win", (e, what) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w) return; if (what === "min") w.minimize(); if (what === "close") w.close(); if (what === "hide") w.hide(); });
 
 // ---------- janelas ----------
+// soltar um arquivo (um som, por exemplo) dentro da janela não pode trocar a tela do app pelo arquivo
+function noNavigate(w) {
+  w.webContents.on("will-navigate", (e) => e.preventDefault());
+  w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+}
 function winOpts(extra) {
   return Object.assign({ backgroundColor: "#0f1115", icon: fs.existsSync(ICON) ? ICON : ICON_PNG, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, spellcheck: false, devTools: !app.isPackaged } }, extra);
@@ -675,6 +684,7 @@ function showDash() {
   // abre onde você deixou da última vez (no segundo monitor, estreita, etc.), se aquele monitor ainda existir
   const B = C.dashBounds, onScreen = B && screen.getAllDisplays().some((d) => { const a = d.workArea; return B.x + 80 > a.x && B.x < a.x + a.width - 80 && B.y >= a.y - 10 && B.y < a.y + a.height - 60; });
   dash = new BrowserWindow(winOpts(Object.assign({ width: 1280, height: 800 }, onScreen ? { x: B.x, y: B.y, width: B.width, height: B.height } : {}, { minWidth: 360, minHeight: 360, frame: false, show: false, title: "ForeverDeck" })));
+  noNavigate(dash);
   dash.loadFile(path.join(__dirname, "renderer", "dashboard.html"));
   dash.once("ready-to-show", () => { if (onScreen && B.max) dash.maximize(); dash.show(); });
   dash.on("focus", () => updater.soon());
@@ -690,6 +700,7 @@ function premiereRectDip(pm) {
 async function showPalette() {
   if (!palette || palette.isDestroyed()) {
     palette = new BrowserWindow(winOpts({ width: 700, height: 600, frame: false, transparent: true, backgroundColor: "#00000000", resizable: false, show: false, skipTaskbar: true, alwaysOnTop: true, title: "ForeverDeck Busca" }));
+    noNavigate(palette);
     palette.loadFile(path.join(__dirname, "renderer", "palette.html"));
     palette.on("blur", () => { if (palette && palette.isVisible()) { palette.webContents.send("palette:hide"); setTimeout(() => palette && palette.hide(), 140); } });
     palette.on("hide", () => { clearTimeout(paletteIdle); paletteIdle = setTimeout(() => { if (palette && !palette.isDestroyed() && !palette.isVisible()) { palette.destroy(); palette = null; } }, 10 * 60e3); });

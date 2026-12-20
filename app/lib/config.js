@@ -46,7 +46,12 @@ const DEFAULTS = {
 function create(dir) {
   const file = path.join(dir, "config.json");
   let data;
-  try { data = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { data = {}; }
+  try { data = JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch (e) {
+    data = {};
+    // arquivo estragado: guarda uma cópia dele antes de começar do zero (nada se perde de vez)
+    try { if (fs.existsSync(file) && fs.statSync(file).size > 0) fs.copyFileSync(file, path.join(dir, "config-estragada-" + Date.now() + ".json")); } catch (e2) {}
+  }
   for (const k of Object.keys(DEFAULTS)) {
     if (data[k] === undefined) data[k] = JSON.parse(JSON.stringify(DEFAULTS[k]));
     else if (k === "prefs") { data.prefs = Object.assign(JSON.parse(JSON.stringify(DEFAULTS.prefs)), data.prefs); delete data.prefs.startHidden; if (data.prefs.applyMethod !== "drag-ec") data.prefs.applyMethod = "drag-ec"; }
