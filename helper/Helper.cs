@@ -1036,7 +1036,9 @@ static class Macro {
                     var bk = bands[k];
                     bool leaf = k == bands.Count - 1 || bands[k + 1][3] <= bk[3] + (int)Math.Round(3 * sc);
                     int rw = RowTextW(listPx, lst, lw, lh, bk, lx, ly, sc); ws.Add(rw);
-                    if (leaf && fw > 0 && rw > 0 && Math.Abs(rw - fw) <= Math.Max(3, fw * 5 / 100)) hits.Add(k);
+                    // o campo pode medir até ~4 px a mais: o cursor de texto piscando no fim do nome entra na conta (ou não)
+                    int cur = (int)Math.Round(4 * sc);
+                    if (leaf && fw > 0 && rw > 0 && rw >= fw - cur - 1 && rw <= fw + 1) hits.Add(k);
                 }
                 o["campo"] = fw; o["larguras"] = ws.ToArray(); o["batem"] = hits.Count;
                 if (hits.Count == 1) rowPick = hits[0];
