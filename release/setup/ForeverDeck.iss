@@ -184,7 +184,7 @@ begin
     B := WizardForm.WizardBitmapImage;
     W := B.Width;
     if W <= 170 then begin GW := 164; GH := 314; GX0 := 40; GY0 := 69; GX1 := 133; GY1 := 172; end
-    else if W <= 250 then begin GW := 246; GH := 471; GX0 := 62; GY0 := 103; GX1 := 199; GY1 := 255; end
+    else if W <= 250 then begin GW := 246; GH := 471; GX0 := 50; GY0 := 103; GX1 := 199; GY1 := 255; end
     else begin GW := 328; GH := 628; GX0 := 81; GY0 := 138; GX1 := 265; GY1 := 341; end;
     if Carregar('w' + IntToStr(GW), GrandeQ) then
     begin
