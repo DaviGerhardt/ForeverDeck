@@ -743,6 +743,47 @@ static class Macro {
         return bands;
     }
 
+    // colunas com pixels claros entre as linhas y0..y1 de uma foto: trechos [início, fim]
+    static List<int[]> Segs(byte[] p, int st, int w, int y0, int y1, int thr) {
+        var s = new List<int[]>(); int a = -1;
+        for (int x = 0; x <= w; x++) {
+            bool lit = false;
+            if (x < w) for (int y = y0; y <= y1 && !lit; y++) { int i = y * st + x * 3; if ((p[i] + p[i + 1] + p[i + 2]) / 3 > thr) lit = true; }
+            if (lit && a < 0) a = x;
+            if (!lit && a >= 0) { s.Add(new[] { a, x - 1 }); a = -1; }
+        }
+        return s;
+    }
+    static int Bgv(byte[] p, int st, int w, int h) {
+        long bg = 0; int cnt = 0;
+        for (int y = 0; y < h; y += 2) for (int x = 0; x < w; x += 2) { int i = y * st + x * 3; bg += (p[i] + p[i + 1] + p[i + 2]) / 3; cnt++; }
+        return cnt > 0 ? (int)(bg / cnt) : 40;
+    }
+    // largura do texto digitado na busca: o maior grupo de letras (a lupa e o "x" de limpar ficam separados)
+    static int FieldTextW(byte[] p, int st, int w, int h, double sc) {
+        var s = Segs(p, st, w, 0, h - 1, Bgv(p, st, w, h) + 70);
+        int gap = (int)Math.Round(7 * sc), best = 0, a = -1, e = -1;
+        foreach (var g in s) {
+            if (a >= 0 && g[0] - e - 1 <= gap) e = g[1];
+            else { if (a >= 0) best = Math.Max(best, e - a + 1); a = g[0]; e = g[1]; }
+        }
+        if (a >= 0) best = Math.Max(best, e - a + 1);
+        return best;
+    }
+    // largura do texto de uma linha da lista, sem o ícone da frente (o texto começa depois de um vão de 4 px)
+    static int RowTextW(byte[] p, int st, int w, int h, int[] band, int ox, int oy, double sc) {
+        int y0 = Math.Max(0, band[0] - oy), y1 = Math.Min(h - 1, band[1] - oy), x0 = band[3] - ox, x1 = band[4] - ox;
+        if (y1 < y0) return 0;
+        int bgv; { long bg = 0; int cnt = 0; for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4) { int i = y * st + x * 3; bg += (p[i] + p[i + 1] + p[i + 2]) / 3; cnt++; } bgv = cnt > 0 ? (int)(bg / cnt) : 40; }
+        var s = Segs(p, st, w, y0, y1, bgv + 70);
+        int from = x0 + (int)Math.Round(12 * sc), gap = (int)Math.Round(4 * sc), prevEnd = -1000;
+        foreach (var g in s) {
+            if (g[0] >= from && g[0] - prevEnd - 1 >= gap) return x1 - g[0] + 1;
+            prevEnd = g[1];
+        }
+        return 0;
+    }
+
     // cursor de texto do Windows na janela do Premiere (o Premiere cria um quando um campo está em foco)
     static uint Tid; 
     static bool CaretAt(out int cx, out int cy) {
@@ -968,10 +1009,10 @@ static class Macro {
             if (!shown) { typed = false; throw new Stop("digitar", "O nome não apareceu na busca do painel Effects, então parei por segurança (nada foi apagado). Tente de novo; se repetir, mande a pasta de diagnóstico."); }
             St("nome digitado");
             // 4) espera a lista filtrar e ficar parada
-            t.Restart(); List<int[]> bands = null, prev = null; bool ready = false;
+            t.Restart(); List<int[]> bands = null, prev = null; bool ready = false; byte[] listPx = null;
             while (t.ElapsedMilliseconds < 1500) {
                 Thread.Sleep(12);
-                var now = Px(lx, ly, lw, lh, out lst);
+                var now = Px(lx, ly, lw, lh, out lst); listPx = now;
                 bool changed = Diff(listBefore, now, lst, lw, lh, 50) > 20;
                 bands = Bands(now, lst, lw, lh, lx, ly);
                 // idx -1: a última linha (transição com nome único na busca: as de cima são só as pastas dela)
@@ -982,11 +1023,26 @@ static class Macro {
             }
             o["bands"] = bands == null ? 0 : bands.Count;
             if (!ready) throw new Stop("lista", "Não achei a linha do preset no painel Effects (" + (bands == null ? 0 : bands.Count) + " linhas na tela). Deixe o painel Effects mais alto e tente de novo.");
-            // transição: só arrasta se a busca mostrou exatamente as linhas dela (Video Transitions › Dissolve › Cross Dissolve)
-            int exact = Program.I(r, "exactRows", 0);
-            if (exact > 0 && bands.Count != exact) throw new Stop("lista", "Não apliquei: a busca do painel Effects mostrou mais de um item com “" + name + "” (" + bands.Count + " linhas), então não arrisquei arrastar o errado. Use a tecla ou Aplicar agora.");
+            // transição: a busca pode mostrar outras com as mesmas palavras (de plugins, Legacy...). A linha certa é a
+            // única transição (linha sem nada dentro) com o texto da mesma largura do nome digitado na busca.
+            // Se nenhuma ou mais de uma bater, não arrasta. Depois de soltar, o app ainda confere qual entrou.
+            int exact = Program.I(r, "exactRows", 0), rowPick = idx >= 0 ? idx : bands.Count - 1;
+            if (exact > 0) {
+                int fsx; var fpx = Px(R[0], R[1], R[2], R[3], out fsx);
+                int fw = FieldTextW(fpx, fsx, R[2], R[3], sc);
+                var hits = new List<int>(); var ws = new List<int>();
+                for (int k = 0; k < bands.Count; k++) {
+                    var bk = bands[k];
+                    bool leaf = k == bands.Count - 1 || bands[k + 1][3] <= bk[3] + (int)Math.Round(3 * sc);
+                    int rw = RowTextW(listPx, lst, lw, lh, bk, lx, ly, sc); ws.Add(rw);
+                    if (leaf && fw > 0 && rw > 0 && Math.Abs(rw - fw) <= Math.Max(3, fw * 5 / 100)) hits.Add(k);
+                }
+                o["campo"] = fw; o["larguras"] = ws.ToArray(); o["batem"] = hits.Count;
+                if (hits.Count == 1) rowPick = hits[0];
+                else if (bands.Count != exact) throw new Stop("lista", "Não apliquei: a busca do painel Effects mostrou " + (hits.Count > 1 ? "mais de uma transição com o nome “" + name + "”" : "outras transições com “" + name + "” e não consegui ter certeza de qual é a certa") + ", então não arrisquei arrastar a errada. Use a tecla ou Aplicar agora.");
+            }
             St("lista pronta");
-            var b = bands[idx >= 0 ? idx : bands.Count - 1];
+            var b = bands[rowPick];
             int rx = Math.Min(b[4], b[3] + (int)Math.Round(28 * sc)), ry = b[2];
             int dx, dy;
             if (mode == "ec") { dx = ec[0] + (ec[2] - ec[0]) * 3 / 10; dy = ec[1] + (ec[3] - ec[1]) * 55 / 100; }
