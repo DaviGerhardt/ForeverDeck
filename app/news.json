@@ -1,4 +1,8 @@
 {
+  "0.1.51": [
+    "Aplicar pela busca (Shift + Espaço) ficou mais rápido",
+    "Na busca, o nome certo vem antes de um preset muito usado que só parece com o que você digitou"
+  ],
   "0.1.50": [
     "Primeiros passos mostram quantos passos já estão prontos",
     "Botão Testar tudo em Configurações › Ajuda",
