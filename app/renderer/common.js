@@ -114,14 +114,18 @@ FD.fadeGain = (file, t, dur) => {
 FD.calmDb = (file) => { const l = FD.pv.lvl[file]; return FD.pv.calm && l != null && l > CALM_DB ? CALM_DB - l : 0; };
 FD.vol = (file, db) => Math.max(0, Math.min(1, fdVol((db || 0) + FD.calmDb(file)) * FD.pv.vol));
 FD.applyVol = () => { const P = FD.play; if (P.a) P.a.volume = FD.vol(P.file, P.db) * FD.fadeGain(P.file, P.a.currentTime || 0, P.a.duration || 0); };
+// O som toca só dentro do trecho marcado (início e fim): P.lo e P.end, em segundos. FD.loop repete o trecho.
+FD.loop = false;
+const inside = (P, t) => !(t < (P.lo || 0) - 0.03 || (P.end && t >= P.end - 0.01));
 FD.start = (file, sec, db, endSec) => {
   const P = FD.play;
   if (P.a) { P.a.pause(); P.a = null; }
+  P.lo = sec || 0;
   P.end = endSec > sec ? endSec : 0;
   const a = new Audio(FD.fileUrl(file));
   P.db = db; a.volume = FD.vol(file, db) * FD.fadeGain(file, sec || 0, 0);
   if (sec > 0) a.addEventListener("loadedmetadata", () => { if (sec < a.duration) a.currentTime = sec; }, { once: true });
-  a.addEventListener("ended", () => { if (P.a === a) { P.a = null; FD.sync(); } });
+  a.addEventListener("ended", () => { if (P.a !== a) return; if (FD.loop) { a.currentTime = P.lo || 0; a.play().catch(() => {}); return; } P.a = null; FD.sync(); });
   a.addEventListener("playing", () => FD.sync());
   a.play().catch(() => {});
   P.a = a; P.file = file; FD.player = a;
@@ -130,19 +134,42 @@ FD.start = (file, sec, db, endSec) => {
 FD.preview = (file, startMs, db, endMs) => FD.start(file, (startMs || 0) / 1000, db, (endMs || 0) / 1000); // a busca usa assim
 FD.toggle = (file, startMs, db, endMs) => {
   const P = FD.play;
-  if (P.a && P.file === file) { if (P.a.paused) P.a.play().catch(() => {}); else P.a.pause(); FD.sync(); return; }
+  if (P.a && P.file === file) {
+    if (P.a.paused) {
+      // continua da agulha se ela está dentro do trecho; se está fora, começa no início do trecho
+      P.lo = (startMs || 0) / 1000; P.end = endMs > startMs ? endMs / 1000 : 0; P.db = db;
+      if (!inside(P, P.a.currentTime)) P.a.currentTime = P.lo;
+      P.a.play().catch(() => {});
+    } else P.a.pause();
+    FD.sync(); return;
+  }
   FD.start(file, (startMs || 0) / 1000, db, (endMs || 0) / 1000);
 };
 FD.stop = () => { const P = FD.play; if (P.a) { P.a.pause(); P.a = null; FD.player = null; FD.sync(); } };
-FD.seek = (file, frac, db, endMs) => {
+// Põe a agulha num ponto sem tocar (clicar ou arrastar na onda). Se estava tocando, pausa.
+FD.cue = (file, frac, db, startMs, endMs) => {
   const P = FD.play;
-  if (P.a && P.file === file && P.a.duration) { P.a.currentTime = frac * P.a.duration; if (P.end && P.a.currentTime >= P.end) P.end = 0; if (P.a.paused) P.a.play().catch(() => {}); FD.sync(); return; }
-  const a0 = new Audio(FD.fileUrl(file));
-  a0.addEventListener("loadedmetadata", () => FD.start(file, frac * a0.duration, db, (endMs || 0) / 1000), { once: true });
+  if (P.a && P.file === file && P.a.duration) { if (!P.a.paused) P.a.pause(); P.a.currentTime = frac * P.a.duration; FD.sync(); return Promise.resolve(); }
+  if (P.a) { P.a.pause(); P.a = null; }
+  const a = new Audio(FD.fileUrl(file));
+  P.a = a; P.file = file; FD.player = a; P.db = db; P.lo = (startMs || 0) / 1000; P.end = endMs > startMs ? endMs / 1000 : 0;
+  a.addEventListener("ended", () => { if (P.a !== a) return; if (FD.loop) { a.currentTime = P.lo || 0; a.play().catch(() => {}); return; } P.a = null; FD.sync(); });
+  a.addEventListener("playing", () => FD.sync());
+  return new Promise((r) => a.addEventListener("loadedmetadata", () => { if (P.a === a) { a.currentTime = frac * a.duration; FD.sync(); } r(); }, { once: true }));
+};
+// o trecho mudou (agulhas, I/O, modo): vale na hora para o som que está tocando
+FD.region = (file, startMs, endMs) => {
+  const P = FD.play; if (!P.a || P.file !== file) return;
+  P.lo = (startMs || 0) / 1000; P.end = endMs > startMs ? endMs / 1000 : 0;
+  if (!P.a.paused && !inside(P, P.a.currentTime)) P.a.currentTime = P.lo;
 };
 FD.setVolume = (file, db) => { if (FD.play.a && FD.play.file === file) { FD.play.db = db; FD.applyVol(); } };
 FD.sync = () => {
-  if (FD.play.a && FD.play.end && !FD.play.a.paused && FD.play.a.currentTime >= FD.play.end) { FD.play.a.pause(); FD.play.a = null; FD.player = null; } // parou na agulha do fim
+  const A = FD.play.a;
+  if (A && !A.paused) {
+    if (FD.play.end && A.currentTime >= FD.play.end) { if (FD.loop) A.currentTime = FD.play.lo || 0; else { A.pause(); FD.play.a = null; FD.player = null; } } // chegou no fim do trecho
+    else if (A.currentTime < (FD.play.lo || 0) - 0.03) A.currentTime = FD.play.lo || 0; // antes do início do trecho
+  }
   const P = FD.play, on = !!(P.a && !P.a.paused), p = P.a && P.a.duration ? (P.a.currentTime / P.a.duration) * 100 : 0;
   if (on) FD.applyVol();
   document.querySelectorAll("[data-wave]").forEach((el) => {
@@ -156,6 +183,7 @@ FD.sync = () => {
     el.style.setProperty("--p", (me ? p : 0).toFixed(2));
     const row = el.closest(".srow,.tile"); if (row) row.classList.toggle("live", me && on);
   });
+  if (on && FD.onTick) FD.onTick(P.file, P.a.currentTime * 1000);
   cancelAnimationFrame(P.raf);
   if (on) P.raf = requestAnimationFrame(FD.sync);
 };

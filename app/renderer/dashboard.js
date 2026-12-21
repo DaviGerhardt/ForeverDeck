@@ -206,7 +206,7 @@ function soundDetail(s) {
   return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">SOM</span></span><h2>' + E(s.name) + '</h2><span class="sub">' + E((s.folder.length ? s.folder.join(" › ") + " · " : "") + s.file) + "</span></div>" +
     '<div class="snd"><div class="sndh">' + sndPlayBtn(s, "play", 13) + "<b>" + dur + "</b>" + starBtn(s) + "</div>" + sndEditor(s, 160) + "</div>" +
     '<button class="btn" data-act="insertsound">Inserir na agulha</button>' +
-    '<p class="hint">Ou arraste o som da lista para a timeline. <b>Espaço</b> toca e pausa · <b>setas</b> trocam de som · <b>I</b> e <b>O</b> marcam início e fim tocando.</p></div>';
+    '<p class="hint">Ou arraste o som da lista para a timeline. <b>Espaço</b> toca e pausa · <b>setas</b> trocam de som · <b>I</b> e <b>O</b> marcam início e fim · <b>Alt + rodinha</b> dá zoom na onda · <b>Alt + setas</b> andam a agulha.</p></div>';
 }
 function detail() {
   if (ui.tab === "sons") { const s = ui.ssel && soundByPath(ui.ssel); return s ? soundDetail(s) : ""; }
@@ -271,17 +271,31 @@ function sndPlayBtn(s, cls, size) { const t = sndTrim(s); return '<button class=
 // curva do fade (sobe rápido e assenta suave, como o ouvido percebe); o fade out é o espelho
 const FADE_SVG = (k) => '<span class="fdz ' + k + '"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="sh" d="M0 0H100C62 2 28 30 0 100Z"/><path class="ln" d="M0 100C28 30 62 2 100 0"/></svg></span>';
 // onda; no editor ganha os quadradinhos de fade nas pontas, e no modo manual as agulhas de início e fim
+// zoom na onda do editor (Alt + rodinha): z = quantas vezes maior, o = onde começa a parte visível (0 a 1)
+ui.zoom = ui.zoom || {};
+const zoomOf = (path) => ui.zoom[path] || { z: 1, o: 0 };
+// com zoom, a onda é desenhada com mais detalhe (até 4096 pontos)
+const zoomN = (n, z) => { let b = 1; while (b < z && n * b * 2 <= 4096) b *= 2; return n * b; };
+function zoomUi(z, o) {
+  if (z <= 1.001) return '<span class="zinfo"></span><span class="zbar"><i></i></span>';
+  return '<span class="zinfo on">Zoom ' + (z < 10 ? z.toFixed(1).replace(".", ",").replace(",0", "") : Math.round(z)) + "×</span>" +
+    '<span class="zbar on"><i style="left:' + (o * 100).toFixed(2) + "%;width:" + (100 / z).toFixed(2) + '%"></i></span>';
+}
 function sndWave(s, n, edit) {
   const t = sndTrim(s), man = edit && t.mode === "manual" && s.durMs > 0, a = man ? 0 : t.start, b = man ? 0 : t.end, cls = s.status === "check" && t.mode === "auto" ? "r" : "";
-  const w = '<div class="wave" draggable="false" data-wave="' + E(s.path) + '" data-n="' + n + '" data-start="' + a + '" data-end="' + b + '" data-cls="' + cls + '">' + waveNow(s.path, n, a, cls, b) + "</div>";
+  const Z = edit ? zoomOf(s.path) : { z: 1, o: 0 }, nn = Z.z > 1 ? zoomN(n, Z.z) : n;
+  // a onda com mais detalhe ainda não está pronta: mostra a normal até ela ficar pronta (sem piscar)
+  let inner = waveNow(s.path, nn, a, cls, b), lo = "";
+  if (!inner && nn !== n) { inner = waveNow(s.path, n, a, cls, b); if (inner) lo = ' data-lo="1"'; }
+  const w = '<div class="wave" draggable="false" data-wave="' + E(s.path) + '" data-n="' + nn + '"' + lo + ' data-start="' + a + '" data-end="' + b + '" data-cls="' + cls + '">' + inner + "</div>";
   if (!edit || !(s.durMs > 0)) return w;
   const dur = s.durMs, f = FD.fadesOf(S.soundMeta[s.path]), pc = (ms) => ((ms / dur) * 100).toFixed(2) + "%";
   const pin = t.start, pout = t.end || dur;
-  return '<div class="wedit' + (man ? " man" : "") + '" data-edit="' + E(s.path) + '" data-dur="' + dur + '" style="--in:' + pc(pin) + ";--out:" + pc(pout) + ";--fi:" + pc(f.fi) + ";--fo:" + pc(f.fo) + '">' + w +
+  return '<div class="wedit' + (man ? " man" : "") + (Z.z > 1 ? " zm" : "") + '" data-edit="' + E(s.path) + '" data-dur="' + dur + '" data-n0="' + n + '" style="--in:' + pc(pin) + ";--out:" + pc(pout) + ";--fi:" + pc(f.fi) + ";--fo:" + pc(f.fo) + ";--z:" + Z.z + ";--zo:" + Z.o + '">' + zoomUi(Z.z, Z.o) + '<div class="wz">' + w +
     (man ? '<span class="shade a"></span><span class="shade b"></span>' : "") +
     FADE_SVG("fi") + FADE_SVG("fo") +
     '<span class="fh fhi' + (f.fi ? " on" : "") + '" data-f="in" title="Fade in · arraste (duplo clique zera)"></span><span class="fh fho' + (f.fo ? " on" : "") + '" data-f="out" title="Fade out · arraste (duplo clique zera)"></span>' +
-    (man ? '<span class="hd hin" data-h="in" title="Início · arraste (ou I tocando)"></span><span class="hd hout" data-h="out" title="Fim · arraste (ou O tocando)"></span>' : "") + "</div>";
+    (man ? '<span class="hd hin" data-h="in" title="Início · arraste (ou I na agulha)"></span><span class="hd hout" data-h="out" title="Fim · arraste (ou O na agulha)"></span>' : "") + "</div></div>";
 }
 function sndTrimText(s) {
   const f = FD.fadesOf(S.soundMeta[s.path]), fl = fadeTxt(f.fi, f.fo);
@@ -295,9 +309,12 @@ function sndTrimBase(s) {
   if (!S.prefs.trimSilence) return "Corte automático desligado nas Configurações";
   return s.status === "trim" ? "Corta o silêncio do começo" : s.status === "check" ? "Começa baixinho: na dúvida, não cortei" : s.status === "clean" ? "Já começa no som: nada a cortar" : s.status === "error" ? "Não consegui abrir este arquivo" : "Analisando…";
 }
-function sndModes(s) {
+function sndModes(s, noLoop) {
   const m = sndTrim(s).mode, b = (k, l) => '<button class="' + (m === k ? "on" : "") + '" data-tmode="' + k + '" data-path="' + E(s.path) + '">' + l + "</button>";
-  return '<div class="seg" role="group" aria-label="Início e fim">' + b("auto", "Automático") + b("off", "Sem corte") + b("manual", "Manual") + "</div>";
+  const lp = !!S.prefs.loopPreview;
+  if (noLoop) return '<div class="seg" role="group" aria-label="Início e fim">' + b("auto", "Automático") + b("off", "Sem corte") + b("manual", "Manual") + "</div>";
+  return '<span class="segw"><div class="seg" role="group" aria-label="Início e fim">' + b("auto", "Automático") + b("off", "Sem corte") + b("manual", "Manual") + "</div>" +
+    '<button class="loopb' + (lp ? " on" : "") + '" data-act="loop" aria-pressed="' + lp + '" title="Repetir o trecho ao ouvir: ' + (lp ? "ligado" : "desligado") + '">' + FD.svg("M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4", 14) + "</button></span>";
 }
 function sndVol(s) {
   const v = sndDb(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
@@ -645,15 +662,18 @@ function render(keepFocus) {
   const dsc = $("detail").scrollTop; if (!typingDet && put("detail", detail())) $("detail").scrollTop = dsc;
   drawWaves();
   const chipOn = ui.lastChip !== ui.chip && document.querySelector(".view .chips .chip.on"); if (chipOn) ui.lastChip = ui.chip; if (chipOn && chipOn.parentNode.scrollWidth > chipOn.parentNode.clientWidth) chipOn.scrollIntoView({ inline: "center", block: "nearest" });
+  FD.loop = !!S.prefs.loopPreview;
+  // o trecho do som que está tocando acompanha o que está na tela (modo, agulhas, I/O)
+  if (FD.play.a) { const pb = document.querySelector('[data-play="' + CSS.escape(FD.play.file) + '"]'); if (pb) FD.region(FD.play.file, +pb.dataset.start, +pb.dataset.end); }
   FD.sync();
   renderCm();
   ui.anim = false;
 }
 function drawWaves() {
   document.querySelectorAll("[data-wave]").forEach((el) => {
-    if (el.firstChild) return; // já desenhada
+    if (el.firstChild && !el.dataset.lo) return; // já desenhada
     const n = +el.dataset.n || 160;
-    FD.wave(el.dataset.wave, n).then((w) => { if (el.firstChild) return; el.innerHTML = FD.waveHtml(w, +el.dataset.start, el.dataset.cls, +el.dataset.end); if (el.firstChild) el.firstChild.classList.add("new"); FD.sync(); }).catch(() => {});
+    FD.wave(el.dataset.wave, n).then((w) => { if (el.firstChild && !el.dataset.lo) return; const up = !!el.dataset.lo; delete el.dataset.lo; el.innerHTML = FD.waveHtml(w, +el.dataset.start, el.dataset.cls, +el.dataset.end); if (el.firstChild && !up) el.firstChild.classList.add("new"); FD.sync(); }).catch(() => {});
   });
 }
 const go = (fn) => { ui.anim = true; fn(); render(); };
@@ -734,6 +754,7 @@ document.addEventListener("click", async (e) => {
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
     case "insertsound": { if (!ui.ssel) break; toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + ui.ssel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "ppimport": { const r = await window.fd.ppImport(); toast(r.ok ? r.msg : r.error, !r.ok); break; }
+    case "loop": { const v = !S.prefs.loopPreview; S.prefs.loopPreview = v; FD.loop = v; render(true); window.fd.set("pref", "loopPreview", v); toast(v ? "Repetir o trecho: ligado" : "Repetir o trecho: desligado"); break; }
     case "pbkopen": { const r = await window.fd.presetBackupDir(); if (!r || !r.ok) toast((r && r.error) || "Ainda não há cópia.", true); break; }
     case "ppno": await window.fd.ppNo(); toast("Tudo bem. As teclas ficam em branco para você escolher."); break;
     case "testall": { const K = await window.fd.pmKeysCheck(); S.pmKeys = K; await window.fd.reload(); ui.ob = true; ui.anim = true; render(true); break; }
@@ -882,7 +903,7 @@ function sndCmHtml(path) {
   return '<div class="cmh"><b>' + E(s.name) + "</b></div>" +
     '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
     (own ? '<button data-cm="def">Usar o padrão (' + FD.db(S.prefs.volumeDb) + ")</button>" : "") +
-    '<div class="cms"><span>Início e fim</span>' + sndModes(s) + "</div>" +
+    '<div class="cms"><span>Início e fim</span>' + sndModes(s, true) + "</div>" +
     '<button data-cm="fav">' + (isFav(s) ? "Tirar dos favoritos" : "Favoritar") + "</button>" + binPart([s.path]) +
     '<button data-cm="insert">Inserir na agulha</button><button data-cm="reveal">Abrir no Explorador</button>';
 }
@@ -1066,13 +1087,19 @@ document.addEventListener("pointerdown", (e) => {
   try { h.setPointerCapture(e.pointerId); } catch (x) {}
   ed.classList.add("drag"); h.classList.add("grab"); holdOn();
   const move = (ev) => {
-    const r = wv.getBoundingClientRect(), ms = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * dur;
+    const r = wv.getBoundingClientRect(); let ms = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * dur;
+    // ímã: perto da agulha (8 px), a barrinha gruda nela
+    const P = FD.play, nd = P.a && P.file === s.path && P.a.duration ? P.a.currentTime * 1000 : -1;
+    const snap = nd >= 0 && Math.abs(ms - nd) <= (8 / Math.max(1, r.width)) * dur;
+    if (snap) ms = nd;
+    h.classList.toggle("snap", snap);
     if (h.dataset.h === "in") a = Math.max(0, Math.min(ms, b - 30)); else b = Math.min(dur, Math.max(ms, a + 30));
     ed.style.setProperty("--in", ((a / dur) * 100).toFixed(2) + "%"); ed.style.setProperty("--out", ((b / dur) * 100).toFixed(2) + "%");
+    FD.region(s.path, a, b >= dur - 5 ? 0 : b);
   };
   const up = () => {
     h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
-    ed.classList.remove("drag"); h.classList.remove("grab"); holdOff();
+    ed.classList.remove("drag"); h.classList.remove("grab", "snap"); holdOff();
     saveManual(s, a, b);
   };
   h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
@@ -1105,17 +1132,18 @@ document.addEventListener("dblclick", (e) => {
   const h = e.target.closest(".fh"); if (!h) return;
   const ed = h.closest(".wedit"); window.fd.set("soundMeta", ed.dataset.edit, h.dataset.f === "in" ? { fadeInMs: null } : { fadeOutMs: null });
 });
-// tocar a partir do ponto e arrastar: a agulha e o som acompanham o mouse
+// clicar ou arrastar na onda: só leva a agulha para o ponto, sem tocar (se estava tocando, pausa).
+// Para ouvir: o play ou o Espaço, que tocam da agulha até o fim do trecho marcado.
 document.addEventListener("pointerdown", (e) => {
   const wv = e.target.closest("[data-wave]"); if (!wv || !wv.firstChild || e.button !== 0 || e.target.closest(".hd,.fh")) return;
   e.preventDefault();
   const host = wv.closest(".srow,.snd,.sdet,.dwrap,.tile"), pl = host && host.querySelector('[data-play="' + CSS.escape(wv.dataset.wave) + '"]');
-  const db = pl ? +pl.dataset.db : S.prefs.volumeDb, end = pl ? +pl.dataset.end : 0, file = wv.dataset.wave;
+  const db = pl ? +pl.dataset.db : S.prefs.volumeDb, start = pl ? +pl.dataset.start : 0, end = pl ? +pl.dataset.end : 0, file = wv.dataset.wave;
   const frac = (ev) => { const r = wv.getBoundingClientRect(); return Math.max(0, Math.min(0.999, (ev.clientX - r.left) / r.width)); };
-  FD.seek(file, frac(e), db, end);
+  FD.cue(file, frac(e), db, start, end);
   try { wv.setPointerCapture(e.pointerId); } catch (x) {}
   wv.classList.add("scrub"); ui.scrub = true; holdOn();
-  const move = (ev) => { const P = FD.play, f = frac(ev); wv.style.setProperty("--h", (f * 100).toFixed(2) + "%"); if (P.a && P.file === file && P.a.duration) { P.a.currentTime = f * P.a.duration; if (P.end && P.a.currentTime >= P.end) P.end = 0; wv.style.setProperty("--p", (f * 100).toFixed(2) + "%"); } };
+  const move = (ev) => { const P = FD.play, f = frac(ev); wv.style.setProperty("--h", (f * 100).toFixed(2) + "%"); if (P.a && P.file === file && P.a.duration) { P.a.currentTime = f * P.a.duration; wv.style.setProperty("--p", (f * 100).toFixed(2) + "%"); } };
   const up = () => { ui.scrub = false; holdOff(); wv.classList.remove("scrub"); wv.removeEventListener("pointermove", move); wv.removeEventListener("pointerup", up); wv.removeEventListener("pointercancel", up); };
   wv.addEventListener("pointermove", move); wv.addEventListener("pointerup", up); wv.addEventListener("pointercancel", up);
 });
@@ -1157,13 +1185,66 @@ document.addEventListener("keydown", (e) => {
   if ((k === "i" || k === "o") && !typing()) {
     const s = ui.ssel && soundByPath(ui.ssel); if (!s) return;
     e.preventDefault();
-    const P = FD.play; if (!(P.a && P.file === s.path)) { toast("Toque o som e aperte " + k.toUpperCase() + " no ponto certo"); return; }
+    const P = FD.play; if (!(P.a && P.file === s.path)) { toast("Clique na onda no ponto certo (ou toque o som) e aperte " + k.toUpperCase()); return; }
     const ms = P.a.currentTime * 1000, dur = s.durMs || (P.a.duration || 0) * 1000, t = sndTrim(s);
     let a = t.start, b = t.end || dur;
-    if (k === "i") { a = ms; if (b <= a + 30) b = dur; } else { if (ms <= a + 30) { toast("O fim precisa ficar depois do início", true); return; } b = ms; P.end = 0; }
-    saveManual(s, a, b);
+    if (k === "i") { a = ms; if (b <= a + 30) b = dur; } else { if (ms <= a + 30) { toast("O fim precisa ficar depois do início", true); return; } b = ms; }
+    saveManual(s, a, b); FD.region(s.path, a, b >= dur - 5 ? 0 : b);
     toast((k === "i" ? "Início" : "Fim") + " marcado em " + (ms / 1000).toFixed(2).replace(".", ",") + " s");
   }
+});
+// ---------- zoom na onda do editor ----------
+// Alt + rodinha: zoom no ponto do mouse (como no Premiere). Rodinha sozinha com zoom: anda para os lados.
+// Duplo clique na onda: volta ao tamanho normal.
+function zoomSet(ed, z, o, redraw) {
+  const path = ed.dataset.edit, dur = +ed.dataset.dur || 0, zmax = Math.max(1, Math.min(64, dur / 50));
+  z = Math.max(1, Math.min(zmax, z)); o = z <= 1.001 ? 0 : Math.max(0, Math.min(1 - 1 / z, o));
+  if (z <= 1.001) { z = 1; delete ui.zoom[path]; } else ui.zoom[path] = { z, o };
+  ed.style.setProperty("--z", z); ed.style.setProperty("--zo", o); ed.classList.toggle("zm", z > 1);
+  const zi = ed.querySelector(".zinfo"), zb = ed.querySelector(".zbar");
+  if (zi && zb) { const tmp = document.createElement("span"); tmp.innerHTML = zoomUi(z, o); zi.replaceWith(tmp.children[0]); zb.replaceWith(tmp.children[0]); }
+  clearTimeout(ui.zoomT);
+  if (redraw !== false) ui.zoomT = setTimeout(() => render(true), 220); // a onda com mais detalhe
+}
+document.addEventListener("wheel", (e) => {
+  const ed = e.target.closest && e.target.closest(".wedit"); if (!ed || e.target.closest("[data-vpill]")) return;
+  const Z = zoomOf(ed.dataset.edit);
+  if (e.altKey) {
+    e.preventDefault();
+    const r = ed.getBoundingClientRect(), mx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), at = Z.o + mx / Z.z;
+    const z = Z.z * (e.deltaY < 0 ? 1.25 : 0.8);
+    zoomSet(ed, z, at - mx / z);
+  } else if (Z.z > 1) {
+    e.preventDefault();
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    zoomSet(ed, Z.z, Z.o + (d / 100) * 0.15 / Z.z, false);
+  }
+}, { passive: false });
+document.addEventListener("dblclick", (e) => {
+  const ed = e.target.closest(".wedit"); if (!ed || e.target.closest(".fh,.hd") || !ui.zoom[ed.dataset.edit]) return;
+  zoomSet(ed, 1, 0);
+});
+// mantém a agulha à vista com zoom
+function zoomFollow(path, ms) {
+  if (!ui.zoom[path]) return;
+  const ed = document.querySelector('.wedit[data-edit="' + CSS.escape(path) + '"]'), Z = zoomOf(path); if (!ed || Z.z <= 1) return;
+  const f = ms / (+ed.dataset.dur || 1), span = 1 / Z.z;
+  if (f < Z.o + span * 0.05 || f > Z.o + span * 0.95) zoomSet(ed, Z.z, f - span / 2, false);
+}
+FD.onTick = zoomFollow; // tocando com zoom: a onda anda junto com a agulha
+// Alt + ← →: anda a agulha 10 ms (com Shift, 100 ms), para o ajuste fino. As setas sozinhas continuam trocando de som.
+document.addEventListener("keydown", (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight") || !sonsKeys() || typing()) return;
+  const s = ui.ssel && soundByPath(ui.ssel); if (!s) return;
+  e.preventDefault();
+  const t = sndTrim(s), dur = s.durMs || 0, step = (e.shiftKey ? 100 : 10) * (e.key === "ArrowLeft" ? -1 : 1);
+  const P = FD.play, go = () => {
+    if (!(P.a && P.file === s.path && P.a.duration)) return;
+    if (!P.a.paused) P.a.pause();
+    P.a.currentTime = Math.max(0, Math.min(P.a.duration - 0.001, P.a.currentTime + step / 1000));
+    FD.sync(); zoomFollow(s.path, P.a.currentTime * 1000);
+  };
+  if (P.a && P.file === s.path) go(); else FD.cue(s.path, dur ? t.start / dur : 0, sndDb(s), t.start, t.end).then(go);
 });
 // roda do mouse na pílula: ±0,5 dB
 document.addEventListener("wheel", (e) => {

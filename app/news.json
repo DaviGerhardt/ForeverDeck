@@ -1,4 +1,10 @@
 {
+  "0.1.52": [
+    "Na onda do som, o play toca só o trecho entre o início e o fim (e pode repetir em loop).",
+    "Clicar ou arrastar na onda só move a agulha, sem tocar.",
+    "Alt + rodinha dá zoom na onda; a rodinha sozinha anda. Duplo clique volta.",
+    "As barrinhas de início e fim grudam na agulha quando chegam perto."
+  ],
   "0.1.51": [
     "Aplicar pela busca (Shift + Espaço) ficou mais rápido",
     "Na busca, o nome certo vem antes de um preset muito usado que só parece com o que você digitou"
