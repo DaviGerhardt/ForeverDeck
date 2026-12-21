@@ -1,4 +1,8 @@
 {
+  "0.1.49": [
+    "Preset com som em vários clipes ficou cerca de 2 vezes mais rápido",
+    "Conferência do efeito não confunde mais um efeito que o clipe já tinha"
+  ],
   "0.1.48": [
     "Arrastar efeitos e transições funciona mesmo com pastas próprias e nomes repetidos: o ForeverDeck confere o que entrou e tenta de novo se precisar",
     "Cópia automática das suas configurações (Configurações › Suas configurações). Formatou o PC? Ele acha a cópia e oferece restaurar",
