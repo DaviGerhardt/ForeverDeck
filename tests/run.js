@@ -77,6 +77,15 @@ t("som na faixa certa: logo abaixo do áudio do vídeo na agulha", () => {
   assert.strictEqual(pick(seq(V, [va(), va(), va(), [clip(38.5, 39.5, "sfx")], [], []])), "A5"); // A4 ocupada naquele trecho
   assert.strictEqual(pick(seq(V, [va(), va(), va(), [clip(10, 12, "sfx")], [], [], [], [clip(0, 200, "musica")]])), "A4");
   assert.strictEqual(pick(seq(V, [[], [clip(0, 100, "musica")], []])), "A3"); // vídeo sem áudio: abaixo da música
+  // vários sons de uma vez: a leitura única dá a mesma faixa que o jeito de antes
+  const snapPick = (s) => "A" + (ctx.fd_snapPick(s, ctx.fd_snap(s), 39.1, 1.1, "auto") + 1);
+  for (const A of [[va(), va(), va(), [], [], [], [], [clip(100, 200, "musica")], []], [va(), va(), va(), [clip(38.5, 39.5, "sfx")], [], []], [va(), va(), va(), [clip(10, 12, "sfx")], [], [], [], [clip(0, 200, "musica")]], [[], [clip(0, 100, "musica")], []]])
+    assert.strictEqual(snapPick(seq(V, A.map((x) => x.slice()))), pick(seq(V, A.map((x) => x.slice()))));
+  // o som posto entra na leitura: o próximo no mesmo ponto vai para a faixa de baixo; num ponto longe, volta para a mesma
+  const s1 = seq(V, [va(), va(), va(), [], [], []]), S = ctx.fd_snap(s1);
+  const i1 = ctx.fd_snapPick(s1, S, 39.1, 1.1, "auto"); S.a[i1].L.push({ s: 39.1, e: 40.2, c: null, sfx: true });
+  assert.strictEqual(i1, 3); assert.strictEqual(ctx.fd_snapPick(s1, S, 39.5, 1.1, "auto"), 4);
+  assert.strictEqual(ctx.fd_snapPick(s1, S, 45, 1.1, "auto"), 3);
 });
 t("configurações: padrões seguros", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fd-"));

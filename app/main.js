@@ -321,10 +321,12 @@ async function run(id, opts) {
         // vários clipes: um som no começo de cada um (sorteia a variação de novo para cada)
         const more = (res.starts || []).slice(1);
         let extra = 0;
-        for (const at of more) {
-          const s2 = pick(it.sounds), a2 = soundArgs(s2.path, s2.volumeDb);
-          const r2 = await bridge.call("fd_sound", [s2.path, at, a2.start, a2.dur, String(C.prefs.audioTrack), a2.db, a2.end, a2.fi, a2.fo]);
-          if (r2 && r2.ok) { extra++; add(r2.steps); }
+        if (more.length) {
+          // todos os outros de uma vez: o painel lê a sequência uma vez só e põe os sons em seguida
+          const list = more.map((at) => { const s2 = pick(it.sounds), a2 = soundArgs(s2.path, s2.volumeDb); return { path: s2.path, at, start: a2.start, dur: a2.dur, end: a2.end, fi: a2.fi, fo: a2.fo, db: a2.db, track: String(C.prefs.audioTrack) }; });
+          const rm = await bridge.call("fd_soundMany", [JSON.stringify(list)], 60000).catch((e) => ({ ok: false, err: e.message }));
+          if (rm && rm.ok && Array.isArray(rm.list)) { for (const x of rm.list) if (x && x.ok) { extra++; add(x.steps); } if (rm.ms) res.steps.push({ s: "sons juntos", ms: Date.now() - t0, tempos: rm.ms }); }
+          else add(-1);
         }
         if (more.length) msg += extra === more.length ? " (em cada clipe)" : " · som em " + (extra + 1) + " de " + (more.length + 1) + " clipes";
       }

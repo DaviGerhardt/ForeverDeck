@@ -321,6 +321,94 @@ function fd_soundPut(db) {
         return fd_ok({ track: "A" + (P.idx + 1), at: P.t, volume: vol, fades: fades, steps: steps });
     } catch (e) { return fd_fail(e); }
 }
+// ---------- vários sons de uma vez (preset com som em vários clipes) ----------
+// A sequência é lida UMA vez (início e fim de cada clipe); a faixa de cada som sai dessa leitura, com a mesma
+// regra do som sozinho (logo abaixo do áudio do vídeo naquele ponto, faixa livre, sem cadeado). Cada som posto
+// entra na leitura, para o próximo não cair em cima dele. Antes, cada som lia a sequência inteira de novo.
+function fd_snap(seq) {
+    function rd(tracks) {
+        var out = [];
+        for (var i = 0; i < tracks.numTracks; i++) {
+            var tr = tracks[i], L = [];
+            for (var j = 0; j < tr.clips.numItems; j++) { var c = tr.clips[j]; L.push({ s: c.start.seconds, e: c.end.seconds, c: c }); }
+            out.push({ L: L, lock: fd_locked(tr) });
+        }
+        return out;
+    }
+    return { tol: fd_frameSec(seq) * 0.5, v: rd(seq.videoTracks), a: rd(seq.audioTracks), ids: null };
+}
+function fd_snapTouch(x, t, tol) { return Math.abs(x.s - t) <= tol || (x.s <= t + tol && x.e > t + tol); }
+function fd_snapBusy(T, a, b) { if (T.lock) return true; for (var i = 0; i < T.L.length; i++) if (T.L[i].s < b - 0.0001 && T.L[i].e > a + 0.0001) return true; return false; }
+function fd_snapPi(x) { if (x.pi === undefined) { x.pi = null; try { x.pi = x.c ? x.c.projectItem : null; } catch (e) {} } return x.pi; }
+function fd_snapLast(S, t, len) {
+    var vids = {}, i, j, x, pi;
+    for (i = 0; i < S.v.length; i++) for (j = 0; j < S.v[i].L.length; j++) { x = S.v[i].L[j]; if (!fd_snapTouch(x, t, S.tol)) continue; pi = fd_snapPi(x); if (pi) vids[pi.nodeId] = true; }
+    var last = -1, lastOther = -1;
+    for (i = 0; i < S.a.length; i++) {
+        for (j = 0; j < S.a[i].L.length; j++) {
+            x = S.a[i].L[j];
+            if (!(x.s < t + len - 0.0001 && x.e > t + 0.0001) && !fd_snapTouch(x, t, S.tol)) continue;
+            if (x.sfx) continue; // som posto agora pelo ForeverDeck
+            pi = fd_snapPi(x);
+            if (pi && vids[pi.nodeId]) { last = i; break; }
+            if (!S.ids) S.ids = fd_sfxIds();
+            if (!pi || !S.ids[pi.nodeId]) lastOther = i;
+        }
+        if (last >= 0) break;
+    }
+    return last >= 0 ? last : lastOther;
+}
+function fd_snapPick(seq, S, t, len, prefTrack) {
+    var idx = -1, i, from = (prefTrack === "auto" || !(Number(prefTrack) > 0)) ? fd_snapLast(S, t, len) + 1 : Number(prefTrack) - 1;
+    for (i = Math.max(0, from); i < S.a.length && idx < 0; i++) if (!fd_snapBusy(S.a[i], t, t + len)) idx = i;
+    if (idx < 0) {
+        var before = seq.audioTracks.numTracks;
+        if (!fd_addAudioTrack(seq) || seq.audioTracks.numTracks <= before) return -1;
+        idx = seq.audioTracks.numTracks - 1;
+        while (S.a.length <= idx) S.a.push({ L: [], lock: false });
+    }
+    return idx;
+}
+// list: [{ path, at, start, dur, end, fi, fo, db, track }] (ms, como no fd_sound). Devolve um resultado por som.
+function fd_soundMany(listJson) {
+    try {
+        var list = eval("(" + listJson + ")"), seq = fd_seq(), T0 = new Date().getTime(), ms = { leitura: 0, itens: 0, faixa: 0, por: 0, volume: 0 };
+        var S = fd_snap(seq); ms.leitura = new Date().getTime() - T0;
+        var items = {}, out = [], steps = 0;
+        for (var k = 0; k < list.length; k++) {
+            var o = list[k], r = { ok: false };
+            try {
+                var t1 = new Date().getTime();
+                var item = items[o.path] || (items[o.path] = fd_item(o.path)); if (!item) throw new Error("Não consegui importar o som.");
+                var inSec = Math.max(0, Number(o.start) / 1000 || 0), outSec = Number(o.end) > 0 ? Number(o.end) / 1000 : 0;
+                if (outSec && outSec <= inSec + 0.02) outSec = 0;
+                var len = (outSec || Number(o.dur) / 1000 || 0) - inSec;
+                if (!(len > 0)) { try { len = item.getOutPoint().seconds - item.getInPoint().seconds - inSec; } catch (e1) { len = 1; } }
+                if (!(len > 0)) len = 1;
+                var marks = fd_marks(item, inSec, outSec, Number(o.dur) / 1000 || 0);
+                var t2 = new Date().getTime(); ms.itens += t2 - t1;
+                var t = Number(o.at), idx = fd_snapPick(seq, S, t, len, String(o.track));
+                if (idx < 0) throw new Error("Todas as faixas de áudio estão ocupadas e não consegui criar outra.");
+                var t3 = new Date().getTime(); ms.faixa += t3 - t2;
+                var track = seq.audioTracks[idx];
+                track.overwriteClip(item, t);
+                var clip = fd_clipAt(track, t, 0.02, true);
+                var t4 = new Date().getTime(); ms.por += t4 - t3;
+                if (!clip) throw new Error("O som não entrou na timeline.");
+                S.a[idx].L.push({ s: t, e: t + len, c: null, sfx: true });
+                if (o.db !== "" && o.db !== null && o.db !== undefined) fd_volume(clip, o.db);
+                var fades = Number(o.fi) > 0 || Number(o.fo) > 0; if (fades) { try { fd_fades(clip, o.fi, o.fo); } catch (e5) {} }
+                ms.volume += new Date().getTime() - t4;
+                var st = fades ? -1 : marks + 1;
+                steps = steps < 0 || st < 0 ? -1 : steps + st;
+                r = { ok: true, track: "A" + (idx + 1), at: t, steps: st };
+            } catch (e2) { r = { ok: false, err: String(e2.message || e2) }; }
+            out.push(r);
+        }
+        ms.total = new Date().getTime() - T0;
+        return fd_ok({ list: out, steps: steps, ms: ms });
+    } catch (e) { return fd_fail(e); }
+}
 // som sozinho (pela busca ou pela aba Sons)
 function fd_sound(path, at, startMs, durMs, prefTrack, db, endMs, fiMs, foMs) {
     var r = fd_soundPrep(path, at, startMs, durMs, prefTrack, endMs, fiMs, foMs);

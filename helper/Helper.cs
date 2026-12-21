@@ -146,7 +146,8 @@ static class HotKeys {
         int msg = w.ToInt32(); bool up = msg == 0x101 || msg == 0x105; int vk = (int)k.vk;
         var ev = new Ev { vk = vk, scan = (int)k.scan, flags = k.flags, up = up };
         lock (L) {
-            if (!up && groupN > 0 && vk != 0x10 && vk != 0x11 && vk != 0x12 && !(vk >= 0xA0 && vk <= 0xA5)) {
+            // 0xE8: tecla neutra (sem função) que programas mandam para trazer uma janela para a frente: não cancela o agrupamento
+            if (!up && groupN > 0 && vk != 0x10 && vk != 0x11 && vk != 0x12 && vk != 0xE8 && !(vk >= 0xA0 && vk <= 0xA5)) {
                 int g = groupN; bool rd = groupRedo; groupN = 0;
                 if (vk == 0x5A && Clock.ElapsedMilliseconds < groupUntil && Mods() == (rd ? CTRL | SHIFT : CTRL) && Quick() == null) {
                     var th = new Thread(() => UndoMore(g, rd)); th.IsBackground = true; th.Start();
