@@ -1,4 +1,7 @@
 {
+  "0.1.54": [
+    "Procurar atualização não dá mais erro 403 quando o GitHub limita as consultas."
+  ],
   "0.1.53": [
     "Ao arrastar sons ou presets numa pasta do ForeverDeck, as linhas se afastam e uma linha azul mostra onde o item vai entrar.",
     "O item que você está arrastando fica apagadinho na lista.",
