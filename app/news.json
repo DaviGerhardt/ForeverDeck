@@ -1,4 +1,10 @@
 {
+  "0.1.55": [
+    "Agora dá para arrastar e mudar a ordem dos sons também na pasta do PC. A ordem fica guardada só no ForeverDeck: os arquivos não mudam.",
+    "Para voltar à ordem automática, use o botão em cima da lista ou o botão direito na pasta.",
+    "Com zoom na onda, aparece uma barra embaixo: arraste para andar, clique para ir direto ou puxe as pontas para dar zoom.",
+    "A agulha aparece na barra, e a onda só segue a agulha até você andar por ela."
+  ],
   "0.1.54": [
     "Procurar atualização não dá mais erro 403 quando o GitHub limita as consultas."
   ],

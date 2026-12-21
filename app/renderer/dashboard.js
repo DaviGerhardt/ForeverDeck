@@ -252,6 +252,19 @@ function putInBin(id, paths) {
   saveBins(L); toast((paths.length === 1 ? "1 som" : paths.length + " sons") + " em " + b.name);
 }
 function takeFromBin(id, paths) { saveBins(sbins().map((b) => (b.id === id ? { id: b.id, name: b.name, paths: b.paths.filter((p) => paths.indexOf(p) < 0) } : b))); }
+// ordem própria numa pasta do PC: guardada só no ForeverDeck (os arquivos não mudam de nome nem de lugar)
+const ordKey = (d) => d.root + "\u0001" + d.parts.join("\u0001");
+const pcOrd = (d) => { const o = S.prefs.soundOrder; return o && Array.isArray(o[ordKey(d)]) ? o[ordKey(d)] : null; };
+function pcSorted(d, L) {
+  const o = pcOrd(d); if (!o) return L;
+  const ix = new Map(o.map((p, i) => [p, i])), k = (s, i) => (ix.has(s.path) ? ix.get(s.path) : 1e6 + i); // sons novos vão para o fim
+  return L.map((s, i) => [s, k(s, i)]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+}
+function savePcOrd(d, paths) {
+  const o = Object.assign({}, S.prefs.soundOrder || {});
+  if (paths) o[ordKey(d)] = paths; else delete o[ordKey(d)];
+  S.prefs.soundOrder = o; render(true); window.fd.set("pref", "soundOrder", o);
+}
 function sndDir() {
   const roots = S.prefs.soundFolders;
   let d = ui.sdir;
@@ -277,9 +290,9 @@ const zoomOf = (path) => ui.zoom[path] || { z: 1, o: 0 };
 // com zoom, a onda é desenhada com mais detalhe (até 4096 pontos)
 const zoomN = (n, z) => { let b = 1; while (b < z && n * b * 2 <= 4096) b *= 2; return n * b; };
 function zoomUi(z, o) {
-  if (z <= 1.001) return '<span class="zinfo"></span><span class="zbar"><i></i></span>';
+  if (z <= 1.001) return '<span class="zinfo"></span><span class="zbar"><i></i><u class="zn"></u></span>';
   return '<span class="zinfo on">Zoom ' + (z < 10 ? z.toFixed(1).replace(".", ",").replace(",0", "") : Math.round(z)) + "×</span>" +
-    '<span class="zbar on"><i style="left:' + (o * 100).toFixed(2) + "%;width:" + (100 / z).toFixed(2) + '%"></i></span>';
+    '<span class="zbar on" title="Arraste para andar · puxe as pontas para dar zoom"><i style="left:' + (o * 100).toFixed(2) + "%;width:" + (100 / z).toFixed(2) + '%"><b class="ze l"></b><b class="ze r"></b></i><u class="zn"></u></span>';
 }
 function sndWave(s, n, edit) {
   const t = sndTrim(s), man = edit && t.mode === "manual" && s.durMs > 0, a = man ? 0 : t.start, b = man ? 0 : t.end, cls = s.status === "check" && t.mode === "auto" ? "r" : "";
@@ -399,7 +412,7 @@ function viewSons() {
         bins.get(k).n++;
       }
     }
-    const files = d ? sndSort(here.filter((s) => s.folder.length === d.parts.length)) : [];
+    const files = d ? pcSorted(d, sndSort(here.filter((s) => s.folder.length === d.parts.length))) : [];
     const tiles = Array.from(bins.values()).sort((a, b) => FD.cmp(a.name, b.name)).map((b, i) =>
       '<button class="bin' + (ui.anim ? " in" : "") + '" data-sdir="' + E(b.go) + '" data-pcdir="' + E(b.go) + '" style="animation-delay:' + Math.min(i, 18) * 22 + 'ms">' + FD.svg("M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z", 20) +
       "<span><b>" + E(b.name) + "</b><small>" + b.n + (b.n === 1 ? " som" : " sons") + "</small></span></button>").join("");
@@ -409,7 +422,8 @@ function viewSons() {
     const add = !top ? "" : ui.binNew ? '<div class="bin mine new"><span class="bico">' + FD.svg(FD.icon.binMine, 20) + '</span><input id="binin" maxlength="40" placeholder="Nome da pasta" aria-label="Nome da pasta nova"></div>'
       : '<button class="bin add" data-act="binnew" title="Pasta do ForeverDeck: junta sons de qualquer lugar, sem mexer nos arquivos">' + FD.svg("M12 5v14M5 12h14", 18) + "<span><b>Nova pasta</b><small>do ForeverDeck</small></span></button>";
     const allTiles = mine + tiles + add;
-    body = (allTiles ? '<div class="bins">' + allTiles + "</div>" : "") + (files.length ? sndList(files) : "") + (!tiles && !files.length && !(top && sbins().length) ? '<div class="empty">Pasta vazia.</div>' : "");
+    const ordn = d && files.length && pcOrd(d) ? '<div class="ordn">' + FD.svg("M7 4v16M4 17l3 3 3-3M17 20V4M14 7l3-3 3 3", 13) + "Na ordem que você arrumou · os arquivos não mudam" + '<button data-act="pcord0">Voltar à ordem automática</button></div>' : "";
+    body = (allTiles ? '<div class="bins">' + allTiles + "</div>" : "") + ordn + (files.length ? sndList(files) : "") + (!tiles && !files.length && !(top && sbins().length) ? '<div class="empty">Pasta vazia.</div>' : "");
     // caminho: Sons › SFX › Impactos
     const parts = [];
     if (roots.length > 1) parts.push(['{"top":1}', "Sons"]);
@@ -754,6 +768,7 @@ document.addEventListener("click", async (e) => {
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
     case "insertsound": { if (!ui.ssel) break; toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + ui.ssel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "ppimport": { const r = await window.fd.ppImport(); toast(r.ok ? r.msg : r.error, !r.ok); break; }
+    case "pcord0": { const d = sndDir(); if (d && !d.bin) { savePcOrd(d, null); toast("Voltou à ordem automática: favoritos, mais usados e nome"); } break; }
     case "loop": { const v = !S.prefs.loopPreview; S.prefs.loopPreview = v; FD.loop = v; render(true); window.fd.set("pref", "loopPreview", v); toast(v ? "Repetir o trecho: ligado" : "Repetir o trecho: desligado"); break; }
     case "pbkopen": { const r = await window.fd.presetBackupDir(); if (!r || !r.ok) toast((r && r.error) || "Ainda não há cópia.", true); break; }
     case "ppno": await window.fd.ppNo(); toast("Tudo bem. As teclas ficam em branco para você escolher."); break;
@@ -916,6 +931,7 @@ function pcCmHtml(g) {
   return '<div class="cmh"><b>' + E(nm) + "</b> · pasta do PC</div>" +
     '<button data-cm="pcimp" class="two"' + (S.importing ? " disabled" : "") + ">Importar no Premiere<small class=\"cmsub\">" + "Vira o bin ForeverDeck SFX › " + E([baseName(g.root)].concat(g.parts).join(" › ")) + ", com as subpastas" + "</small></button>" +
     '<button data-cm="pcopen">Abrir no Explorador</button>' +
+    (pcOrd(g) ? '<button data-cm="pcord0" class="two">Voltar à ordem automática<small class="cmsub">Favoritos, mais usados e nome</small></button>' : "") +
     (top ? (ui.cm.stop ? '<button data-cm="pcstop" class="danger">Clique de novo para parar de usar<small>Os sons ficam no PC, intactos. Só some daqui</small></button>' : '<button data-cm="pcstop" class="two">Parar de usar esta pasta<small class="cmsub">Os sons ficam no PC</small></button>') : "");
 }
 async function importTo(target, label) {
@@ -987,6 +1003,7 @@ async function cmAct(a) {
     const g = ui.cm.pc;
     if (a === "pcimp") { closeCm(); return importTo({ root: g.root, parts: g.parts }, g.parts.length ? g.parts[g.parts.length - 1] : baseName(g.root)); }
     if (a === "pcopen") { closeCm(); window.fd.reveal(pcPath(g)); return; }
+    if (a === "pcord0") { closeCm(); savePcOrd(g, null); toast("Voltou à ordem automática: favoritos, mais usados e nome"); return; }
     if (a === "pcstop") {
       if (!ui.cm.stop) { ui.cm.stop = true; renderCm(); return; }
       closeCm(); const l = S.prefs.soundFolders.filter((f) => f !== g.root); if (ui.sdir && ui.sdir.root === g.root) ui.sdir = null;
@@ -1202,8 +1219,11 @@ function zoomSet(ed, z, o, redraw) {
   z = Math.max(1, Math.min(zmax, z)); o = z <= 1.001 ? 0 : Math.max(0, Math.min(1 - 1 / z, o));
   if (z <= 1.001) { z = 1; delete ui.zoom[path]; } else ui.zoom[path] = { z, o };
   ed.style.setProperty("--z", z); ed.style.setProperty("--zo", o); ed.classList.toggle("zm", z > 1);
-  const zi = ed.querySelector(".zinfo"), zb = ed.querySelector(".zbar");
-  if (zi && zb) { const tmp = document.createElement("span"); tmp.innerHTML = zoomUi(z, o); zi.replaceWith(tmp.children[0]); zb.replaceWith(tmp.children[0]); }
+  const zi = ed.querySelector(".zinfo"), zb = ed.querySelector(".zbar"), th = zb && zb.querySelector("i");
+  if (zi && zb && th && zb.classList.contains("on") && z > 1) {
+    th.style.left = (o * 100).toFixed(2) + "%"; th.style.width = (100 / z).toFixed(2) + "%";
+    zi.textContent = "Zoom " + (z < 10 ? z.toFixed(1).replace(".", ",").replace(",0", "") : Math.round(z)) + "×";
+  } else if (zi && zb) { const tmp = document.createElement("span"); tmp.innerHTML = zoomUi(z, o); zi.replaceWith(tmp.children[0]); zb.replaceWith(tmp.children[0]); }
   clearTimeout(ui.zoomT);
   if (redraw !== false) ui.zoomT = setTimeout(() => render(true), 220); // a onda com mais detalhe
 }
@@ -1214,20 +1234,41 @@ document.addEventListener("wheel", (e) => {
     e.preventDefault();
     const r = ed.getBoundingClientRect(), mx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), at = Z.o + mx / Z.z;
     const z = Z.z * (e.deltaY < 0 ? 1.25 : 0.8);
-    zoomSet(ed, z, at - mx / z);
+    ui.zoomFree[ed.dataset.edit] = true; zoomSet(ed, z, at - mx / z);
   } else if (Z.z > 1) {
     e.preventDefault();
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    zoomSet(ed, Z.z, Z.o + (d / 100) * 0.15 / Z.z, false);
+    ui.zoomFree[ed.dataset.edit] = true; zoomSet(ed, Z.z, Z.o + (d / 100) * 0.15 / Z.z, false);
   }
 }, { passive: false });
 document.addEventListener("dblclick", (e) => {
-  const ed = e.target.closest(".wedit"); if (!ed || e.target.closest(".fh,.hd") || !ui.zoom[ed.dataset.edit]) return;
+  const ed = e.target.closest(".wedit"); if (!ed || e.target.closest(".fh,.hd,.zbar") || !ui.zoom[ed.dataset.edit]) return;
   zoomSet(ed, 1, 0);
 });
-// mantém a agulha à vista com zoom
+// barra de rolagem do zoom: arrastar anda, clicar fora vai direto para lá, puxar as pontas dá zoom
+document.addEventListener("pointerdown", (e) => {
+  const zb = e.target.closest && e.target.closest(".wedit .zbar.on"); if (!zb || e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const ed = zb.closest(".wedit"), path = ed.dataset.edit, r = zb.getBoundingClientRect(), Z0 = zoomOf(path);
+  const end = e.target.closest(".ze"), onThumb = e.target.closest(".zbar i"), fx = (x) => (x - r.left) / r.width;
+  let a0 = Z0.o, b0 = Z0.o + 1 / Z0.z; const x0 = e.clientX;
+  if (!onThumb) { const span = b0 - a0; a0 = fx(e.clientX) - span / 2; b0 = a0 + span; zoomSet(ed, Z0.z, a0, false); a0 = zoomOf(path).o; b0 = a0 + span; }
+  ui.zoomFree[path] = true; zb.classList.add("grab"); if (end) end.classList.add("grab");
+  const dur = +ed.dataset.dur || 0, minSpan = 1 / Math.max(1, Math.min(64, dur / 50));
+  const move = (ev) => {
+    const d = (ev.clientX - x0) / r.width;
+    if (end && end.classList.contains("l")) { const a = Math.max(0, Math.min(b0 - minSpan, a0 + d)); zoomSet(ed, 1 / (b0 - a), a, false); }
+    else if (end) { const b = Math.min(1, Math.max(a0 + minSpan, b0 + d)); zoomSet(ed, 1 / (b - a0), a0, false); }
+    else zoomSet(ed, 1 / (b0 - a0), a0 + d, false);
+  };
+  const up = () => { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); zb.classList.remove("grab"); if (end) end.classList.remove("grab"); if (end) { clearTimeout(ui.zoomT); ui.zoomT = setTimeout(() => render(true), 220); } };
+  document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
+}, true);
+// mantém a agulha à vista com zoom, enquanto toca. Se a pessoa andou pela onda, ela fica onde a pessoa deixou até o próximo play.
+ui.zoomFree = ui.zoomFree || {};
+FD.onPlay = (path) => { delete ui.zoomFree[path]; };
 function zoomFollow(path, ms) {
-  if (!ui.zoom[path]) return;
+  if (!ui.zoom[path] || ui.zoomFree[path]) return;
   const ed = document.querySelector('.wedit[data-edit="' + CSS.escape(path) + '"]'), Z = zoomOf(path); if (!ed || Z.z <= 1) return;
   const f = ms / (+ed.dataset.dur || 1), span = 1 / Z.z;
   if (f < Z.o + span * 0.05 || f > Z.o + span * 0.95) zoomSet(ed, Z.z, f - span / 2, false);
@@ -1246,7 +1287,7 @@ document.addEventListener("keydown", (e) => {
     if (!(P.a && P.file === s.path && P.a.duration)) return;
     if (!P.a.paused) P.a.pause();
     P.a.currentTime = Math.max(0, Math.min(P.a.duration - 0.001, P.a.currentTime + step / 1000));
-    FD.sync(); zoomFollow(s.path, P.a.currentTime * 1000);
+    FD.sync(); delete ui.zoomFree[s.path]; zoomFollow(s.path, P.a.currentTime * 1000);
   };
   if (P.a && P.file === s.path) go(); else FD.cue(s.path, dur ? t.start / dur : 0, sndDb(s), t.start, t.end).then(go);
 });
@@ -1306,7 +1347,6 @@ function insShow(x) {
 function insEnd() { insShow(null); Ins.sel = ""; Ins.rows = []; Ins.rects = []; document.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging")); dockMsg(null); }
 // texto da barra de baixo durante o arrastar: null volta ao normal
 function dockMsg(t) { const el = $("dock"), k = el && el.querySelector(".dk"); if (!k) return; if (!k.dataset.def) k.dataset.def = k.textContent; const v = t || k.dataset.def; if (k.textContent !== v) { k.textContent = v; k.classList.toggle("tip", !!t); } }
-const PC_ORDER = "Na pasta do PC a ordem é por nome. Crie uma pasta no ForeverDeck para ordenar do seu jeito.";
 const LIB_ORDER = "Aqui a ordem é a do app. Crie uma pasta no ForeverDeck para ordenar do seu jeito.";
 // soltar sons numa pasta do ForeverDeck (o arrastar vem do Windows, então só vale o que começou aqui)
 function dropBin(e) { return ui.drag && Date.now() - ui.drag.at < 120000 && e.target.closest && e.target.closest("[data-sbin],[data-dockbin]"); }
@@ -1329,22 +1369,29 @@ document.addEventListener("drop", (e) => {
 // dentro de uma pasta do ForeverDeck: soltar o som em cima de outro muda a ordem (linha azul mostra onde entra)
 // sobre as linhas, mas fora de uma pasta do ForeverDeck: avisa que ali a ordem é por nome
 function sndIns(e) {
-  if (!ui.drag || ui.tab !== "sons" || !ui.sdir) return null;
+  const d = ui.drag && ui.tab === "sons" && !(ui.sq || "").trim() && !ui.sfilter ? sndDir() : null; if (!d) return null;
   insMeasure("#main .srow,#main .tile");
   const x = insPick(e.clientX, e.clientY); if (!x) return null;
   if (ui.drag.paths.indexOf(x.el.dataset.ssel) >= 0) return null;
-  if (!ui.sdir.bin) return { pc: true };
-  x.path = x.el.dataset.ssel; return x;
+  x.path = x.el.dataset.ssel; x.dir = d; return x;
 }
 document.addEventListener("dragover", (e) => {
   if (dropBin(e)) { insShow(null); dockMsg(null); return; }
-  const x = sndIns(e); insShow(x && !x.pc ? x : null); dockMsg(x ? (x.pc ? PC_ORDER : "Solte para mudar a ordem") : null);
-  if (x && !x.pc) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; }
+  const x = sndIns(e); insShow(x); dockMsg(x ? "Solte para mudar a ordem" : null);
+  if (x) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; }
 });
 document.addEventListener("drop", (e) => {
-  const x = sndIns(e); insEnd(); if (!x || x.pc) return;
+  const x = sndIns(e), shown = Ins.rows.map((r) => r.dataset.ssel); insEnd(); if (!x) return;
   e.preventDefault();
-  const b = binById(ui.sdir.bin), paths = ui.drag.paths; ui.drag = null; renderDock(); if (!b) return;
+  const paths = ui.drag.paths; ui.drag = null; renderDock();
+  if (!x.dir.bin) {
+    // pasta do PC: a ordem fica guardada só no ForeverDeck
+    const rest = shown.filter((p) => paths.indexOf(p) < 0); let i = rest.indexOf(x.path); if (i < 0) return; if (x.after) i++;
+    const first = !pcOrd(x.dir); rest.splice(i, 0, ...paths.filter((p) => shown.indexOf(p) >= 0));
+    savePcOrd(x.dir, rest); if (first) toast("Ordem guardada só no ForeverDeck. Os arquivos não mudam.");
+    return;
+  }
+  const b = binById(x.dir.bin); if (!b) return;
   const rest = b.paths.filter((p) => paths.indexOf(p) < 0); let i = rest.indexOf(x.path); if (i < 0) return; if (x.after) i++;
   rest.splice(i, 0, ...paths.filter((p) => b.paths.indexOf(p) >= 0));
   saveBins(sbins().map((y) => (y.id === b.id ? { id: y.id, name: y.name, paths: rest } : y)));

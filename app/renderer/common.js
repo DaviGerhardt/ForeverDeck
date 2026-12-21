@@ -129,6 +129,7 @@ FD.start = (file, sec, db, endSec) => {
   a.addEventListener("playing", () => FD.sync());
   a.play().catch(() => {});
   P.a = a; P.file = file; FD.player = a;
+  if (FD.onPlay) FD.onPlay(file);
   FD.sync();
 };
 FD.preview = (file, startMs, db, endMs) => FD.start(file, (startMs || 0) / 1000, db, (endMs || 0) / 1000); // a busca usa assim
@@ -139,6 +140,7 @@ FD.toggle = (file, startMs, db, endMs) => {
       // continua da agulha se ela está dentro do trecho; se está fora, começa no início do trecho
       P.lo = (startMs || 0) / 1000; P.end = endMs > startMs ? endMs / 1000 : 0; P.db = db;
       if (!inside(P, P.a.currentTime)) P.a.currentTime = P.lo;
+      if (FD.onPlay) FD.onPlay(file);
       P.a.play().catch(() => {});
     } else P.a.pause();
     FD.sync(); return;
@@ -183,6 +185,7 @@ FD.sync = () => {
     el.style.setProperty("--p", (me ? p : 0).toFixed(2));
     const row = el.closest(".srow,.tile"); if (row) row.classList.toggle("live", me && on);
   });
+  document.querySelectorAll(".wedit[data-edit]").forEach((el) => { const me = !!(P.a && el.dataset.edit === P.file); el.style.setProperty("--np", (me ? p : 0).toFixed(2) + "%"); el.classList.toggle("hasn", me); });
   if (on && FD.onTick) FD.onTick(P.file, P.a.currentTime * 1000);
   cancelAnimationFrame(P.raf);
   if (on) P.raf = requestAnimationFrame(FD.sync);
