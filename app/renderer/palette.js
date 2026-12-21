@@ -29,6 +29,7 @@ function score(name, q) {
   let j = 0; for (const ch of k) { if (ch === q[j]) j++; if (j === q.length) return 0.6; }
   return 0;
 }
+function groupOf(x) { return x.kh ? -1 : x.weak ? 2 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2; }
 function compute() {
   const q = FD.norm(st.q.trim());
   const learned = S.learned[q.slice(0, 12)] || {};
@@ -39,8 +40,12 @@ function compute() {
     return Object.assign(x, { kh, sc: kh ? 5 : score(x.n, q), fav: S.favorites[x.id] != null, favOrder: S.favorites[x.id] || 0, freq: u.n ? u.n * Math.pow(0.5, days / 14) : 0, uses: u.n, learn: learned[x.id] || 0 });
   }).filter((x) => x.sc > 0);
   if (!q) L = L.filter((x) => x.fav || x.uses > 0);
-  const grp = (x) => (x.kh ? -1 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2);
-  L.sort((a, b) => grp(a) - grp(b) || b.learn - a.learn || (a.fav && b.fav ? a.favOrder - b.favOrder : 0) || b.freq - a.freq || b.sc - a.sc || FD.cmp(a.n, b.n));
+  // com algum nome que tem mesmo o texto digitado, as letras soltas em ordem (erro de digitação) vão para o fim,
+  // mesmo sendo favorito ou muito usado: "onda" não pode trazer "Tiltado Shake(usar na camada…)" antes de "Onda"
+  const real = L.some((x) => x.sc >= 2);
+  L.forEach((x) => { x.weak = real && x.sc < 2; });
+  const grp = groupOf;
+  L.sort((a, b) => grp(a) - grp(b) || (a.weak ? 1 : 0) - (b.weak ? 1 : 0) || b.learn - a.learn || (a.fav && b.fav ? a.favOrder - b.favOrder : 0) || b.freq - a.freq || b.sc - a.sc || FD.cmp(a.n, b.n));
   st.list = L.slice(0, 40);
   st.act = Math.min(st.act, Math.max(0, st.list.length - 1));
 }
@@ -53,7 +58,7 @@ function render(anim) {
   let last = null, html = "", i = 0;
   const heads = { "-1": "Pela tecla", 0: "Favoritos", 1: "Mais usados", 2: "Outros resultados" };
   for (const x of st.list) {
-    const g = x.kh ? -1 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2;
+    const g = groupOf(x);
     if (g !== last) { html += '<div class="h' + (g === 2 ? " o" : "") + '">' + heads[g] + "</div>"; last = g; }
     const at = q ? FD.norm(x.n).indexOf(q) : -1;
     const name = at >= 0 ? E(x.n.slice(0, at)) + "<b>" + E(x.n.slice(at, at + q.length)) + "</b>" + E(x.n.slice(at + q.length)) : E(x.n);

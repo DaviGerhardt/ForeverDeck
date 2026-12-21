@@ -821,6 +821,7 @@ async function showPalette() {
   const area = rect || d.workArea;
   const [w] = palette.getSize();
   palette.setPosition(Math.round(area.x + (area.width - w) / 2), Math.round(area.y + Math.max(60, area.height * 0.14)));
+  try { palette.setOpacity(1); } catch (e) {}
   palette.show(); palette.focus();
   palette.webContents.send("state", state());
   palette.webContents.send("palette:show");
@@ -841,8 +842,17 @@ async function focusPalette() {
     await new Promise((r) => setTimeout(r, 40));
   }
 }
+// A busca some da tela na hora (opacidade 0 antes de esconder): o Windows anima o sumiço de uma janela, e se a
+// busca ainda aparece por cima do painel Effects quando o ajudante tira a foto dos painéis, ele não acha as abas
+// e procura os painéis de novo (cerca de 1,4 segundo a mais que pela tecla).
+async function hidePaletteNow() {
+  if (!palette || palette.isDestroyed()) return;
+  try { palette.setOpacity(0); } catch (e) {}
+  palette.hide();
+  await new Promise((r) => setTimeout(r, 40));
+}
 ipcMain.handle("palette:run", async (e, id, opts) => {
-  if (palette) palette.hide();
+  await hidePaletteNow();
   try { const pm = await helper.cmd("premiere"); if (pm.found) await helper.cmd("focus", { hwnd: pm.hwnd }); } catch (x) {}
   return run(id, opts);
 });
