@@ -206,7 +206,7 @@ function soundDetail(s) {
   return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">SOM</span></span><h2>' + E(s.name) + '</h2><span class="sub">' + E((s.folder.length ? s.folder.join(" › ") + " · " : "") + s.file) + "</span></div>" +
     '<div class="snd"><div class="sndh">' + sndPlayBtn(s, "play", 13) + "<b>" + dur + "</b>" + starBtn(s) + "</div>" + sndEditor(s, 160) + "</div>" +
     '<button class="btn" data-act="insertsound">Inserir na agulha</button>' +
-    '<p class="hint">Ou arraste o som da lista para a timeline. <b>Espaço</b> toca e pausa · <b>setas</b> trocam de som · <b>I</b> e <b>O</b> marcam início e fim · <b>Alt + rodinha</b> dá zoom na onda · <b>Alt + setas</b> andam a agulha.</p></div>';
+    '<p class="hint">Ou arraste o som da lista para a timeline. <b>Espaço</b> toca e pausa · <b>↑ ↓</b> trocam de som · <b>← →</b> andam a agulha · <b>I</b> e <b>O</b> marcam início e fim · <b>Alt + rodinha</b> dá zoom na onda.</p></div>';
 }
 function detail() {
   if (ui.tab === "sons") { const s = ui.ssel && soundByPath(ui.ssel); return s ? soundDetail(s) : ""; }
@@ -1150,7 +1150,7 @@ document.addEventListener("pointerdown", (e) => {
 // linha fraquinha mostrando onde vai tocar
 document.addEventListener("mousemove", (e) => { const wv = e.target.closest && e.target.closest("[data-wave]"); if (wv) { const r = wv.getBoundingClientRect(); wv.style.setProperty("--h", (Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 100).toFixed(2) + "%"); } });
 document.addEventListener("dragstart", (e) => { if (ui.scrub) { e.preventDefault(); e.stopPropagation(); } }, true);
-// teclado na aba Sons: Espaço toca/pausa, setas trocam de som, I e O marcam início e fim tocando
+// teclado na aba Sons: Espaço toca/pausa, ↑↓ trocam de som (← → também nos ícones), I e O marcam início e fim tocando
 const typing = () => { const a = document.activeElement; return !!a && ((a.tagName === "INPUT" && a.type !== "range") || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable); };
 const sonsKeys = () => ui.tab === "sons" && !ui.capture && !ui.ob;
 document.addEventListener("keyup", (e) => { if (e.code === "Space" && sonsKeys() && !typing()) e.preventDefault(); });
@@ -1171,6 +1171,7 @@ document.addEventListener("keydown", (e) => {
     if (ae && ae.type === "range") return;
     if (typing() && !(ae.id === "sq" && (e.key === "ArrowDown" || e.key === "ArrowUp"))) return;
     const rows = Array.from($("main").querySelectorAll(".srow,.tile")); if (!rows.length) return;
+    if (needleKeys(e)) return; // na lista, ← → andam a agulha (abaixo)
     e.preventDefault();
     // nos ícones: ←→ andam um, ↑↓ andam uma fileira
     const cols = rows[0].classList.contains("tile") ? Math.max(1, rows.filter((r) => r.offsetTop === rows[0].offsetTop).length) : 1;
@@ -1232,9 +1233,12 @@ function zoomFollow(path, ms) {
   if (f < Z.o + span * 0.05 || f > Z.o + span * 0.95) zoomSet(ed, Z.z, f - span / 2, false);
 }
 FD.onTick = zoomFollow; // tocando com zoom: a onda anda junto com a agulha
-// Alt + ← →: anda a agulha 10 ms (com Shift, 100 ms), para o ajuste fino. As setas sozinhas continuam trocando de som.
+// ← →: anda a agulha 10 ms (com Shift, 100 ms), como no Premiere; ↑ ↓ trocam de som.
+// Nos ícones, ← → andam na grade, então lá a agulha fica no Alt + ← →.
+const needleKeys = (e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey && !e.metaKey && !!ui.ssel && (e.altKey || !$("main").querySelector(".tile"));
 document.addEventListener("keydown", (e) => {
-  if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight") || !sonsKeys() || typing()) return;
+  if (!needleKeys(e) || !sonsKeys() || typing()) return;
+  const ae = document.activeElement; if (ae && ae.type === "range") return;
   const s = ui.ssel && soundByPath(ui.ssel); if (!s) return;
   e.preventDefault();
   const t = sndTrim(s), dur = s.durMs || 0, step = (e.shiftKey ? 100 : 10) * (e.key === "ArrowLeft" ? -1 : 1);
