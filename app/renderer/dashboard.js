@@ -1269,8 +1269,45 @@ document.addEventListener("dragstart", (e) => {
   const paths = dragSet(r.dataset.dragfile);
   // enquanto arrasta, as pastas do ForeverDeck aparecem embaixo para soltar (para o Premiere, nada muda)
   ui.drag = { paths, at: Date.now() }; renderDock();
+  insEnd(); document.querySelectorAll("#main .srow,#main .tile").forEach((x) => { if (paths.indexOf(x.dataset.ssel) >= 0) x.classList.add("dragging"); });
   window.fd.drag(r.dataset.dragfile, paths.filter((p) => p !== r.dataset.dragfile));
 });
+// ---------- onde o item arrastado vai entrar (sons e presets) ----------
+// As posições das linhas são lidas no começo do arrastar: abrir o espaço mexe nelas, e assim o alvo não fica pulando.
+const Ins = { sel: "", rows: [], rects: [], sc: null, st: 0, cur: null };
+function insScroller(el) { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p; } return null; }
+function insMeasure(sel) {
+  if (Ins.sel === sel && Ins.rows.length && Ins.rows.every((r) => r.isConnected)) return;
+  insShow(null);
+  Ins.sel = sel; Ins.rows = Array.from(document.querySelectorAll(sel));
+  Ins.sc = Ins.rows.length ? insScroller(Ins.rows[0]) : null; Ins.st = Ins.sc ? Ins.sc.scrollTop : 0;
+  Ins.rects = Ins.rows.map((r) => r.getBoundingClientRect());
+}
+// devolve { el, i, after } para o ponto do mouse, ou null fora das linhas
+function insPick(x, y) {
+  const dy = Ins.sc ? Ins.sc.scrollTop - Ins.st : 0, tile = Ins.rows.length && Ins.rows[0].classList.contains("tile");
+  for (let i = 0; i < Ins.rows.length; i++) {
+    const b = Ins.rects[i], t = b.top - dy, bt = b.bottom - dy, pad = tile ? 6 : 4;
+    if (x < b.left - (tile ? pad : 24) || x > b.right + (tile ? pad : 24) || y < t - pad || y > bt + pad) continue;
+    return { el: Ins.rows[i], i, after: tile ? x > (b.left + b.right) / 2 : y > (t + bt) / 2 };
+  }
+  return null;
+}
+// abre um espaço entre as duas linhas vizinhas e desenha a linha azul no meio dele
+function insShow(x) {
+  const same = (a, b) => (!a && !b) || (a && b && a.el === b.el && a.after === b.after);
+  if (same(Ins.cur, x)) return;
+  document.querySelectorAll(".gapa,.gapb,.insb,.insa").forEach((r) => r.classList.remove("gapa", "gapb", "insb", "insa"));
+  Ins.cur = x; if (!x) return;
+  const A = x.after ? x.el : Ins.rows[x.i - 1], B = x.after ? Ins.rows[x.i + 1] : x.el;
+  if (A) A.classList.add("gapa"); if (B) B.classList.add("gapb");
+  if (B) B.classList.add("insb"); else A.classList.add("insa");
+}
+function insEnd() { insShow(null); Ins.sel = ""; Ins.rows = []; Ins.rects = []; document.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging")); dockMsg(null); }
+// texto da barra de baixo durante o arrastar: null volta ao normal
+function dockMsg(t) { const el = $("dock"), k = el && el.querySelector(".dk"); if (!k) return; if (!k.dataset.def) k.dataset.def = k.textContent; const v = t || k.dataset.def; if (k.textContent !== v) { k.textContent = v; k.classList.toggle("tip", !!t); } }
+const PC_ORDER = "Na pasta do PC a ordem é por nome. Crie uma pasta no ForeverDeck para ordenar do seu jeito.";
+const LIB_ORDER = "Aqui a ordem é a do app. Crie uma pasta no ForeverDeck para ordenar do seu jeito.";
 // soltar sons numa pasta do ForeverDeck (o arrastar vem do Windows, então só vale o que começou aqui)
 function dropBin(e) { return ui.drag && Date.now() - ui.drag.at < 120000 && e.target.closest && e.target.closest("[data-sbin],[data-dockbin]"); }
 document.addEventListener("dragover", (e) => {
@@ -1283,23 +1320,29 @@ document.addEventListener("dragleave", (e) => { const t = e.target.closest && e.
 document.addEventListener("drop", (e) => {
   const t = dropBin(e), paths = ui.drag && ui.drag.paths;
   if (t) e.preventDefault();
-  ui.drag = null; ui.binDrop = null; renderDock();
+  ui.drag = null; ui.binDrop = null; insEnd(); renderDock();
   if (!t || !paths) return;
   const id = t.dataset.sbin || t.dataset.dockbin;
   if (id === "+") { ui.binNew = true; ui.binNewPaths = paths; if (ui.tab === "sons") { ui.sdir = null; } render(true); requestAnimationFrame(() => { const i = $("binin"); if (i) i.focus(); }); return; }
   putInBin(id, paths);
 });
 // dentro de uma pasta do ForeverDeck: soltar o som em cima de outro muda a ordem (linha azul mostra onde entra)
+// sobre as linhas, mas fora de uma pasta do ForeverDeck: avisa que ali a ordem é por nome
 function sndIns(e) {
-  if (!ui.drag || !ui.sdir || !ui.sdir.bin || !e.target.closest) return null;
-  const r = e.target.closest("#main .srow,#main .tile"); if (!r || ui.drag.paths.indexOf(r.dataset.ssel) >= 0) return null;
-  const bb = r.getBoundingClientRect(), tile = r.classList.contains("tile");
-  return { el: r, path: r.dataset.ssel, after: tile ? e.clientX > bb.left + bb.width / 2 : e.clientY > bb.top + bb.height / 2 };
+  if (!ui.drag || ui.tab !== "sons" || !ui.sdir) return null;
+  insMeasure("#main .srow,#main .tile");
+  const x = insPick(e.clientX, e.clientY); if (!x) return null;
+  if (ui.drag.paths.indexOf(x.el.dataset.ssel) >= 0) return null;
+  if (!ui.sdir.bin) return { pc: true };
+  x.path = x.el.dataset.ssel; return x;
 }
-function sndInsMark(x) { document.querySelectorAll("#main .insb,#main .insa").forEach((r) => { if (!x || r !== x.el) r.classList.remove("insb", "insa"); }); if (x) { x.el.classList.toggle("insa", x.after); x.el.classList.toggle("insb", !x.after); } }
-document.addEventListener("dragover", (e) => { if (dropBin(e)) return; const x = sndIns(e); sndInsMark(x); if (x) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; } });
+document.addEventListener("dragover", (e) => {
+  if (dropBin(e)) { insShow(null); dockMsg(null); return; }
+  const x = sndIns(e); insShow(x && !x.pc ? x : null); dockMsg(x ? (x.pc ? PC_ORDER : "Solte para mudar a ordem") : null);
+  if (x && !x.pc) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; }
+});
 document.addEventListener("drop", (e) => {
-  const x = sndIns(e); sndInsMark(null); if (!x) return;
+  const x = sndIns(e); insEnd(); if (!x || x.pc) return;
   e.preventDefault();
   const b = binById(ui.sdir.bin), paths = ui.drag.paths; ui.drag = null; renderDock(); if (!b) return;
   const rest = b.paths.filter((p) => paths.indexOf(p) < 0); let i = rest.indexOf(x.path); if (i < 0) return; if (x.after) i++;
@@ -1307,8 +1350,8 @@ document.addEventListener("drop", (e) => {
   saveBins(sbins().map((y) => (y.id === b.id ? { id: y.id, name: y.name, paths: rest } : y)));
 }, true);
 // o arrastar acabou fora daqui (no Premiere) ou foi cancelado: o mouse volta sem botão apertado
-document.addEventListener("mousemove", (e) => { if (ui.drag && e.buttons === 0 && Date.now() - ui.drag.at > 300) { ui.drag = null; ui.binDrop = null; renderDock(); } });
-window.addEventListener("focus", () => { if (ui.drag) { ui.drag = null; renderDock(); } });
+document.addEventListener("mousemove", (e) => { if (ui.drag && e.buttons === 0 && Date.now() - ui.drag.at > 300) { ui.drag = null; ui.binDrop = null; insEnd(); renderDock(); } });
+window.addEventListener("focus", () => { if (ui.drag) { ui.drag = null; insEnd(); renderDock(); } });
 function renderDock() {
   let el = $("dock");
   const show = (ui.drag && ui.tab === "sons") || (ui.pdrag && ui.tab === "lib");
@@ -1340,12 +1383,13 @@ document.addEventListener("pointerdown", (e) => {
   const spot = (ev) => { if (out(ev)) return null; const el = document.elementFromPoint(ev.clientX, ev.clientY); return el && el.closest("[data-pbin],[data-dockpbin]"); };
   // dentro de uma pasta: soltar em cima de outra linha muda a ordem (linha azul mostra onde entra)
   const insAt = (ev) => {
-    if (!ui.pdir || ui.q.trim() || out(ev)) return null;
-    const el = document.elementFromPoint(ev.clientX, ev.clientY), r = el && el.closest(".list .row"), k = r && r.querySelector("[data-sel]");
-    if (!k || ids.indexOf(k.dataset.sel) >= 0) return null;
-    const bb = r.getBoundingClientRect(); return { el: r, id: k.dataset.sel, after: ev.clientY > bb.top + bb.height / 2 };
+    if (ui.q.trim() || out(ev)) return null;
+    insMeasure("#main .list .row"); const x = insPick(ev.clientX, ev.clientY); if (!x) return null;
+    const k = x.el.querySelector("[data-sel]"); if (!k || ids.indexOf(k.dataset.sel) >= 0) return null;
+    if (!ui.pdir || !pbinById(ui.pdir)) return { lib: true };
+    x.id = k.dataset.sel; return x;
   };
-  const markIns = (x) => { if (ins && (!x || ins.el !== x.el || ins.after !== x.after)) ins.el.classList.remove("insb", "insa"); ins = x; if (x) x.el.classList.add(x.after ? "insa" : "insb"); };
+  const markIns = (x) => { ins = x && !x.lib ? x : null; insShow(ins); dockMsg(x ? (x.lib ? LIB_ORDER : "Solte para mudar a ordem") : null); };
   const mark = (t) => { const k = t ? t.dataset.pbin || t.dataset.dockpbin : null; if (ui.pbinDrop === k) return; ui.pbinDrop = k; document.querySelectorAll(".drop").forEach((x) => x.classList.remove("drop")); if (t) t.classList.add("drop"); };
   const move = (ev) => {
     last = ev;
@@ -1360,12 +1404,12 @@ document.addEventListener("pointerdown", (e) => {
     const t = spot(ev); mark(t); markIns(t ? null : insAt(ev));
   };
   const stop = () => { pk.removeEventListener("pointermove", move); pk.removeEventListener("pointerup", up); pk.removeEventListener("pointercancel", cancel); pk.removeEventListener("lostpointercapture", cancel); document.removeEventListener("keydown", esc, true); };
-  const finish = () => { ui.pdragJust = Date.now(); ui.pdrag = null; holdOff(); mark(null); markIns(null); document.querySelectorAll(".list .row.dragging").forEach((r) => r.classList.remove("dragging")); document.body.classList.remove("pdragging"); renderDock(); window.fd.pghost("end"); };
+  const finish = () => { ui.pdragJust = Date.now(); ui.pdrag = null; holdOff(); mark(null); markIns(null); insEnd(); document.body.classList.remove("pdragging"); renderDock(); window.fd.pghost("end"); };
   const cancel = () => { stop(); if (on) finish(); };
   const esc = (ev) => { if (ev.key === "Escape" && on) { ev.preventDefault(); ev.stopPropagation(); cancel(); } };
   const up = async (ev) => {
     stop(); if (!on) return;
-    const t = spot(ev), outside = out(ev), at = t ? null : insAt(ev);
+    const t = spot(ev), outside = out(ev), a0 = t ? null : insAt(ev), at = a0 && !a0.lib ? a0 : null;
     finish();
     if (t) {
       const k = t.dataset.pbin || t.dataset.dockpbin;

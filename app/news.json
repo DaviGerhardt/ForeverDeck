@@ -1,4 +1,9 @@
 {
+  "0.1.53": [
+    "Ao arrastar sons ou presets numa pasta do ForeverDeck, as linhas se afastam e uma linha azul mostra onde o item vai entrar.",
+    "O item que você está arrastando fica apagadinho na lista.",
+    "Na pasta do PC, o app avisa que a ordem é por nome."
+  ],
   "0.1.52": [
     "Na onda do som, o play toca só o trecho entre o início e o fim (e pode repetir em loop).",
     "Clicar ou arrastar na onda só move a agulha, sem tocar.",
