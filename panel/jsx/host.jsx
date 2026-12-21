@@ -150,7 +150,9 @@ function fd_drop1() {
             if (fd_dropSig(c, old.charAt(0) === "s") !== old) {
                 // nomes dos efeitos do clipe (para conferir se o efeito arrastado está lá)
                 var fx = null; try { fx = []; for (var k = 0; k < c.components.numItems; k++) fx.push(String(c.components[k].displayName)); } catch (e1) { fx = null; }
-                list.push({ name: c.name, start: c.start.seconds, audio: isA, track: (isA ? "A" : "V") + (ti + 1), fx: fx });
+                // quantos efeitos o clipe tinha antes (o que entrou fica depois deles): para conferir só o que entrou agora
+                var n0 = parseInt(old.charAt(0) === "s" ? old.slice(1) : old, 10);
+                list.push({ name: c.name, start: c.start.seconds, audio: isA, track: (isA ? "A" : "V") + (ti + 1), fx: fx, n0: isNaN(n0) ? -1 : n0 });
             }
         });
         return fd_ok({ list: list });

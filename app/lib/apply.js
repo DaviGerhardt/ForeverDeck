@@ -262,10 +262,12 @@ class Applier {
           }
           step("conferência", { mudaram: list ? list.length : null, tentativa: n + 1 });
           if (!opts.fx || !list || !list.length) break;
-          const wrong = list.filter((c) => Array.isArray(c.fx) && !c.fx.some((x) => lower(x) === wantFx));
+          // só o que entrou agora conta (o clipe podia já ter esse mesmo efeito antes)
+          const added = (c) => (c.n0 >= 0 && c.n0 <= c.fx.length ? c.fx.slice(c.n0) : c.fx);
+          const wrong = list.filter((c) => Array.isArray(c.fx) && !added(c).some((x) => lower(x) === wantFx));
           if (!(wrong.length && wrong.length === list.length)) break;
           keep = true;
-          const nm = wrong[0].fx[wrong[0].fx.length - 1] || "?", back = await undoMine("fd_drop1");
+          const nm = added(wrong[0])[0] || wrong[0].fx[wrong[0].fx.length - 1] || "?", back = await undoMine("fd_drop1");
           const hits = (lastM && +lastM.batem) || 1;
           if (!back) throw new Error("Entrou outro efeito (" + nm + ") e tentei desfazer, mas não consegui confirmar. Confira no Premiere (Ctrl+Z).");
           if (n + 1 >= Math.min(hits, MAXTRY)) throw new Error("Entrou outro efeito (" + nm + "), então desfiz. Nada mudou." + (hits > 1 ? " Tentei " + Math.min(hits, MAXTRY) + " linhas com esse nome." : "") + " Use a tecla ou Aplicar agora.");

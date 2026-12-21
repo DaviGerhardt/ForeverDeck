@@ -444,4 +444,21 @@ t("cópia automática: uma por dia, nunca vazia, nunca por cima da achada, só a
   P.backupAuto = false; cfg.favorites = { "p:outro": 1 }; assert.ok(!bk.save().ok); assert.ok(bk.save(true).ok);
   fs.rmSync(base, { recursive: true, force: true });
 });
+pr.push((async () => {
+  // efeito arrastado: confere só o que entrou agora (o clipe já tinha o mesmo efeito antes)
+  const tl = { ok: true, ms: 300, steps: [], fx: [630, 84, 919, 620], ec: [12, 84, 625, 622], syo: 52, tl: [58, 631, 1846, 1006], batem: 1 };
+  const base = ["Motion", "Opacity", "Time Remapping", "Gaussian Blur"];
+  const mk = (after) => { const r = fakeRun({ macro: () => tl }); const c0 = r.ap.bridge.call; r.ap.bridge.call = async function (fn) {
+    if (fn === "fd_drop0") return { ok: true, n: 1 };
+    if (fn === "fd_drop1") { const undone = r.sent.some((x) => x.c === "keys" && x.a.combo === "ctrl+z"); return { ok: true, list: undone ? [] : [{ name: "c", start: 2, audio: false, track: "V1", fx: base.concat(after), n0: 4 }] }; }
+    return c0.apply(this, arguments); }; return r; };
+  const fx = { id: "e:v:Gaussian Blur", name: "Gaussian Blur", audio: false };
+  const r1 = mk(["Lumetri Color"]);
+  await assert.rejects(r1.ap.apply(fx, lib, { at: { x: 700, y: 800 }, fx: { name: "Gaussian Blur" } }), /Entrou outro efeito \(Lumetri Color\), então desfiz/);
+  const r2 = mk(["Gaussian Blur"]);
+  const ok2 = await r2.ap.apply(fx, lib, { at: { x: 700, y: 800 }, fx: { name: "Gaussian Blur" } });
+  assert.ok(ok2.ok && !r2.sent.some((x) => x.c === "keys" && x.a.combo === "ctrl+z"));
+  console.log("ok - efeito arrastado: confere só o que entrou agora, mesmo com o mesmo efeito já no clipe");
+  n++;
+})());
 Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.stack); process.exit(1); });
