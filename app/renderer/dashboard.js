@@ -473,10 +473,11 @@ function viewCfg() {
       sel("audioTrack", "Faixa dos sons", "Automático nunca usa faixa com áudio do jogo, microfone ou Discord", String(P.audioTrack), at)],
     ["Presets", '<div class="opt"><span><b>' + (S.lib.file ? S.lib.presets.length + " presets" + (P.presetFile ? " · escolhido à mão" : " · achado sozinho") : "Nenhum arquivo de presets") + '</b><small title="' + E(S.lib.file || "") + '">' + E(file) + "</small></span>" +
       '<button class="btn" data-act="pickpresets">Trocar</button>' + (P.presetFile ? '<button class="btn" data-act="autopresets">Automático</button>' : "") + "</div>" +
-      '<div class="opt"><span><b>Recuperar backup</b><small>As 10 últimas versões dos seus presets ficam guardadas</small></span><button class="btn" data-act="restore">Recuperar</button></div>'],
+      '<div class="opt"><span><b>Recuperar backup</b><small>Uma cópia dos seus presets do Premiere é guardada só quando eles mudam (as 10 últimas, cerca de 3 MB no total). Recuperar salva a cópia na Área de Trabalho: o arquivo do Premiere nunca é alterado.</small></span><span class="row2"><button class="mini" data-act="pbkopen">Abrir pasta</button><button class="btn" data-act="restore">Recuperar</button></span></div>'],
     ["Suas configurações", bkFoundBox() + bkRows() +
       '<div class="opt"><span><b>Levar para outro PC</b><small>Favoritos, atalhos, sons e volumes num arquivo só</small></span><button class="btn" data-act="exportcfg">Exportar</button><button class="btn" data-act="importcfg">Importar</button></div>'],
-    ["Ajuda", '<div class="opt"><span><b>Diagnóstico</b><small>Algo deu errado? Gera um arquivo de texto com o que aconteceu, sem dados pessoais, para mandar para quem te ajuda.</small></span><button class="btn" data-act="diagmake">Gerar diagnóstico</button></div>'],
+    ["Ajuda", '<div class="opt"><span><b>Diagnóstico</b><small>Algo deu errado? Gera um arquivo de texto com o que aconteceu, sem dados pessoais, para mandar para quem te ajuda.</small></span><button class="btn" data-act="diagmake">Gerar diagnóstico</button></div>' +
+      '<div class="opt"><span><b>Testar tudo</b><small>Confere de novo o painel no Premiere, seus presets e os atalhos Shift+3, Shift+5 e Shift+7, e mostra o que falta.</small></span><button class="btn" data-act="testall">Testar tudo</button></div>'],
   ];
   const about = '<section class="group about' + (ui.anim ? " in" : "") + '"><div class="ab"><img src="../build/icon.png" alt="" width="48" height="48">' +
     "<span><b>ForeverDeck</b><small>by revmpt · versão " + E(S.version) + "</small></span>" + updateBtns() + "</div>" + updateRow() +
@@ -490,14 +491,20 @@ function viewCfg() {
 function onboarding() {
   if (!ui.ob) return "";
   const nk = Object.keys(S.keys || {}).filter((k) => S.keys[k] !== "busca" && S.keys[k] !== "repetir").length;
-  const step = (ok, t, h, extra) => '<li class="' + (ok ? "ok" : "") + '"><i>' + (ok ? FD.svg("M5 12.5l4.5 4.5L19 7.5", 14) : "") + "</i><span><b>" + t + "</b><small>" + h + "</small>" + (extra || "") + "</span></li>";
-  return '<div class="obk' + (ui.anim ? " show" : "") + '"><div class="obc' + FA() + '" role="dialog" aria-label="Primeiros passos"><h2>Primeiros passos</h2><p class="sub">Uma vez só. Cada passo fica verde sozinho.</p>' + bkFoundBox() + '<ol>' +
+  let nOk = 0, nAll = 0, li = 0;
+  const step = (ok, t, h, extra, opt) => { if (!opt) { nAll++; if (ok) nOk++; } return '<li class="' + (ok ? "ok" : "") + '" style="animation-delay:' + (ui.anim ? 60 + li++ * 70 : 0) + 'ms"><i>' + (ok ? FD.svg("M5 12.5l4.5 4.5L19 7.5", 14) : "") + "</i><span><b>" + t + "</b><small>" + h + "</small>" + (extra || "") + "</span></li>"; };
+  // Preset Pilot neste PC: pergunta antes de trazer as teclas dele
+  const ppAsk = S.ppAsk ? '<div class="ppq"><span>Achei suas teclas do <b>Preset Pilot</b>. Quer trazer para cá?</span><button class="mini" data-act="ppno">Agora não</button><button class="btn primary sm" data-act="ppimport">Trazer</button></div>' : "";
+  const steps =
     step(S.premiere, "Abra o painel no Premiere", S.premiere ? "Premiere conectado." : "No Premiere: <b>Janela › Extensões › ForeverDeck</b>. Encaixe o painel num canto, pequeno mesmo, e deixe ele lá. Ele volta sozinho nas próximas vezes.") +
-    step(S.lib.presets.length > 0, "Seus presets", S.lib.presets.length ? S.lib.presets.length + " presets achados sozinhos." : "Não achei o arquivo de presets do Premiere.", S.lib.presets.length ? "" : '<button class="mini" data-act="pickpresets">Escolher arquivo</button>') +
+    step(S.lib.presets.length > 0, "Seus presets", S.lib.presets.length ? S.lib.presets.length + (S.lib.presets.length === 1 ? " preset achado sozinho." : " presets achados sozinhos.") : "Não achei o arquivo de presets do Premiere.", S.lib.presets.length ? "" : '<button class="mini" data-act="pickpresets">Escolher arquivo</button>') +
     pmKeysStep(step) +
-    step(nk > 0 && !S.ppRunning, "Teclas", (nk ? nk + " presets com tecla" + (S.ppImported ? ", as mesmas do Preset Pilot" : "") + "." : "Dê uma tecla aos presets na Biblioteca (“Escolher tecla”).") + (S.ppRunning ? " <b>Feche o Preset Pilot</b> (perto do relógio) para os dois não aplicarem juntos." : "") + " Funcionam com o Premiere na frente; digitando num campo, a tecla digita normal.") +
-    step(S.prefs.soundFolders.length > 0, "Sons (se quiser)", S.prefs.soundFolders.length ? S.sounds.length + " sons." : "Escolha a pasta dos seus efeitos sonoros.", S.prefs.soundFolders.length ? "" : '<button class="mini" data-act="addfolder">Escolher pasta</button>') +
-    '</ol><div class="row2" style="justify-content:flex-end"><button class="btn primary" data-act="obdone">' + (S.premiere ? "Pronto" : "Fazer depois") + "</button></div></div></div>";
+    step(nk > 0 && !S.ppRunning, "Teclas", (nk ? nk + " presets com tecla" + (S.ppImported ? ", as mesmas do Preset Pilot" : "") + "." : "Dê uma tecla aos presets na Biblioteca (“Escolher tecla”).") + (S.ppRunning ? " <b>Feche o Preset Pilot</b> (perto do relógio) para os dois não aplicarem juntos." : "") + " Funcionam com o Premiere na frente; digitando num campo, a tecla digita normal.", ppAsk) +
+    step(S.prefs.soundFolders.length > 0, "Sons (se quiser)", S.prefs.soundFolders.length ? S.sounds.length + " sons." : "Escolha a pasta dos seus efeitos sonoros.", S.prefs.soundFolders.length ? "" : '<button class="mini" data-act="addfolder">Escolher pasta</button>', true);
+  const all = nOk === nAll, pct = Math.round(nOk / nAll * 100);
+  const sub = all ? "Tudo pronto. Pode fechar e usar." : nOk + " de " + nAll + " prontos · cada passo fica verde sozinho.";
+  return '<div class="obk' + (ui.anim ? " show" : "") + '"><div class="obc' + FA() + '" role="dialog" aria-label="Primeiros passos"><h2>' + (all ? "Tudo pronto" : "Primeiros passos") + '</h2><p class="sub">' + sub + '</p><div class="obp' + (all ? " done" : "") + '"><i style="width:' + pct + '%"></i></div>' + bkFoundBox() + '<ol>' + steps + "</ol>" +
+    '<div class="row2" style="justify-content:flex-end"><button class="btn primary" data-act="obdone">' + (all || S.premiere ? "Pronto" : "Fazer depois") + "</button></div></div></div>";
 }
 
 // volume de reprodução: só o que você ouve no app (aba Sons, painel do preset e Shift + Espaço)
@@ -727,6 +734,9 @@ document.addEventListener("click", async (e) => {
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
     case "insertsound": { if (!ui.ssel) break; toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + ui.ssel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "ppimport": { const r = await window.fd.ppImport(); toast(r.ok ? r.msg : r.error, !r.ok); break; }
+    case "pbkopen": { const r = await window.fd.presetBackupDir(); if (!r || !r.ok) toast((r && r.error) || "Ainda não há cópia.", true); break; }
+    case "ppno": await window.fd.ppNo(); toast("Tudo bem. As teclas ficam em branco para você escolher."); break;
+    case "testall": { const K = await window.fd.pmKeysCheck(); S.pmKeys = K; await window.fd.reload(); ui.ob = true; ui.anim = true; render(true); break; }
     case "diagmake": { toast("Gerando o diagnóstico…"); const r = await window.fd.diagMake(); if (r && r.ok) toast(r.msg); else if (r && r.error) toast(r.error, true); break; }
     case "bknow": case "bkopen": case "bkdir": case "bkdirdef": case "bkrestore": case "bkfound": case "bknotnow": {
       const map = { bknow: "now", bkopen: "open", bkdir: "dir", bkdirdef: "dirdef", bkrestore: "restore", bkfound: "found", bknotnow: "notnow" };

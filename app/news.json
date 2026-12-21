@@ -1,4 +1,11 @@
 {
+  "0.1.50": [
+    "Primeiros passos mostram quantos passos já estão prontos",
+    "Botão Testar tudo em Configurações › Ajuda",
+    "Quando algo falha, o aviso diz em palavras simples o que fazer",
+    "Preset Pilot: o app pergunta antes de trazer as teclas",
+    "Botão para abrir a pasta das cópias dos seus presets"
+  ],
   "0.1.49": [
     "Preset com som em vários clipes ficou cerca de 2 vezes mais rápido",
     "Conferência do efeito não confunde mais um efeito que o clipe já tinha"

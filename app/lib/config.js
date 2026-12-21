@@ -42,6 +42,7 @@ const DEFAULTS = {
   presetFound: "",            // onde a busca funda achou os presets (para não varrer de novo)
   presetSearchedAt: 0,
   ppImported: 0,              // quando os favoritos do Preset Pilot foram trazidos
+  ppDeclined: 0,              // a pessoa disse "Agora não" para trazer as teclas do Preset Pilot
   dashBounds: null            // onde a janela estava (abre no mesmo lugar e tamanho)
 };
 

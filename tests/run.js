@@ -470,4 +470,16 @@ pr.push((async () => {
   console.log("ok - efeito arrastado: confere só o que entrou agora, mesmo com o mesmo efeito já no clipe");
   n++;
 })());
+t("mensagens de erro simples, sem perder a técnica", () => {
+  const { friendly } = require("../app/lib/friendly");
+  const a = friendly("nenhum clipe selecionado à vista na timeline");
+  assert.ok(/Role a Timeline/.test(a.msg) && a.detail === "nenhum clipe selecionado à vista na timeline");
+  const b = friendly("Apliquei em 2 de 5 clipes e parei: Object reference not set to an instance of an object.");
+  assert.ok(/^Apliquei em 2 de 5 clipes e parei: algo deu errado/.test(b.msg) && /Object reference/.test(b.detail));
+  const c = "Não apliquei nada: o atalho Shift+5 do Premiere não está no padrão. Veja em Primeiros passos › Atalhos do Premiere.";
+  assert.deepStrictEqual(friendly(c), { msg: c, detail: "" });
+  const d = "Solte o preset em cima de um clipe na timeline do Premiere. Não apliquei nada.";
+  assert.strictEqual(friendly(d).msg, d);
+  assert.ok(/Tente de novo/.test(friendly("").msg));
+});
 Promise.all(pr).then(() => console.log(n + " testes passaram")).catch((e) => { console.error("FALHOU:", e.stack); process.exit(1); });

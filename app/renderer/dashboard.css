@@ -138,6 +138,9 @@ select,.num{height:36px;border-radius:9px;background:#1b1e25;border:1px solid #2
 .obc h2{font-size:20px;font-weight:700;margin:0}.obc .sub{margin:-8px 0 0;color:var(--muted);font-size:13px}
 .obc ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
 .obc li{display:flex;gap:12px;align-items:flex-start}
+.obp{display:block;width:100%;flex:none;height:4px;border-radius:3px;background:var(--line2);overflow:hidden;margin:-4px 0 16px}.obp i{display:block;height:100%;border-radius:3px;background:var(--accent);transition:width .6s cubic-bezier(.2,.8,.2,1),background .4s}.obp.done i{background:var(--ok)}
+.obc.fade li{animation:obli .38s cubic-bezier(.2,.8,.2,1) both}@keyframes obli{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.ppq{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:9px 11px;border-radius:10px;background:#1b2030;border:1px solid #2c3550;font-size:12.5px;color:var(--muted)}.ppq span{flex:1;min-width:180px}.ppq b{color:var(--fg)}.btn.sm{padding:6px 12px;font-size:12px}
 .obc li>i{flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line2);display:flex;align-items:center;justify-content:center;margin-top:1px;transition:background .3s,border-color .3s}
 .obc li.ok>i{background:var(--ok);border-color:var(--ok);color:#0f1115}
 .obc li>span{display:flex;flex-direction:column;gap:3px;align-items:flex-start;flex:1;min-width:0}.obc li small{font-size:12.5px;color:var(--muted);line-height:1.45}.obc li small b{color:var(--fg)}

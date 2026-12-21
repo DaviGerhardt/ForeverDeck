@@ -13,6 +13,7 @@ const { Applier } = require("./lib/apply");
 const { Updater, newer } = require("./lib/updater");
 const K = require("./lib/keys");
 const kys = require("./lib/kys");
+const { friendly } = require("./lib/friendly");
 
 app.setName("ForeverDeck");
 app.setAppUserModelId("com.revmpt.foreverdeck");
@@ -221,7 +222,7 @@ function state() {
     sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, lvl: s.lvl, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
     prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, pbins: C.pbins, ppRunning, pmKeys,
-    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, backup: bkState(), update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0
+    startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, backup: bkState(), update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0, ppAsk: !C.ppImported && !C.ppDeclined && lib.presets.length > 0 && fs.existsSync(PP_FILE)
   };
 }
 // junta atualizações seguidas (análise dos sons, por exemplo) numa só: no máximo ~8 por segundo
@@ -388,9 +389,11 @@ async function run(id, opts) {
     return { ok: true, msg };
   } catch (e) {
     if (!opts.at && /^(p:|e:)/.test(id)) await bridge.call("fd_restoreSel", []).catch(() => {}); // a seleção volta como estava
-    note({ ok: false, at: Date.now(), msg: e.message, ms: Date.now() - t0, steps: e.steps, dir: e.dir });
-    if (tray) try { tray.displayBalloon({ title: "ForeverDeck", content: e.message, iconType: "warning" }); } catch (x) {}
-    return { ok: false, error: e.message };
+    // frase simples para quem usa; a mensagem técnica fica no registro (diagnóstico)
+    const f = friendly(e && e.message);
+    note({ ok: false, at: Date.now(), msg: f.msg, detail: f.detail || undefined, ms: Date.now() - t0, steps: e.steps, dir: e.dir });
+    if (tray) try { tray.displayBalloon({ title: "ForeverDeck", content: f.msg, iconType: "warning" }); } catch (x) {}
+    return { ok: false, error: f.msg };
   }
 }
 ipcMain.handle("run", (e, id, opts) => run(id, opts));
@@ -522,6 +525,8 @@ ipcMain.handle("pickPresets", async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 // Recupera: salva na Área de Trabalho a cópia de antes do sumiço, pronta para Importar predefinições no Premiere.
+// abre a pasta das cópias dos presets (só abre, não mexe em nada)
+ipcMain.handle("presetBackupDir", () => { const f = latestBackup(); if (!f) return { ok: false, error: "Ainda não há cópia dos presets." }; shell.showItemInFolder(f); return { ok: true }; });
 ipcMain.handle("restoreBackup", async () => {
   const list = (() => { try { return fs.readdirSync(BACKUP).filter((f) => f.endsWith(".prfpset.gz")).sort().reverse(); } catch (e) { return []; } })();
   if (!list.length) return { ok: false, error: "Ainda não há backup." };
@@ -672,7 +677,7 @@ ipcMain.handle("diag:make", async () => {
   const P = Object.assign({}, C.prefs); delete P.soundFolders; delete P.presetFile; delete P.backupDir; add("Preferências", P);
   add("Atualização", updater.state); add("Cópias automáticas", Object.assign(bkState(), { found: !!bkFound }));
   L.push("", "== Últimas aplicações ==");
-  for (const l of lastLog) L.push(new Date(l.at).toLocaleString("pt-BR") + " · " + (l.ok ? "OK" : "FALHOU") + " · " + l.msg + (l.ms ? " · " + (l.ms / 1000).toFixed(1).replace(".", ",") + " s" : ""));
+  for (const l of lastLog) L.push(new Date(l.at).toLocaleString("pt-BR") + " · " + (l.ok ? "OK" : "FALHOU") + " · " + l.msg + (l.detail ? " [" + l.detail + "]" : "") + (l.ms ? " · " + (l.ms / 1000).toFixed(1).replace(".", ",") + " s" : ""));
   L.push("", "== Passos das últimas falhas ==");
   const sd = path.join(DATA, "diagnostico");
   let dirs = []; try { dirs = fs.readdirSync(sd).filter((f) => fs.statSync(path.join(sd, f)).isDirectory()).sort().reverse().slice(0, 8); } catch (e) {}
@@ -690,6 +695,7 @@ function readPresetPilot() {
   return require("./lib/presetpilot").match(d, lib.presets);
 }
 ipcMain.handle("pp:import", () => importPresetPilot());
+ipcMain.handle("pp:no", () => { C.ppDeclined = Date.now(); config.save(true); push(); return true; });
 function importPresetPilot() {
   const r = readPresetPilot();
   if (!r) return { ok: false, error: "Não achei o Preset Pilot neste PC." };
@@ -748,7 +754,7 @@ async function dragFix(file, idsP) {
     }
     if (!fixed) {
       let r = null; try { r = await bridge.call("fd_fixNew", [file, before.ids, db, sa.start, sa.end, sa.fi, sa.fo]); } catch (x) { fixed = true; continue; }
-      if (!r || !r.ok) { fixed = true; if (r && r.err) note({ ok: false, at: Date.now(), msg: "Som arrastado: " + r.err }); continue; }
+      if (!r || !r.ok) { fixed = true; if (r && r.err) { const f = friendly(r.err); note({ ok: false, at: Date.now(), msg: "Som arrastado: " + f.msg, detail: f.detail || undefined }); } continue; }
       if (r.n) {
         fixed = true;
         // o som caiu na timeline, mas o arrasto deixa o ForeverDeck como janela ativa: o Premiere volta para a frente
@@ -917,11 +923,7 @@ app.whenReady().then(() => {
   bridge.on("error", (e) => note({ ok: false, at: Date.now(), msg: "A porta do ForeverDeck está ocupada (" + e.code + "). Outro ForeverDeck aberto?" }));
   bridge.start();
   loadPresets(); loadSounds();
-  // primeira vez: traz sozinho os favoritos e atalhos do Preset Pilot, se ele estiver neste PC
-  if (!C.ppImported && lib.presets.length && fs.existsSync(PP_FILE)) {
-    const r = importPresetPilot();
-    if (r.ok) note({ ok: true, at: Date.now(), msg: r.msg + ", com as mesmas teclas. Feche o Preset Pilot para os dois não aplicarem juntos." });
-  }
+  // Preset Pilot neste PC: o app pergunta antes de trazer as teclas (nos primeiros passos); nunca traz sozinho
   createTray();
   armKeys(); checkPP(); setInterval(checkPP, 30000);
   bkStart();
