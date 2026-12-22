@@ -201,10 +201,18 @@ function fxDetail(e) {
     '<p class="hint" style="margin:0">' + (tr ? "Entra no corte da agulha, ou em todos os cortes dos clipes selecionados" + (trFrames(e) ? ", com " + trFrames(e) + " frames." : ", com a duração padrão (1 s).") : "Entra nos clipes selecionados (ou no da agulha) com os valores padrão do Premiere. Para usar valores seus, salve um preset no Premiere.") + "</p>" +
     '<button class="btn" data-act="test">Aplicar agora no Premiere</button></section>' + pbinBox(e.id) + "</div>";
 }
+// duração do som como vai para o Premiere (depois do corte); a original aparece pequena só no painel do som
+const durTxt = (ms) => (ms < 1000 ? (ms / 1000).toFixed(2) : (ms / 1000).toFixed(1)).replace(".", ",") + " s";
+function sndLen(s) {
+  if (!s.durMs) return null;
+  const t = sndTrim(s), a = t.start || 0, b = t.end || s.durMs, cut = Math.max(0, b - a);
+  return { cut, dur: s.durMs, trimmed: s.durMs - cut >= 50 };
+}
+const sndLenTxt = (s) => { const L = sndLen(s); return L ? durTxt(L.cut) : ""; };
 function soundDetail(s) {
-  const dur = s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "";
+  const L = sndLen(s), dur = L ? '<span class="dlen">' + durTxt(L.cut) + (L.trimmed ? "<small>de " + durTxt(L.dur) + "</small>" : "") + "</span>" : "";
   return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">SOM</span></span><h2>' + E(s.name) + '</h2><span class="sub">' + E((s.folder.length ? s.folder.join(" › ") + " · " : "") + s.file) + "</span></div>" +
-    '<div class="snd"><div class="sndh">' + sndPlayBtn(s, "play", 13) + "<b>" + dur + "</b>" + starBtn(s) + "</div>" + sndEditor(s, 160) + "</div>" +
+    '<div class="snd"><div class="sndh">' + sndPlayBtn(s, "play", 13) + dur + starBtn(s) + "</div>" + sndEditor(s, 160) + "</div>" +
     '<button class="btn" data-act="insertsound">Inserir na agulha</button>' +
     '<p class="hint">Ou arraste o som da lista para a timeline. <b>Espaço</b> toca e pausa · <b>↑ ↓</b> trocam de som · <b>← →</b> andam a agulha · <b>I</b> e <b>O</b> marcam início e fim · <b>Alt + rodinha</b> dá zoom na onda.</p></div>';
 }
@@ -320,7 +328,7 @@ function sndTrimBase(s) {
   if (t.mode === "off") return "Toca do começo ao fim, sem cortar nada";
   if (t.mode === "manual") return "Começa em " + sec(t.start) + " · termina " + (t.end ? "em " + sec(t.end) : "no fim");
   if (!S.prefs.trimSilence) return "Corte automático desligado nas Configurações";
-  return s.status === "trim" ? "Corta o silêncio do começo" : s.status === "check" ? "Começa baixinho: na dúvida, não cortei" : s.status === "clean" ? "Já começa no som: nada a cortar" : s.status === "error" ? "Não consegui abrir este arquivo" : "Analisando…";
+  return s.status === "trim" ? (s.startMs >= 10 ? "Corta " + (s.startMs / 1000).toFixed(2).replace(".", ",") + " s de silêncio do começo" : "Corta o silêncio do começo") : s.status === "check" ? "Começa baixinho: na dúvida, não cortei" : s.status === "clean" ? "Já começa no som: nada a cortar" : s.status === "error" ? "Não consegui abrir este arquivo" : "Analisando…";
 }
 function sndModes(s, noLoop) {
   const m = sndTrim(s).mode, b = (k, l) => '<button class="' + (m === k ? "on" : "") + '" data-tmode="' + k + '" data-path="' + E(s.path) + '">' + l + "</button>";
@@ -341,7 +349,7 @@ function sndRow(s, i) {
   const on = ui.ssel === s.path, t = sndTrim(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
   return '<div class="srow' + (ui.anim && i < 24 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 24) * 18 + 'ms">' +
     sndPlayBtn(s, "pl", 14) +
-    '<span class="nm"><b>' + E(s.name) + "</b><small>" + E((ui.sq || ui.sfilter ? (s.folder.join(" › ") || baseName(s.root)) + " · " : "") + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : s.file)) + "</small></span>" +
+    '<span class="nm"><b>' + E(s.name) + "</b><small>" + E((ui.sq || ui.sfilter ? (s.folder.join(" › ") || baseName(s.root)) + " · " : "") + (s.durMs ? sndLenTxt(s) : s.file)) + "</small></span>" +
     sndWave(s, 96, false) + starBtn(s) +
     '<button class="vpill' + (own ? " own" : "") + '" data-vpill="' + E(s.path) + '" title="Volume · role a roda do mouse para ajustar">' + FD.db(sndDb(s)) + "</button></div>" +
     (on ? sndInline(s) : "");
@@ -365,7 +373,7 @@ function sndTile(s, i) {
   const on = ui.ssel === s.path, fav = isFav(s), big = sZoom() > 200;
   return '<div class="tile' + (ui.anim && i < 40 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 40) * 14 + 'ms">' +
     '<div class="tw">' + sndWave(s, big ? 90 : 56, false) + sndPlayBtn(s, "pl tpl", 12) + (fav ? '<span class="tfav">' + FD.svg(FD.icon.star, 11) + "</span>" : "") + "</div>" +
-    '<span class="tn"><b title="' + E(s.name) + '">' + E(s.name) + "</b><small>" + (s.durMs ? (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</small></span></div>";
+    '<span class="tn"><b title="' + E(s.name) + '">' + E(s.name) + "</b><small>" + (s.durMs ? sndLenTxt(s) : "") + "</small></span></div>";
 }
 // controles do som dentro da lista (aparecem quando a janela está estreita e o painel da direita some)
 function sndInline(s) {
@@ -575,7 +583,7 @@ function pickBox() {
     const has = inPreset.has(s.path);
     return '<div class="pr' + (has ? " has" : "") + '" data-pickpath="' + E(s.path) + '" style="animation-delay:' + (ui.anim ? Math.min(i, 12) * 16 : 0) + 'ms">' +
       '<button class="play" data-play="' + E(s.path) + '" data-start="' + t.start + '" data-end="' + t.end + '" data-db="' + db + '" aria-label="Ouvir">' + FD.playIcon(12) + "</button>" +
-      "<span><b>" + E(s.name) + "</b><small>" + E(s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + "</small></span>" +
+      "<span><b>" + E(s.name) + "</b><small>" + E(s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + sndLenTxt(s) : "") + "</small></span>" +
       (isFav(s) ? '<i class="pst">★</i>' : "") + '<i class="pgo">' + (has ? "no preset" : "Anexar") + "</i></div>";
   }).join("");
   const empty = !S.prefs.soundFolders.length

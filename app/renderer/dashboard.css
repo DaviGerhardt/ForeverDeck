@@ -545,3 +545,7 @@ body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none}
 .loopb{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:6px;border-radius:8px;color:var(--muted);border:1px solid var(--line2);transition:background .15s,color .15s,border-color .15s}
 .loopb:hover{color:var(--fg);background:#22262f}.loopb.on{color:var(--sfx2);border-color:rgba(169,139,255,.5);background:rgba(169,139,255,.12)}
 .segw{display:inline-flex;align-items:center}
+
+/* duração depois do corte; a original pequena embaixo */
+.sndh .dlen{flex:1;display:flex;flex-direction:column;line-height:1.15;font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.sndh .dlen small{font-size:11px;font-weight:500;color:var(--muted);margin-top:2px}
