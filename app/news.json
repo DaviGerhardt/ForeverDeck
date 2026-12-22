@@ -1,4 +1,7 @@
 {
+  "0.1.57": [
+    "Abrir no Explorador agora abre já dentro da pasta, e não na pasta de cima."
+  ],
   "0.1.56": [
     "Sons bem curtos com corte automático voltaram a ter som na prévia do app.",
     "Setas ← → andam a agulha também no modo ícones. ↑ ↓ trocam de som.",

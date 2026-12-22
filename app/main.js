@@ -713,7 +713,8 @@ function importPresetPilot() {
   config.save(true); push();
   return { ok: true, msg: nf + " favoritos e " + ns + " atalhos trazidos do Preset Pilot" + (r.missing.length ? " · " + r.missing.length + " não existem mais no Premiere" : ""), missing: r.missing };
 }
-ipcMain.handle("reveal", (e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); });
+// pasta: abre o Explorador já dentro dela; arquivo: abre a pasta dele com o arquivo marcado (nunca abre o arquivo)
+ipcMain.handle("reveal", (e, p) => { if (!p || !fs.existsSync(p)) return; let dir = false; try { dir = fs.statSync(p).isDirectory(); } catch (x) {} if (dir) shell.openPath(p); else shell.showItemInFolder(p); });
 ipcMain.handle("reload", () => { loadPresets(true); loadSounds(); push(); return true; });
 // Arrastar da aba Sons: o Premiere importa o arquivo sozinho (entra em 0 dB). Para o som entrar no volume
 // escolhido, o app anota os clipes desse som antes (ao apertar o mouse na linha) e, depois de soltar,
