@@ -113,9 +113,10 @@ FD.fadeGain = (file, t, dur) => {
 };
 FD.calmDb = (file) => { const l = FD.pv.lvl[file]; return FD.pv.calm && l != null && l > CALM_DB ? CALM_DB - l : 0; };
 FD.vol = (file, db) => Math.max(0, Math.min(1, fdVol((db || 0) + FD.calmDb(file)) * FD.pv.vol));
-FD.applyVol = () => { const P = FD.play; if (P.a) P.a.volume = FD.vol(P.file, P.db) * FD.fadeGain(P.file, P.a.currentTime || 0, P.a.duration || 0); };
+FD.applyVol = () => { const P = FD.play; if (!P.a) return; const t = P.a.currentTime || 0; if (P.pre && t >= (P.lo || 0) - 0.02) P.pre = false; P.a.volume = P.pre ? 0 : FD.vol(P.file, P.db) * FD.fadeGain(P.file, t, P.a.duration || 0); };
 // O som toca só dentro do trecho marcado (início e fim): P.lo e P.end, em segundos. FD.loop repete o trecho.
 FD.loop = false;
+const PRE_ROLL = 0.2; // segundos tocados mudos antes do corte
 const inside = (P, t) => !(t < (P.lo || 0) - 0.03 || (P.end && t >= P.end - 0.01));
 FD.start = (file, sec, db, endSec) => {
   const P = FD.play;
@@ -123,19 +124,22 @@ FD.start = (file, sec, db, endSec) => {
   P.lo = sec || 0;
   P.end = endSec > sec ? endSec : 0;
   const a = new Audio(FD.fileUrl(file));
-  P.db = db; a.volume = FD.vol(file, db) * FD.fadeGain(file, sec || 0, 0);
+  P.db = db; a.volume = sec > 0 ? 0 : FD.vol(file, db) * FD.fadeGain(file, sec || 0, 0);
   a.addEventListener("ended", () => { if (P.a !== a) return; if (FD.loop) { a.currentTime = P.lo || 0; a.play().catch(() => {}); return; } P.a = null; FD.sync(); });
   a.addEventListener("playing", () => FD.sync());
-  // com corte no começo: primeiro põe a agulha no ponto, parado, e só então toca.
-  // Pular com o som já tocando deixava mudos os sons bem curtos (o som acabava antes do áudio voltar).
+  // com corte no começo: começa um pouco antes do corte, MUDO, e só solta o volume no ponto do corte.
+  // O áudio do Windows leva um instante para "acordar" quando um som começa; sem isso, os sons bem curtos
+  // (um pop) acabavam dentro desse instante e ficavam mudos.
+  P.pre = sec > 0;
   if (sec > 0) {
     let go = false; const play = () => { if (go || P.a !== a) return; go = true; a.play().catch(() => {}); FD.sync(); };
     a.preload = "auto";
     a.addEventListener("loadedmetadata", () => {
       if (P.a !== a) return;
-      if (sec >= a.duration) { play(); return; }
+      const from = Math.max(0, Math.min(sec, a.duration) - PRE_ROLL);
+      if (from <= 0) { a.currentTime = 0; play(); return; }
       a.addEventListener("seeked", play, { once: true }); setTimeout(play, 400); // se o "pronto" não vier, toca mesmo assim
-      a.currentTime = sec;
+      a.currentTime = from;
     }, { once: true });
   } else a.play().catch(() => {});
   P.a = a; P.file = file; FD.player = a;
@@ -164,7 +168,7 @@ FD.cue = (file, frac, db, startMs, endMs) => {
   if (P.a && P.file === file && P.a.duration) { if (!P.a.paused) P.a.pause(); P.a.currentTime = frac * P.a.duration; FD.sync(); return Promise.resolve(); }
   if (P.a) { P.a.pause(); P.a = null; }
   const a = new Audio(FD.fileUrl(file));
-  P.a = a; P.file = file; FD.player = a; P.db = db; P.lo = (startMs || 0) / 1000; P.end = endMs > startMs ? endMs / 1000 : 0;
+  P.a = a; P.file = file; FD.player = a; P.db = db; P.pre = false; P.lo = (startMs || 0) / 1000; P.end = endMs > startMs ? endMs / 1000 : 0;
   a.addEventListener("ended", () => { if (P.a !== a) return; if (FD.loop) { a.currentTime = P.lo || 0; a.play().catch(() => {}); return; } P.a = null; FD.sync(); });
   a.addEventListener("playing", () => FD.sync());
   return new Promise((r) => a.addEventListener("loadedmetadata", () => { if (P.a === a) { a.currentTime = frac * a.duration; FD.sync(); } r(); }, { once: true }));
@@ -180,9 +184,9 @@ FD.sync = () => {
   const A = FD.play.a;
   if (A && !A.paused) {
     if (FD.play.end && A.currentTime >= FD.play.end) { if (FD.loop) A.currentTime = FD.play.lo || 0; else { A.pause(); FD.play.a = null; FD.player = null; } } // chegou no fim do trecho
-    else if (A.currentTime < (FD.play.lo || 0) - 0.03) A.currentTime = FD.play.lo || 0; // antes do início do trecho
+    else if (!FD.play.pre && A.currentTime < (FD.play.lo || 0) - 0.03) A.currentTime = FD.play.lo || 0; // antes do início do trecho
   }
-  const P = FD.play, on = !!(P.a && !P.a.paused), p = P.a && P.a.duration ? (P.a.currentTime / P.a.duration) * 100 : 0;
+  const P = FD.play, on = !!(P.a && !P.a.paused), ct = P.a ? (P.pre ? Math.max(P.a.currentTime, P.lo || 0) : P.a.currentTime) : 0, p = P.a && P.a.duration ? (ct / P.a.duration) * 100 : 0;
   if (on) FD.applyVol();
   document.querySelectorAll("[data-wave]").forEach((el) => {
     const me = !!(P.a && el.dataset.wave === P.file);

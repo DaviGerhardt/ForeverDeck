@@ -1,4 +1,7 @@
 {
+  "0.1.58": [
+    "Sons bem curtos com corte agora tocam com som na prévia: o app começa um instante antes do corte, mudo, para o áudio do Windows já estar pronto."
+  ],
   "0.1.57": [
     "Abrir no Explorador agora abre já dentro da pasta, e não na pasta de cima."
   ],
