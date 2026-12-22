@@ -124,10 +124,20 @@ FD.start = (file, sec, db, endSec) => {
   P.end = endSec > sec ? endSec : 0;
   const a = new Audio(FD.fileUrl(file));
   P.db = db; a.volume = FD.vol(file, db) * FD.fadeGain(file, sec || 0, 0);
-  if (sec > 0) a.addEventListener("loadedmetadata", () => { if (sec < a.duration) a.currentTime = sec; }, { once: true });
   a.addEventListener("ended", () => { if (P.a !== a) return; if (FD.loop) { a.currentTime = P.lo || 0; a.play().catch(() => {}); return; } P.a = null; FD.sync(); });
   a.addEventListener("playing", () => FD.sync());
-  a.play().catch(() => {});
+  // com corte no começo: primeiro põe a agulha no ponto, parado, e só então toca.
+  // Pular com o som já tocando deixava mudos os sons bem curtos (o som acabava antes do áudio voltar).
+  if (sec > 0) {
+    let go = false; const play = () => { if (go || P.a !== a) return; go = true; a.play().catch(() => {}); FD.sync(); };
+    a.preload = "auto";
+    a.addEventListener("loadedmetadata", () => {
+      if (P.a !== a) return;
+      if (sec >= a.duration) { play(); return; }
+      a.addEventListener("seeked", play, { once: true }); setTimeout(play, 400); // se o "pronto" não vier, toca mesmo assim
+      a.currentTime = sec;
+    }, { once: true });
+  } else a.play().catch(() => {});
   P.a = a; P.file = file; FD.player = a;
   if (FD.onPlay) FD.onPlay(file);
   FD.sync();

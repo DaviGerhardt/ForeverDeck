@@ -1,4 +1,7 @@
 {
+  "0.1.56": [
+    "Sons bem curtos com corte automático voltaram a ter som na prévia do app."
+  ],
   "0.1.55": [
     "Agora dá para arrastar e mudar a ordem dos sons também na pasta do PC. A ordem fica guardada só no ForeverDeck: os arquivos não mudam.",
     "Para voltar à ordem automática, use o botão em cima da lista ou o botão direito na pasta.",
