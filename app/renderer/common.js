@@ -95,13 +95,14 @@ const CALM_DB = -16; // um som mais forte que isso toca mais baixo na prévia (s
 FD.usePrefs = (S) => {
   if (!S || !S.prefs) return;
   FD.pv.vol = S.prefs.playVolume != null ? S.prefs.playVolume : 1; FD.pv.calm = S.prefs.calmPreview !== false;
-  const m = {}, f = {};
+  const m = {}, f = {}, du = {};
   for (const s of S.sounds || []) {
     if (s.lvl != null) m[s.path] = s.lvl;
+    if (s.durMs) du[s.path] = s.durMs;
     const meta = S.soundMeta && S.soundMeta[s.path], fd = FD.fadesOf(meta);
     if (fd.fi || fd.fo) { const t = FD.trimOf(s, meta, S.prefs); f[s.path] = { fi: fd.fi / 1000, fo: fd.fo / 1000, a: t.start / 1000, b: t.end / 1000 }; }
   }
-  FD.pv.lvl = m; FD.pv.fade = f;
+  FD.pv.lvl = m; FD.pv.fade = f; FD.pv.dur = du;
 };
 // fade da prévia (o mesmo que vai para o Premiere): 0..1 conforme o ponto do som
 FD.fadeGain = (file, t, dur) => {
@@ -116,22 +117,103 @@ FD.vol = (file, db) => Math.max(0, Math.min(1, fdVol((db || 0) + FD.calmDb(file)
 FD.applyVol = () => { const P = FD.play; if (!P.a) return; const t = P.a.currentTime || 0; if (P.pre && t >= (P.lo || 0) - 0.02) P.pre = false; P.a.volume = P.pre ? 0 : FD.vol(P.file, P.db) * FD.fadeGain(P.file, t, P.a.duration || 0); };
 // O som toca só dentro do trecho marcado (início e fim): P.lo e P.end, em segundos. FD.loop repete o trecho.
 FD.loop = false;
-const PRE_ROLL = 0.2; // segundos tocados mudos antes do corte
+
+// ---------- prévia exata (sons de até 15 s) ----------
+// Toca o áudio já decodificado na memória: começa e termina exatamente no ponto do corte, sem pular e sem
+// perder o comecinho (fone Bluetooth "acordando"). Tem a mesma cara de um <audio> para o resto do app.
+// Nada vai para o disco. Sons longos, ou se algo falhar, usam o tocador comum.
+const WA_MAX_MS = 15000, WA_KEEP = 3, WA_SLEEP_MS = 120000;
+FD.wa = { ctx: null, bufs: new Map(), off: new Set(), sleep: 0 };
+function waCtx() {
+  const W = FD.wa;
+  if (!W.ctx) { try { W.ctx = new AudioContext({ latencyHint: "interactive" }); } catch (e) { return null; } }
+  const woke = W.ctx.state !== "running"; if (woke) W.ctx.resume().catch(() => {});
+  clearTimeout(W.sleep); W.sleep = setTimeout(() => { const P = FD.play; if (W.ctx && !(P.a && !P.a.paused)) W.ctx.suspend().catch(() => {}); }, WA_SLEEP_MS);
+  return W.ctx;
+}
+FD.waWarm = () => { if (FD.wa.ctx || FD.waUsed) waCtx(); }; // mouse em cima de um som: acorda o áudio antes do clique
+function waBuf(file) {
+  const W = FD.wa;
+  if (W.bufs.has(file)) { const b = W.bufs.get(file); W.bufs.delete(file); W.bufs.set(file, b); return b; }
+  const ctx = waCtx(); if (!ctx) return Promise.reject(new Error("sem áudio"));
+  const p = window.fd.readFile(file).then((d) => ctx.decodeAudioData(d));
+  W.bufs.set(file, p); while (W.bufs.size > WA_KEEP) W.bufs.delete(W.bufs.keys().next().value);
+  p.catch(() => W.bufs.delete(file));
+  return p;
+}
+FD.useWa = (file) => { const d = FD.pv.dur && FD.pv.dur[file]; return !!(d && d <= WA_MAX_MS && window.AudioContext && window.fd && window.fd.readFile && !FD.wa.off.has(file)); };
+class WaPlayer {
+  constructor(file) {
+    this.file = file; this.paused = true; this.ended = false; this.duration = NaN; this._off = 0; this._t0 = 0; this._src = null; this._vol = 1; this._ev = {}; this._want = false;
+    FD.waUsed = true;
+    this._ctx = waCtx();
+    waBuf(file).then((b) => { this.buf = b; this.duration = b.duration; this._emit("loadedmetadata"); if (this._want && !this.paused) this._go(); },
+      () => { FD.wa.off.add(file); this._emit("error"); });
+  }
+  addEventListener(k, f, o) { (this._ev[k] = this._ev[k] || []).push({ f, once: !!(o && o.once) }); }
+  removeEventListener(k, f) { if (this._ev[k]) this._ev[k] = this._ev[k].filter((x) => x.f !== f); }
+  _emit(k) { const L = this._ev[k]; if (!L) return; this._ev[k] = L.filter((x) => !x.once); L.forEach((x) => { try { x.f.call(this); } catch (e) {} }); }
+  _lat() { const c = this._ctx; return c ? (c.outputLatency || c.baseLatency || 0) : 0; }
+  get currentTime() {
+    if (this.paused || !this._src || !this._ctx) return this._off;
+    return Math.min(this.duration || 0, this._off + Math.max(0, this._ctx.currentTime - this._t0 - this._lat())); // o ponto que você está ouvindo
+  }
+  set currentTime(v) {
+    const playing = !this.paused && this._src; this._stopSrc();
+    this._off = Math.max(0, Math.min(isNaN(this.duration) ? v : this.duration, +v || 0)); this.ended = false;
+    if (playing) this._go();
+    setTimeout(() => this._emit("seeked"), 0);
+  }
+  get volume() { return this._vol; }
+  set volume(v) { v = Math.max(0, Math.min(1, +v || 0)); if (v === this._vol) return; this._vol = v; if (this._g && this._ctx) this._g.gain.setValueAtTime(v, this._ctx.currentTime); }
+  play() {
+    this.paused = false; this.ended = false;
+    if (!this.buf) { this._want = true; return Promise.resolve(); }
+    this._go(); return Promise.resolve();
+  }
+  pause() { if (this.paused) return; this._off = this.currentTime; this._stopSrc(); this.paused = true; }
+  _stopSrc() { const s = this._src; this._src = null; if (s) { try { s.onended = null; s.stop(); } catch (e) {} } }
+  _go() {
+    const ctx = waCtx(); if (!ctx || !this.buf) return;
+    this._ctx = ctx; this._stopSrc();
+    if (this._off >= this.buf.duration - 0.001) this._off = 0;
+    const P = FD.play, end = P.a === this && P.end > this._off ? Math.min(P.end, this.buf.duration) : this.buf.duration;
+    const src = ctx.createBufferSource(), g = this._g = ctx.createGain();
+    src.buffer = this.buf; g.gain.value = this._vol; src.connect(g); g.connect(ctx.destination);
+    // acabou de acordar o áudio: começa um instante depois, para o comecinho não se perder
+    const lead = ctx.state === "running" ? 0.005 : 0.15, when = ctx.currentTime + lead;
+    src.start(when, this._off, Math.max(0.001, end - this._off));
+    this._src = src; this._t0 = when;
+    src.onended = () => { if (this._src !== src) return; this._off = end; this._src = null; this.paused = true; if (end >= this.buf.duration - 0.001) this.ended = true; this._emit("ended"); };
+    setTimeout(() => { if (this._src === src) this._emit("playing"); }, Math.max(0, (lead + this._lat()) * 1000));
+  }
+}
+FD.newPlayer = (file) => {
+  if (FD.useWa(file)) {
+    const a = new WaPlayer(file);
+    // não deu para abrir assim: volta para o tocador comum, do mesmo ponto
+    a.addEventListener("error", () => { const P = FD.play; if (P.a === a) { const was = !a.paused; FD.start(file, a._off, P.db, P.end); if (!was && P.a) P.a.pause(); } });
+    return a;
+  }
+  return new Audio(FD.fileUrl(file));
+};
+const PRE_ROLL = 0.2; // segundos tocados mudos antes do corte (só no tocador comum)
 const inside = (P, t) => !(t < (P.lo || 0) - 0.03 || (P.end && t >= P.end - 0.01));
 FD.start = (file, sec, db, endSec) => {
   const P = FD.play;
   if (P.a) { P.a.pause(); P.a = null; }
   P.lo = sec || 0;
   P.end = endSec > sec ? endSec : 0;
-  const a = new Audio(FD.fileUrl(file));
-  P.db = db; a.volume = sec > 0 ? 0 : FD.vol(file, db) * FD.fadeGain(file, sec || 0, 0);
+  const a = FD.newPlayer(file), wa = a instanceof WaPlayer;
+  P.db = db; a.volume = sec > 0 && !wa ? 0 : FD.vol(file, db) * FD.fadeGain(file, sec || 0, 0);
   a.addEventListener("ended", () => { if (P.a !== a) return; if (FD.loop) { a.currentTime = P.lo || 0; a.play().catch(() => {}); return; } P.a = null; FD.sync(); });
   a.addEventListener("playing", () => FD.sync());
   // com corte no começo: começa um pouco antes do corte, MUDO, e só solta o volume no ponto do corte.
   // O áudio do Windows leva um instante para "acordar" quando um som começa; sem isso, os sons bem curtos
   // (um pop) acabavam dentro desse instante e ficavam mudos.
-  P.pre = sec > 0;
-  if (sec > 0) {
+  P.pre = sec > 0 && !wa;
+  if (wa) a.currentTime = sec || 0; // o tocador exato começa direto no ponto do corte (o play vai logo abaixo)
+  else if (sec > 0) {
     let go = false; const play = () => { if (go || P.a !== a) return; go = true; a.play().catch(() => {}); FD.sync(); };
     a.preload = "auto";
     a.addEventListener("loadedmetadata", () => {
@@ -143,6 +225,7 @@ FD.start = (file, sec, db, endSec) => {
     }, { once: true });
   } else a.play().catch(() => {});
   P.a = a; P.file = file; FD.player = a;
+  if (wa) a.play();
   if (FD.onPlay) FD.onPlay(file);
   FD.sync();
 };
@@ -167,7 +250,7 @@ FD.cue = (file, frac, db, startMs, endMs) => {
   const P = FD.play;
   if (P.a && P.file === file && P.a.duration) { if (!P.a.paused) P.a.pause(); P.a.currentTime = frac * P.a.duration; FD.sync(); return Promise.resolve(); }
   if (P.a) { P.a.pause(); P.a = null; }
-  const a = new Audio(FD.fileUrl(file));
+  const a = FD.newPlayer(file);
   P.a = a; P.file = file; FD.player = a; P.db = db; P.pre = false; P.lo = (startMs || 0) / 1000; P.end = endMs > startMs ? endMs / 1000 : 0;
   a.addEventListener("ended", () => { if (P.a !== a) return; if (FD.loop) { a.currentTime = P.lo || 0; a.play().catch(() => {}); return; } P.a = null; FD.sync(); });
   a.addEventListener("playing", () => FD.sync());
@@ -178,6 +261,7 @@ FD.region = (file, startMs, endMs) => {
   const P = FD.play; if (!P.a || P.file !== file) return;
   P.lo = (startMs || 0) / 1000; P.end = endMs > startMs ? endMs / 1000 : 0;
   if (!P.a.paused && !inside(P, P.a.currentTime)) P.a.currentTime = P.lo;
+  else if (!P.a.paused && P.a instanceof WaPlayer) P.a.currentTime = P.a.currentTime; // o fim mudou: refaz o fim programado
 };
 FD.setVolume = (file, db) => { if (FD.play.a && FD.play.file === file) { FD.play.db = db; FD.applyVol(); } };
 FD.sync = () => {
@@ -219,3 +303,6 @@ FD.comboOf = (e) => {
   if (!k) return "";
   return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", k].filter(Boolean).join("+");
 };
+
+// mouse em cima de um som: acorda o áudio da prévia antes do clique (só depois da primeira prévia)
+document.addEventListener("pointerover", (e) => { if (e.target && e.target.closest && e.target.closest("[data-play],[data-wave]")) FD.waWarm(); });
