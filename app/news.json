@@ -1,6 +1,8 @@
 {
   "0.1.56": [
-    "Sons bem curtos com corte automático voltaram a ter som na prévia do app."
+    "Sons bem curtos com corte automático voltaram a ter som na prévia do app.",
+    "Setas ← → andam a agulha também no modo ícones. ↑ ↓ trocam de som.",
+    "Na busca de sons, ↓ vai para os resultados e as setas passam a valer para o app."
   ],
   "0.1.55": [
     "Agora dá para arrastar e mudar a ordem dos sons também na pasta do PC. A ordem fica guardada só no ForeverDeck: os arquivos não mudam.",

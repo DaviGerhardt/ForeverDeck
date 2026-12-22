@@ -1188,9 +1188,10 @@ document.addEventListener("keydown", (e) => {
     if (ae && ae.type === "range") return;
     if (typing() && !(ae.id === "sq" && (e.key === "ArrowDown" || e.key === "ArrowUp"))) return;
     const rows = Array.from($("main").querySelectorAll(".srow,.tile")); if (!rows.length) return;
-    if (needleKeys(e)) return; // na lista, ← → andam a agulha (abaixo)
+    if (needleKeys(e)) return; // com um som aberto, ← → andam a agulha (abaixo)
+    if (ae && ae.id === "sq") ae.blur(); // ↓ na busca: vai para os resultados, e as setas passam a valer para o app
     e.preventDefault();
-    // nos ícones: ←→ andam um, ↑↓ andam uma fileira
+    // nos ícones: ↑↓ andam uma fileira (←→ só andam na grade quando nenhum som está aberto)
     const cols = rows[0].classList.contains("tile") ? Math.max(1, rows.filter((r) => r.offsetTop === rows[0].offsetTop).length) : 1;
     const dir = (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1) * (cols > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp") ? cols : 1);
     let i = rows.findIndex((r) => r.dataset.ssel === ui.ssel);
@@ -1275,8 +1276,8 @@ function zoomFollow(path, ms) {
 }
 FD.onTick = zoomFollow; // tocando com zoom: a onda anda junto com a agulha
 // ← →: anda a agulha 10 ms (com Shift, 100 ms), como no Premiere; ↑ ↓ trocam de som.
-// Nos ícones, ← → andam na grade, então lá a agulha fica no Alt + ← →.
-const needleKeys = (e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey && !e.metaKey && !!ui.ssel && (e.altKey || !$("main").querySelector(".tile"));
+// Vale na lista e nos ícones, sempre que um som está aberto (Alt + ← → também funciona).
+const needleKeys = (e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey && !e.metaKey && !!ui.ssel && !!soundByPath(ui.ssel);
 document.addEventListener("keydown", (e) => {
   if (!needleKeys(e) || !sonsKeys() || typing()) return;
   const ae = document.activeElement; if (ae && ae.type === "range") return;
