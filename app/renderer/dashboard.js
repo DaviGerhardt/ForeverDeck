@@ -339,7 +339,7 @@ function sndModes(s, noLoop) {
 }
 function sndVol(s) {
   const v = sndDb(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
-  return '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
+  return '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span>" + '<b class="dbed" data-dbed="' + E(s.path) + '" tabindex="0" title="Clique para digitar o volume">' + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
     (own ? '<div class="row2"><button class="mini" data-svoldef="' + E(s.path) + '">Usar o padrão (' + FD.db(S.prefs.volumeDb) + ")</button></div>" : "");
 }
 function sndEditor(s, n) {
@@ -924,7 +924,7 @@ function sndCmHtml(path) {
   if (ui.cm.paths && ui.cm.paths.length > 1) return '<div class="cmh"><b>' + ui.cm.paths.length + " sons selecionados</b></div>" + binPart(ui.cm.paths);
   const v = sndDb(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
   return '<div class="cmh"><b>' + E(s.name) + "</b></div>" +
-    '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span><b>" + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
+    '<label class="vol"><span><span>Volume' + (own ? "" : " · padrão") + "</span>" + '<b class="dbed" data-dbed="' + E(s.path) + '" tabindex="0" title="Clique para digitar o volume">' + FD.db(v) + '</b></span><input type="range" min="-30" max="6" step="0.5" value="' + v + '" data-svol="' + E(s.path) + '"></label>' +
     (own ? '<button data-cm="def">Usar o padrão (' + FD.db(S.prefs.volumeDb) + ")</button>" : "") +
     '<div class="cms"><span>Início e fim</span>' + sndModes(s, true) + "</div>" +
     '<button data-cm="fav">' + (isFav(s) ? "Tirar dos favoritos" : "Favoritar") + "</button>" + binPart([s.path]) +
@@ -1495,3 +1495,111 @@ document.addEventListener("pointerdown", (e) => {
 
 window.fd.onState((s) => { S = s; render(true); });
 window.fd.state().then((s) => { S = s; ui.anim = true; render(); });
+
+// ---------- volume digitado: clicar no "-6 dB" vira um campo ----------
+function dbEdit(b) {
+  if (b.querySelector("input")) return;
+  const path = b.dataset.dbed, s0 = soundByPath(path); if (!s0) return;
+  const v0 = sndDb(s0), inp = document.createElement("input");
+  inp.className = "dbin"; inp.type = "text"; inp.inputMode = "decimal"; inp.value = String(v0).replace(".", ",");
+  inp.setAttribute("aria-label", "Volume em dB"); b.textContent = ""; b.appendChild(inp); const u = document.createElement("span"); u.className = "dbu"; u.textContent = "dB"; b.appendChild(u); b.classList.add("ed");
+  inp.focus(); inp.select();
+  let done = false;
+  const end = (save) => {
+    if (done) return; done = true;
+    let v = parseFloat(String(inp.value).replace(",", ".").replace(/[^0-9.+-]/g, ""));
+    if (!save || !isFinite(v)) { b.classList.remove("ed"); b.textContent = FD.db(v0); return; }
+    v = Math.max(-30, Math.min(6, Math.round(v * 10) / 10));
+    b.classList.remove("ed"); b.textContent = FD.db(v);
+    const r = b.closest(".vol") && b.closest(".vol").querySelector("[data-svol]"); if (r) r.value = v;
+    document.querySelectorAll("[data-play]").forEach((pl) => { if (pl.dataset.play === path) pl.dataset.db = v; });
+    FD.setVolume(path, v);
+    S.soundMeta[path] = Object.assign({}, S.soundMeta[path], { volumeDb: v });
+    window.fd.set("soundMeta", path, { volumeDb: v });
+  };
+  // as teclas ficam só no campo: nada de atalho, setas ou preset enquanto digita
+  inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); end(true); } else if (e.key === "Escape") { e.preventDefault(); end(false); } });
+  inp.addEventListener("keyup", (e) => e.stopPropagation());
+  inp.addEventListener("blur", () => end(true));
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-dbed]"); if (!b) return;
+  e.preventDefault(); e.stopPropagation(); dbEdit(b);
+}, true);
+document.addEventListener("keydown", (e) => { const b = e.target.closest && e.target.closest("[data-dbed]"); if (b && !b.classList.contains("ed") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); dbEdit(b); } }, true);
+
+// ---------- janela de seleção: arrastar num espaço vazio desenha um retângulo ----------
+// Sons: marca como o Ctrl + clique (ui.msel). Presets: como a seleção de vários (ui.lsel). Ctrl soma ao que já estava.
+const BOX = { on: false };
+function boxKind(t) {
+  const c = t.closest(".slist.scroll") || t.closest(".list.scroll");
+  if (!c) return null;
+  if (t.closest(".srow,.tile,.row,.bin,.bins,button,input,a,label,.crumbs,.ordn,.empty")) return null;
+  return { c, sons: c.classList.contains("slist") };
+}
+document.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || BOX.on || ui.cm) return;
+  const k = boxKind(e.target); if (!k) return;
+  const r = k.c.getBoundingClientRect();
+  if (e.clientX > r.left + k.c.clientWidth) return; // a barra de rolagem
+  const sel = k.sons ? "[data-ssel]" : ".row";
+  const keyOf = (el) => k.sons ? el.dataset.ssel : (el.querySelector("[data-sel]") || {}).dataset ? el.querySelector("[data-sel]").dataset.sel : null;
+  const add = e.ctrlKey || e.metaKey;
+  const base = new Set(add ? (k.sons ? Array.from(ui.msel || (ui.ssel ? [ui.ssel] : [])) : Array.from(ui.lsel || (ui.sel ? [ui.sel] : []))) : []);
+  Object.assign(BOX, { on: true, k, sel, keyOf, base, add, x0: e.clientX, y0: e.clientY + k.c.scrollTop, x: e.clientX, y: e.clientY, moved: false, el: null, raf: 0, hit: new Set(), pid: e.pointerId });
+  e.preventDefault();
+});
+function boxDraw() {
+  const B = BOX, c = B.k.c, r = c.getBoundingClientRect();
+  const y0 = B.y0 - c.scrollTop, x1 = Math.min(B.x0, B.x), x2 = Math.max(B.x0, B.x);
+  const yy = Math.max(r.top, Math.min(r.bottom, B.y)), y1 = Math.min(y0, yy), y2 = Math.max(y0, yy);
+  if (!B.el) { B.el = document.createElement("div"); B.el.className = "fdbox"; document.body.appendChild(B.el); }
+  const top = Math.max(r.top, y1), bot = Math.min(r.bottom, y2);
+  Object.assign(B.el.style, { left: x1 + "px", top: top + "px", width: Math.max(0, x2 - x1) + "px", height: Math.max(0, bot - top) + "px" });
+  const hit = new Set();
+  c.querySelectorAll(B.sel).forEach((el) => {
+    const q = el.getBoundingClientRect(), id = B.keyOf(el); if (!id) return;
+    const on = q.right > x1 && q.left < x2 && q.bottom > y1 && q.top < y2;
+    if (on) hit.add(id);
+    el.classList.toggle("ms", on || B.base.has(id));
+  });
+  B.hit = hit;
+}
+function boxLoop() {
+  const B = BOX; if (!B.on) return;
+  const c = B.k.c, r = c.getBoundingClientRect(), edge = 36;
+  let v = 0;
+  if (B.y < r.top + edge) v = -Math.ceil((r.top + edge - B.y) / 3);
+  else if (B.y > r.bottom - edge) v = Math.ceil((B.y - (r.bottom - edge)) / 3);
+  if (v) { c.scrollTop += Math.max(-24, Math.min(24, v)); boxDraw(); }
+  B.raf = requestAnimationFrame(boxLoop);
+}
+document.addEventListener("pointermove", (e) => {
+  const B = BOX; if (!B.on) return;
+  B.x = e.clientX; B.y = e.clientY;
+  if (!B.moved) {
+    if (Math.abs(B.x - B.x0) + Math.abs(B.y + B.k.c.scrollTop - B.y0) < 5) return;
+    B.moved = true; document.body.classList.add("boxing"); B.raf = requestAnimationFrame(boxLoop);
+  }
+  boxDraw();
+});
+function boxEnd(cancel) {
+  const B = BOX; if (!B.on) return;
+  B.on = false; cancelAnimationFrame(B.raf); document.body.classList.remove("boxing");
+  if (B.el) { const el = B.el; el.classList.add("out"); setTimeout(() => el.remove(), 180); }
+  if (cancel) { render(true); return; }
+  if (!B.moved) { // clique num espaço vazio: desmarca, como no Windows
+    if (!B.add) { if (B.k.sons) { if (ui.msel) { ui.msel = null; render(true); } } else if (ui.lsel) { ui.lsel = null; render(true); } }
+    return;
+  }
+  const all = new Set(B.base); B.hit.forEach((id) => all.add(id));
+  if (B.k.sons) { ui.msel = all.size ? all : null; }
+  else { ui.lsel = all.size ? all : null; }
+  ui.anim = false; render(true);
+  // o clique que vem logo depois de soltar não pode fazer nada
+  const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+  document.addEventListener("click", eat, { capture: true, once: true }); setTimeout(() => document.removeEventListener("click", eat, true), 50);
+}
+document.addEventListener("pointerup", () => boxEnd(false));
+document.addEventListener("pointercancel", () => boxEnd(true));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && BOX.on) { e.stopPropagation(); boxEnd(true); } }, true);

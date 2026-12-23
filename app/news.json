@@ -1,4 +1,8 @@
 {
+  "0.1.61": [
+    "Clique no número do volume (por exemplo -6 dB) para digitar o valor que quiser. Enter salva, Esc cancela.",
+    "Janela de seleção: arraste num espaço vazio, nas abas Sons e Biblioteca, para marcar vários de uma vez. Com Ctrl, soma ao que já estava marcado."
+  ],
   "0.1.60": [
     "A busca ignora hífen, ponto e sublinhado: \"de novo não\" acha \"de-novo-nao\". As palavras podem vir em qualquer ordem, e também vale escrever tudo junto."
   ],
