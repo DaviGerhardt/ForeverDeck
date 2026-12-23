@@ -1531,17 +1531,18 @@ document.addEventListener("keydown", (e) => { const b = e.target.closest && e.ta
 // ---------- janela de seleção: arrastar num espaço vazio desenha um retângulo ----------
 // Sons: marca como o Ctrl + clique (ui.msel). Presets: como a seleção de vários (ui.lsel). Ctrl soma ao que já estava.
 const BOX = { on: false };
+// começa em qualquer espaço vazio da aba: entre os itens, nas margens dos lados, embaixo da lista e no vão acima dela
 function boxKind(t) {
-  const c = t.closest(".slist.scroll") || t.closest(".list.scroll");
-  if (!c) return null;
-  if (t.closest(".srow,.tile,.row,.bin,.bins,button,input,a,label,.crumbs,.ordn,.empty")) return null;
+  const pane = t.closest("#main > .pane.sons, #main > .view"); if (!pane) return null;
+  const c = pane.querySelector(".slist.scroll, .list.scroll"); if (!c) return null;
+  if (t.closest(".srow,.tile,.row,.bin,.bins,button,input,select,textarea,a,label,.crumbs,.ordn,.empty,.title,.sstat,.sbar,.head,.chips,.search,[data-act]")) return null;
   return { c, sons: c.classList.contains("slist") };
 }
 document.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || BOX.on || ui.cm) return;
   const k = boxKind(e.target); if (!k) return;
   const r = k.c.getBoundingClientRect();
-  if (e.clientX > r.left + k.c.clientWidth) return; // a barra de rolagem
+  if (k.c.contains(e.target) && e.clientX > r.left + k.c.clientWidth && e.clientX <= r.right) return; // a barra de rolagem
   const sel = k.sons ? "[data-ssel]" : ".row";
   const keyOf = (el) => k.sons ? el.dataset.ssel : (el.querySelector("[data-sel]") || {}).dataset ? el.querySelector("[data-sel]").dataset.sel : null;
   const add = e.ctrlKey || e.metaKey;

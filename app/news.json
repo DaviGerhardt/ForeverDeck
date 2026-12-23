@@ -1,4 +1,7 @@
 {
+  "0.1.62": [
+    "A janela de seleção agora começa de qualquer espaço vazio da aba: das margens dos lados, de cima e de baixo da lista, e não só do vão entre os itens."
+  ],
   "0.1.61": [
     "Clique no número do volume (por exemplo -6 dB) para digitar o valor que quiser. Enter salva, Esc cancela.",
     "Janela de seleção: arraste num espaço vazio, nas abas Sons e Biblioteca, para marcar vários de uma vez. Com Ctrl, soma ao que já estava marcado."
