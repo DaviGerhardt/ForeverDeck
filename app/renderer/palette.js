@@ -23,15 +23,16 @@ function items() {
 // pontuação do texto: começo do nome > começo de palavra > no meio > letras em ordem (erros de digitação leves)
 function score(name, q) {
   if (!q) return 1;
-  const k = FD.norm(name), i = k.indexOf(q);
+  const k = FD.sk(name), i = FD.hitAt(name, q);
   if (i === 0) return 4;
-  if (i > 0) return /[\s_(\-.]/.test(k[i - 1]) ? 3 : 2;
+  if (i === 1e6) return 2.5; // achou por palavras soltas ou tudo junto
+  if (i > 0) return /\s/.test(k[i - 1]) ? 3 : 2;
   let j = 0; for (const ch of k) { if (ch === q[j]) j++; if (j === q.length) return 0.6; }
   return 0;
 }
 function groupOf(x) { return x.kh ? -1 : x.weak ? 2 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2; }
 function compute() {
-  const q = FD.norm(st.q.trim());
+  const q = FD.skQ(st.q);
   const learned = S.learned[q.slice(0, 12)] || {};
   let L = items().filter((x) => st.f === "all" || x.t === st.f).map((x) => {
     const u = S.uses[x.id] || { n: 0, last: 0 };
@@ -54,13 +55,13 @@ function render(anim) {
   FD.usePrefs(S);
   compute();
   $("filters").innerHTML = ORDER.map((f) => '<button class="f' + (st.f === f ? " on" : "") + '" data-f="' + f + '">' + LABEL[f] + "</button>").join("");
-  const q = FD.norm(st.q.trim());
+  const q = FD.skQ(st.q);
   let last = null, html = "", i = 0;
   const heads = { "-1": "Pela tecla", 0: "Favoritos", 1: "Mais usados", 2: "Outros resultados" };
   for (const x of st.list) {
     const g = groupOf(x);
     if (g !== last) { html += '<div class="h' + (g === 2 ? " o" : "") + '">' + heads[g] + "</div>"; last = g; }
-    const at = q ? FD.norm(x.n).indexOf(q) : -1;
+    const at0 = q ? FD.hitAt(x.n, q) : -1, at = at0 === 1e6 || FD.sk(x.n).length !== x.n.length ? -1 : at0;
     const name = at >= 0 ? E(x.n.slice(0, at)) + "<b>" + E(x.n.slice(at, at + q.length)) + "</b>" + E(x.n.slice(at + q.length)) : E(x.n);
     html += '<button class="it' + (i === st.act ? " on" : "") + '" data-i="' + i + '" style="animation-delay:' + (anim ? Math.min(i, 10) * 18 : 0) + "ms;" + (anim ? "" : "animation:none") + '">' +
       (x.t === "preset" ? "" : '<span class="ic ' + x.t + '">' + FD.svg(x.t === "som" ? FD.icon.sons : x.t === "transicao" ? FD.icon.trans : FD.icon.efeito, 17) + "</span>") +
@@ -76,7 +77,7 @@ function render(anim) {
 function choose(i, noSound) {
   const x = st.list[i]; if (!x) return;
   if (x.t === "som") { const s = S.sounds.find((y) => y.id === x.id); if (s && FD.player) FD.player.pause(); }
-  close(() => window.fd.paletteRun(x.id, { noSound: !!noSound, query: FD.norm(st.q.trim()) }));
+  close(() => window.fd.paletteRun(x.id, { noSound: !!noSound, query: FD.skQ(st.q) }));
 }
 function close(after) {
   if (FD.player) { FD.player.pause(); FD.player = null; }

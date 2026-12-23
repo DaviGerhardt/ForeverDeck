@@ -2,6 +2,19 @@
 const FD = {};
 FD.esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 FD.norm = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// busca ampla: hífen, ponto, sublinhado e outros sinais contam como espaço ("de novo nao" acha "de-novo-nao"),
+// as palavras podem vir em qualquer ordem e também vale tudo junto ("denovonao")
+FD.sk = (s) => FD.norm(s).replace(/[^\p{L}\p{N}]/gu, " "); // troca 1 por 1: as posições continuam as mesmas
+FD.skQ = (q) => FD.sk(q).replace(/\s+/g, " ").trim();
+// -1 = não achou; 0+ = posição do texto digitado como está; 1e6 = achou por palavras ou tudo junto
+FD.hitAt = (text, q) => {
+  if (!q) return 0;
+  const k = FD.sk(text), i = k.indexOf(q); if (i >= 0) return i;
+  const w = q.split(" "); if (w.length > 1 && w.every((x) => k.indexOf(x) >= 0)) return 1e6;
+  const kc = k.replace(/\s+/g, ""), qc = q.replace(/\s+/g, ""); if (qc.length >= 3 && kc.indexOf(qc) >= 0) return 1e6;
+  return -1;
+};
+FD.hit = (text, q) => FD.hitAt(text, q) >= 0;
 // a busca também acha pela tecla do atalho: "4" acha a tecla 4, "alt 3" ou "alt+3" acha Alt+3
 FD.keyQ = (q) => FD.norm(String(q || "")).replace(/[\s+]+/g, "");
 FD.keyHit = (combo, q) => { const k = FD.keyQ(q); return !!combo && !!k && k.length <= 14 && FD.keyQ(combo) === k; };

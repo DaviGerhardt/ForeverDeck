@@ -37,14 +37,14 @@ function navHtml() {
 
 // ---------- biblioteca ----------
 function libRows() {
-  const q = FD.norm(ui.q.trim());
+  const q = FD.skQ(ui.q);
   const fxOnly = ui.chip === "efeito" || ui.chip === "transicao";
   // dentro de uma pasta (sem busca): só o que está nela; os filtros continuam valendo
   const pf = !q && ui.pdir ? pbinById(ui.pdir) : null, inF = pf ? new Set(pf.ids) : null;
   let L = fxOnly ? [] : S.lib.presets.slice();
   if (inF) L = L.filter((p) => inF.has(p.id));
   const kh = (p) => (q && FD.keyHit(keyOf(p.id), ui.q) ? 1 : 0); // o preset da tecla digitada vem primeiro
-  if (q) L = L.filter((p) => kh(p) || FD.norm(p.name).includes(q) || FD.norm(p.folder.join(" ")).includes(q));
+  if (q) L = L.filter((p) => kh(p) || FD.hit(p.name, q) || FD.hit(p.folder.join(" "), q));
   if (ui.chip === "fav") L = L.filter((p) => S.favorites[p.id] != null);
   if (ui.chip === "video") L = L.filter((p) => !p.audio);
   if (ui.chip === "audio") L = L.filter((p) => p.audio);
@@ -65,7 +65,7 @@ function libRows() {
   else if (ui.chip === "fav") F = F.filter((e) => S.favorites[e.id] != null);
   else if (ui.chip === "key") F = F.filter((e) => keyOf(e.id));
   else if (ui.chip !== "all" || !q) F = [];
-  if (q) F = F.filter((e) => kh(e) || FD.norm(e.name).includes(q));
+  if (q) F = F.filter((e) => kh(e) || FD.hit(e.name, q));
   F.sort((a, b) => kh(b) - kh(a) || fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
   L.fx = F;
   return L;
@@ -388,7 +388,7 @@ function binTile(b, i) {
 function viewSons() {
   const st = { trim: 0, clean: 0, check: 0, wait: 0 };
   for (const s of S.sounds) { const m = FD.trimMode(S.soundMeta[s.path]); if (m === "manual") st.trim++; else if (m === "off") st.clean++; else st[s.status === "trim" ? "trim" : s.status === "check" || s.status === "error" ? "check" : s.status === "clean" ? "clean" : "wait"]++; }
-  const roots = S.prefs.soundFolders, d = sndDir(), q = FD.norm((ui.sq || "").trim());
+  const roots = S.prefs.soundFolders, d = sndDir(), q = FD.skQ(ui.sq || "");
   let body = "", crumbs = "";
   if (!roots.length) body = '<div class="empty">Escolha a pasta onde ficam seus efeitos sonoros. As subpastas viram pastas aqui, como os bins do Premiere.</div>';
   else if (ui.sfilter) {
@@ -396,7 +396,7 @@ function viewSons() {
     body = L.length ? sndList(L) : '<div class="empty">Nada para conferir.</div>';
     crumbs = '<span class="crumb on">Para conferir</span>';
   } else if (q) {
-    const L = sndSort(S.sounds.filter((s) => FD.norm(s.name).includes(q) || FD.norm(s.folder.join(" ")).includes(q)));
+    const L = sndSort(S.sounds.filter((s) => FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q) || FD.hit(s.file || "", q)));
     body = L.length ? sndList(L.slice(0, 300)) : '<div class="empty">Nenhum som com “' + E(ui.sq) + "”.</div>";
     crumbs = '<span class="crumb on">' + L.length + " resultado" + (L.length === 1 ? "" : "s") + "</span>";
   } else if (d && d.bin) {
@@ -574,9 +574,9 @@ async function attachSounds(files) {
 // escolher som: a biblioteca de sons do próprio app (busca e prévia); "Procurar no PC…" para o resto
 function pickBox() {
   if (!ui.pick) return "";
-  const q = FD.norm((ui.pick.q || "").trim());
+  const q = FD.skQ(ui.pick.q || "");
   const inPreset = new Set(((S.items[ui.pick.sel] || {}).sounds || []).map((x) => x.path));
-  let L = sndSort(S.sounds.filter((s) => !S.hidden[s.id] && (!q || FD.norm(s.name).indexOf(q) >= 0 || FD.norm(s.folder.join(" ")).indexOf(q) >= 0)));
+  let L = sndSort(S.sounds.filter((s) => !S.hidden[s.id] && (!q || FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q))));
   const total = L.length; L = L.slice(0, 150);
   const rows = L.map((s, i) => {
     const t = FD.trimOf(s, S.soundMeta[s.path], S.prefs), db = (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb;

@@ -1,4 +1,7 @@
 {
+  "0.1.60": [
+    "A busca ignora hífen, ponto e sublinhado: \"de novo não\" acha \"de-novo-nao\". As palavras podem vir em qualquer ordem, e também vale escrever tudo junto."
+  ],
   "0.1.59": [
     "Sons de até 15 segundos tocam na prévia direto da memória: começam e terminam exatamente no corte, sem perder o comecinho, inclusive em fone Bluetooth."
   ],
