@@ -397,7 +397,10 @@ function viewSons() {
     crumbs = '<span class="crumb on">Para conferir</span>';
   } else if (q) {
     const L = sndSort(S.sounds.filter((s) => FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q) || FD.hit(s.file || "", q)));
-    body = L.length ? sndList(L.slice(0, 300)) : '<div class="empty">Nenhum som com “' + E(ui.sq) + "”.</div>";
+    // parecidos: erro de digitação ("woosh" → "whoosh") e mesma família ("vento" → "swoosh"), sempre depois dos exatos
+    const have = new Set(L.map((s) => s.path)), L2 = L.length >= 300 ? [] : sndSort(S.sounds.filter((s) => !have.has(s.path) && (FD.like(s.name, q) || FD.like(s.folder.join(" "), q)))).slice(0, 300 - L.length);
+    body = L.length || L2.length ? (L.length ? sndList(L.slice(0, 300)) : "") + (L2.length ? '<div class="simh"><b>Parecidos</b><small>' + L2.length + (L2.length === 1 ? " som com nome parecido" : " sons com nome parecido") + "</small></div>" + sndList(L2) : "")
+      : '<div class="empty">Nenhum som com “' + E(ui.sq) + "”.</div>";
     crumbs = '<span class="crumb on">' + L.length + " resultado" + (L.length === 1 ? "" : "s") + "</span>";
   } else if (d && d.bin) {
     // dentro de uma pasta do ForeverDeck
@@ -576,7 +579,7 @@ function pickBox() {
   if (!ui.pick) return "";
   const q = FD.skQ(ui.pick.q || "");
   const inPreset = new Set(((S.items[ui.pick.sel] || {}).sounds || []).map((x) => x.path));
-  let L = sndSort(S.sounds.filter((s) => !S.hidden[s.id] && (!q || FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q))));
+  let L = sndSort(S.sounds.filter((s) => !S.hidden[s.id] && (!q || FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q) || FD.like(s.name, q))));
   const total = L.length; L = L.slice(0, 150);
   const rows = L.map((s, i) => {
     const t = FD.trimOf(s, S.soundMeta[s.path], S.prefs), db = (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb;

@@ -561,3 +561,8 @@ body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none}
 .fdbox.out{opacity:0}
 @keyframes boxIn{from{opacity:0}to{opacity:1}}
 body.boxing,body.boxing *{user-select:none!important;cursor:default!important}
+
+/* busca: seção dos parecidos */
+.simh{display:flex;align-items:baseline;gap:8px;margin:12px 2px 2px;padding-top:12px;border-top:1px solid var(--line);animation:rise .3s var(--ease) both}
+.simh b{font-size:12.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.simh small{font-size:12px;color:var(--muted);opacity:.8}

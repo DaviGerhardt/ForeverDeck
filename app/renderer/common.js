@@ -15,6 +15,71 @@ FD.hitAt = (text, q) => {
   return -1;
 };
 FD.hit = (text, q) => FD.hitAt(text, q) >= 0;
+// ---------- parecidos: erro de digitação e famílias de sons ----------
+// "woosh" acha "whoosh" (uma letra de diferença) e "vento" acha "swoosh" (mesma família). Os exatos vêm sempre antes.
+FD.families = [
+  ["whoosh", "woosh", "swoosh", "swish", "swoop", "swipe", "vento", "wind", "air", "sopro", "passagem", "fly", "flyby", "zip"],
+  ["impact", "impacto", "hit", "punch", "soco", "boom", "pancada", "slam", "thud", "bang", "smash", "kick", "batida", "stomp"],
+  ["riser", "rise", "build", "buildup", "uplifter", "uplift", "subida", "tension", "tensao", "suspense"],
+  ["downer", "drop", "fall", "queda", "descida", "downlifter"],
+  ["pop", "click", "clique", "clic", "tap", "bloop", "bubble", "bolha", "plop", "tick"],
+  ["glitch", "distortion", "distorcao", "static", "estatica", "chiado", "noise", "ruido"],
+  ["transition", "transicao", "swipe", "whoosh"],
+  ["explosion", "explosao", "explode", "blast", "boom", "bomba", "kaboom"],
+  ["laugh", "risada", "risos", "rir", "haha", "kkk", "lol"],
+  ["shot", "tiro", "gun", "arma", "gunshot", "disparo", "rifle", "pistol", "pistola"],
+  ["ding", "bell", "sino", "chime", "notification", "notificacao", "alert", "alerta"],
+  ["camera", "shutter", "foto", "flash", "snap"],
+];
+const FAM = new Map(); FD.families.forEach((f, i) => f.forEach((w) => { if (!FAM.has(w)) FAM.set(w, []); FAM.get(w).push(i); }));
+// diferença entre duas palavras (letra a mais, a menos, trocada ou duas invertidas), parando cedo
+function editDist(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let pp = null, p = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const c = [i]; let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      let v = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (pp && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, pp[j - 2] + 1);
+      c.push(v); if (v < best) best = v;
+    }
+    if (best > max) return max + 1;
+    pp = p; p = c;
+  }
+  return p[b.length];
+}
+const tol = (w) => (w.length < 5 ? 0 : w.length < 8 ? 1 : 2); // palavras curtas: só exato, para não vir qualquer coisa
+const near = (a, b) => a === b || (tol(a) > 0 && Math.min(a.length, b.length) >= 4 && editDist(a, b, tol(a)) <= tol(a));
+const WORDS = new Map();
+function wordsOf(text) {
+  let w = WORDS.get(text); if (w) return w;
+  w = FD.sk(text).replace(/(\p{L})(\p{N})|(\p{N})(\p{L})/gu, "$1$3 $2$4").split(/\s+/).filter(Boolean);
+  WORDS.set(text, w); if (WORDS.size > 6000) WORDS.delete(WORDS.keys().next().value);
+  return w;
+}
+const FAMC = new Map();
+function famsOf(w) { // famílias de uma palavra, aceitando erro de digitação ("wosh" → vento); guardado na memória
+  if (FAM.has(w)) return FAM.get(w);
+  if (FAMC.has(w)) return FAMC.get(w);
+  const r = famsOf0(w); FAMC.set(w, r); if (FAMC.size > 20000) FAMC.clear();
+  return r;
+}
+function famsOf0(w) {
+  if (tol(w) === 0) return null;
+  const out = []; FAM.forEach((f, k) => { if (k.length >= 4 && near(w, k)) f.forEach((i) => { if (out.indexOf(i) < 0) out.push(i); }); });
+  return out.length ? out : null;
+}
+// parecido, mas não exato: cada palavra digitada aparece com erro pequeno ou tem uma palavra da mesma família
+FD.like = (text, q) => {
+  if (!q || FD.hit(text, q)) return false;
+  const tw = wordsOf(text);
+  return q.split(" ").every((w) => {
+    if (tw.some((x) => x.indexOf(w) >= 0)) return true;
+    if (tol(w) && tw.some((x) => near(w, x) || (x.length > w.length && near(w, x.slice(0, w.length))))) return true;
+    const f = famsOf(w); if (!f) return false;
+    return tw.some((x) => { const g = FAM.get(x) || (x.length >= 5 ? famsOf(x) : null); return !!g && g.some((i) => f.indexOf(i) >= 0); });
+  });
+};
 // a busca também acha pela tecla do atalho: "4" acha a tecla 4, "alt 3" ou "alt+3" acha Alt+3
 FD.keyQ = (q) => FD.norm(String(q || "")).replace(/[\s+]+/g, "");
 FD.keyHit = (combo, q) => { const k = FD.keyQ(q); return !!combo && !!k && k.length <= 14 && FD.keyQ(combo) === k; };

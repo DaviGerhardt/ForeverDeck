@@ -30,7 +30,7 @@ function score(name, q) {
   let j = 0; for (const ch of k) { if (ch === q[j]) j++; if (j === q.length) return 0.6; }
   return 0;
 }
-function groupOf(x) { return x.kh ? -1 : x.weak ? 2 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2; }
+function groupOf(x) { return x.kh ? -1 : x.like ? 3 : x.weak ? 2 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2; }
 function compute() {
   const q = FD.skQ(st.q);
   const learned = S.learned[q.slice(0, 12)] || {};
@@ -38,7 +38,9 @@ function compute() {
     const u = S.uses[x.id] || { n: 0, last: 0 };
     const days = u.last ? (Date.now() - u.last) / 864e5 : 999;
     const kh = q && x.slot && FD.keyHit(x.slot, st.q) ? 1 : 0;
-    return Object.assign(x, { kh, sc: kh ? 5 : score(x.n, q), fav: S.favorites[x.id] != null, favOrder: S.favorites[x.id] || 0, freq: u.n ? u.n * Math.pow(0.5, days / 14) : 0, uses: u.n, learn: learned[x.id] || 0 });
+    let sc = kh ? 5 : score(x.n, q), like = false;
+    if (sc < 2 && !kh && q && x.t === "som" && FD.like(x.n, q)) { sc = Math.max(sc, 0.5); like = true; } // parecido: "woosh" → "whoosh", "vento" → "swoosh"
+    return Object.assign(x, { kh, like, sc, fav: S.favorites[x.id] != null, favOrder: S.favorites[x.id] || 0, freq: u.n ? u.n * Math.pow(0.5, days / 14) : 0, uses: u.n, learn: learned[x.id] || 0 });
   }).filter((x) => x.sc > 0);
   if (!q) L = L.filter((x) => x.fav || x.uses > 0);
   // com algum nome que tem mesmo o texto digitado, as letras soltas em ordem (erro de digitação) vão para o fim,
@@ -57,10 +59,10 @@ function render(anim) {
   $("filters").innerHTML = ORDER.map((f) => '<button class="f' + (st.f === f ? " on" : "") + '" data-f="' + f + '">' + LABEL[f] + "</button>").join("");
   const q = FD.skQ(st.q);
   let last = null, html = "", i = 0;
-  const heads = { "-1": "Pela tecla", 0: "Favoritos", 1: "Mais usados", 2: "Outros resultados" };
+  const heads = { "-1": "Pela tecla", 0: "Favoritos", 1: "Mais usados", 2: "Outros resultados", 3: "Parecidos" };
   for (const x of st.list) {
     const g = groupOf(x);
-    if (g !== last) { html += '<div class="h' + (g === 2 ? " o" : "") + '">' + heads[g] + "</div>"; last = g; }
+    if (g !== last) { html += '<div class="h' + (g >= 2 ? " o" : "") + '">' + heads[g] + "</div>"; last = g; }
     const at0 = q ? FD.hitAt(x.n, q) : -1, at = at0 === 1e6 || FD.sk(x.n).length !== x.n.length ? -1 : at0;
     const name = at >= 0 ? E(x.n.slice(0, at)) + "<b>" + E(x.n.slice(at, at + q.length)) + "</b>" + E(x.n.slice(at + q.length)) : E(x.n);
     html += '<button class="it' + (i === st.act ? " on" : "") + '" data-i="' + i + '" style="animation-delay:' + (anim ? Math.min(i, 10) * 18 : 0) + "ms;" + (anim ? "" : "animation:none") + '">' +

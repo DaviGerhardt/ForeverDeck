@@ -1,4 +1,8 @@
 {
+  "0.1.63": [
+    "A busca de sons acha nomes parecidos: \"woosh\" acha \"whoosh\", e \"vento\" acha \"swoosh\", \"swish\" e \"wind\". Os parecidos aparecem depois dos exatos, numa seção própria.",
+    "Vale na aba Sons, no Shift+Espaço e na escolha de sons para um preset."
+  ],
   "0.1.62": [
     "A janela de seleção agora começa de qualquer espaço vazio da aba: das margens dos lados, de cima e de baixo da lista, e não só do vão entre os itens."
   ],
