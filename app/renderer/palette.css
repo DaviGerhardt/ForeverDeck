@@ -31,3 +31,11 @@ html,body{background:transparent}
 .kc{display:flex;align-items:center;gap:3px;font-size:11px;color:#8d939e}
 .kc.hit kbd{background:#1d2440;border-color:#3a4a8a;color:#c9d5ff;animation:pop .4s var(--spring) both}
 @keyframes pop{0%{transform:scale(.84)}100%{transform:scale(1)}}
+
+/* estrela de favoritar: aparece ao passar o mouse; favorito fica sempre amarelo */
+.fv{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:#8d939e;opacity:0;cursor:pointer;transition:opacity .14s,color .14s,background .14s,transform .14s}
+.it:hover .fv,.it.on .fv,.fv.on{opacity:1}
+.fv:hover{color:var(--fg,#e8eaee);background:rgba(255,255,255,.06)}
+.fv.on,.fv.on:hover{color:#f5c451;background:transparent}.fv.on svg{fill:currentColor}
+.fv.pop svg{animation:fvPop .42s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes fvPop{0%{transform:scale(.6)}55%{transform:scale(1.3)}100%{transform:scale(1)}}

@@ -1,6 +1,6 @@
 // ForeverDeck - by revmpt. A barra de pesquisa (Shift + Espaço no Premiere).
 let S = null;
-const st = { q: "", f: "all", act: 0, list: [] };
+const st = { q: "", f: "all", act: 0, list: [], keep: false }; // keep: depois de favoritar, a lista não muda de lugar até digitar de novo
 const $ = (id) => document.getElementById(id);
 const E = FD.esc;
 const ORDER = ["all", "preset", "som", "efeito", "transicao"];
@@ -32,6 +32,7 @@ function score(name, q) {
 }
 function groupOf(x) { return x.kh ? -1 : x.like ? 3 : x.weak ? 2 : x.fav ? 0 : x.freq > 0.05 || x.learn ? 1 : 2; }
 function compute() {
+  if (st.keep && st.list.length) { st.list.forEach((x) => { x.fav = S.favorites[x.id] != null; }); return; }
   const q = FD.skQ(st.q);
   const learned = S.learned[q.slice(0, 12)] || {};
   let L = items().filter((x) => st.f === "all" || x.t === st.f).map((x) => {
@@ -49,7 +50,7 @@ function compute() {
   L.forEach((x) => { x.weak = real && x.sc < 2; });
   const grp = groupOf;
   L.sort((a, b) => grp(a) - grp(b) || (a.weak ? 1 : 0) - (b.weak ? 1 : 0) || b.learn - a.learn || (a.fav && b.fav ? a.favOrder - b.favOrder : 0) || b.freq - a.freq || b.sc - a.sc || FD.cmp(a.n, b.n));
-  st.list = L.slice(0, 40);
+  st.list = L.slice(0, 40); st.list.forEach((x) => { x.g = groupOf(x); }); // a seção fica guardada: favoritar não muda o item de lugar
   st.act = Math.min(st.act, Math.max(0, st.list.length - 1));
 }
 function render(anim) {
@@ -61,14 +62,15 @@ function render(anim) {
   let last = null, html = "", i = 0;
   const heads = { "-1": "Pela tecla", 0: "Favoritos", 1: "Mais usados", 2: "Outros resultados", 3: "Parecidos" };
   for (const x of st.list) {
-    const g = groupOf(x);
+    const g = x.g != null ? x.g : groupOf(x);
     if (g !== last) { html += '<div class="h' + (g >= 2 ? " o" : "") + '">' + heads[g] + "</div>"; last = g; }
     const at0 = q ? FD.hitAt(x.n, q) : -1, at = at0 === 1e6 || FD.sk(x.n).length !== x.n.length ? -1 : at0;
     const name = at >= 0 ? E(x.n.slice(0, at)) + "<b>" + E(x.n.slice(at, at + q.length)) + "</b>" + E(x.n.slice(at + q.length)) : E(x.n);
     html += '<button class="it' + (i === st.act ? " on" : "") + '" data-i="' + i + '" style="animation-delay:' + (anim ? Math.min(i, 10) * 18 : 0) + "ms;" + (anim ? "" : "animation:none") + '">' +
       (x.t === "preset" ? "" : '<span class="ic ' + x.t + '">' + FD.svg(x.t === "som" ? FD.icon.sons : x.t === "transicao" ? FD.icon.trans : FD.icon.efeito, 17) + "</span>") +
       '<span class="tx"><span>' + name + "</span><small>" + E(x.meta) + "</small></span>" +
-      (x.fav ? '<span class="bd fav">★</span>' : x.uses ? '<span class="bd">' + x.uses + "×</span>" : "") +
+      (!x.fav && x.uses ? '<span class="bd">' + x.uses + "×</span>" : "") +
+      '<span class="fv' + (x.fav ? " on" : "") + (x.pop ? " pop" : "") + '" data-fv="' + i + '" role="button" title="' + (x.fav ? "Tirar dos favoritos" : "Favoritar") + '" aria-label="' + (x.fav ? "Tirar dos favoritos" : "Favoritar") + '">' + FD.svg(FD.icon.star, 16, 'fill="' + (x.fav ? "currentColor" : "none") + '"') + "</span>" +
       (x.slot ? '<span class="kc' + (x.kh ? " hit" : "") + '">' + FD.kbd(x.slot) + "</span>" : "") + "</button>";
     i++;
   }
@@ -93,20 +95,31 @@ function previewActive() {
   const t = FD.trimOf(s, S.soundMeta[s.path], S.prefs);
   FD.preview(s.path, t.start, (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb, t.end);
 }
-$("q").addEventListener("input", (e) => { st.q = e.target.value; st.act = 0; render(true); });
+$("q").addEventListener("input", (e) => { st.q = e.target.value; st.act = 0; st.keep = false; render(true); });
 $("q").addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown") { e.preventDefault(); st.act = Math.min(st.act + 1, st.list.length - 1); render(false); previewActive(); }
   else if (e.key === "ArrowUp") { e.preventDefault(); st.act = Math.max(st.act - 1, 0); render(false); previewActive(); }
   else if (e.key === "Enter") { e.preventDefault(); choose(st.act, e.shiftKey); }
-  else if (e.key === "Tab") { e.preventDefault(); st.f = ORDER[(ORDER.indexOf(st.f) + (e.shiftKey ? ORDER.length - 1 : 1)) % ORDER.length]; st.act = 0; render(true); }
-  else if (e.key === "Escape") { e.preventDefault(); if (st.q) { st.q = ""; e.target.value = ""; st.act = 0; render(true); } else close(); }
+  else if (e.key === "Tab") { e.preventDefault(); st.f = ORDER[(ORDER.indexOf(st.f) + (e.shiftKey ? ORDER.length - 1 : 1)) % ORDER.length]; st.act = 0; st.keep = false; render(true); }
+  else if (e.key === "Escape") { e.preventDefault(); if (st.q) { st.q = ""; e.target.value = ""; st.act = 0; st.keep = false; render(true); } else close(); }
 });
-$("res").addEventListener("click", (e) => { const b = e.target.closest(".it"); if (b) choose(+b.dataset.i, e.shiftKey); });
+$("res").addEventListener("click", (e) => {
+  const f = e.target.closest("[data-fv]");
+  if (f) { // estrela: favorita ou tira, sem aplicar nada
+    e.preventDefault(); e.stopPropagation();
+    const x = st.list[+f.dataset.fv]; if (!x) return;
+    const on = S.favorites[x.id] == null;
+    if (on) S.favorites[x.id] = Date.now(); else delete S.favorites[x.id];
+    st.keep = true; st.list.forEach((y) => { y.pop = false; }); x.pop = on; render(false); x.pop = false;
+    window.fd.set("fav", x.id, on); $("q").focus(); return;
+  }
+  const b = e.target.closest(".it"); if (b) choose(+b.dataset.i, e.shiftKey);
+});
 $("res").addEventListener("mousemove", (e) => { const b = e.target.closest(".it"); if (b && +b.dataset.i !== st.act) { st.act = +b.dataset.i; document.querySelectorAll(".it.on").forEach((x) => x.classList.remove("on")); b.classList.add("on"); } });
-$("filters").addEventListener("click", (e) => { const b = e.target.closest(".f"); if (b) { st.f = b.dataset.f; st.act = 0; render(true); $("q").focus(); } });
+$("filters").addEventListener("click", (e) => { const b = e.target.closest(".f"); if (b) { st.f = b.dataset.f; st.act = 0; st.keep = false; render(true); $("q").focus(); } });
 window.fd.onState((s) => { S = s; render(false); });
 window.fd.onPalette((what) => {
-  if (what === "show") { st.q = ""; st.act = 0; $("q").value = ""; $("pal").className = "pal"; render(true); requestAnimationFrame(() => { $("pal").className = "pal show"; $("q").focus(); }); }
+  if (what === "show") { st.q = ""; st.act = 0; st.keep = false; $("q").value = ""; $("pal").className = "pal"; render(true); requestAnimationFrame(() => { $("pal").className = "pal show"; $("q").focus(); }); }
   else $("pal").className = "pal out";
 });
 window.fd.state().then((s) => { S = s; render(true); });

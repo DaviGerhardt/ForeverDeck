@@ -1,4 +1,7 @@
 {
+  "0.1.64": [
+    "No Shift+Espaço, passe o mouse num resultado e clique na estrela para favoritar ou tirar dos favoritos, sem aplicar nada."
+  ],
   "0.1.63": [
     "A busca de sons acha nomes parecidos: \"woosh\" acha \"whoosh\", e \"vento\" acha \"swoosh\", \"swish\" e \"wind\". Os parecidos aparecem depois dos exatos, numa seção própria.",
     "Vale na aba Sons, no Shift+Espaço e na escolha de sons para um preset."
