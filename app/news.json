@@ -1,4 +1,7 @@
 {
+  "0.1.65": [
+    "O painel da direita (preset ou som aberto) agora rola com a rodinha quando a janela é baixa, por exemplo na metade de um monitor."
+  ],
   "0.1.64": [
     "No Shift+Espaço, passe o mouse num resultado e clique na estrela para favoritar ou tirar dos favoritos, sem aplicar nada."
   ],

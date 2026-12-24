@@ -14,6 +14,7 @@
 /* encolher por etapas, com animação: a lista nunca fica espremida */
 .body{transition:grid-template-columns .28s var(--ease)}
 .side,.detail{min-width:0;overflow:hidden}
+.detail.scroll{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain} /* o painel da direita rola quando a janela é baixa */
 .nav span{white-space:nowrap}
 .folders .btn{white-space:nowrap}
 .side{background:var(--side);border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:4px}
