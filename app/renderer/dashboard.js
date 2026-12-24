@@ -211,7 +211,7 @@ function sndLen(s) {
 const sndLenTxt = (s) => { const L = sndLen(s); return L ? durTxt(L.cut) : ""; };
 function soundDetail(s) {
   const L = sndLen(s), dur = L ? '<span class="dlen">' + durTxt(L.cut) + (L.trimmed ? "<small>de " + durTxt(L.dur) + "</small>" : "") + "</span>" : "";
-  return '<div class="dwrap' + FA() + '"><div class="dh"><span style="display:flex;gap:6px"><span class="k">SOM</span></span><h2>' + E(s.name) + '</h2><span class="sub">' + E((s.folder.length ? s.folder.join(" › ") + " · " : "") + s.file) + "</span></div>" +
+  return '<div class="dwrap' + FA() + '"><div class="dh"><span class="dhx"><span class="k">SOM</span><button class="dx" data-act="sclose" title="Fechar (Esc)" aria-label="Fechar o painel do som">' + FD.svg("M6 6l12 12M18 6L6 18", 15) + '</button></span><h2>' + E(s.name) + '</h2><span class="sub">' + E((s.folder.length ? s.folder.join(" › ") + " · " : "") + s.file) + "</span></div>" +
     '<div class="snd"><div class="sndh">' + sndPlayBtn(s, "play", 13) + dur + starBtn(s) + "</div>" + sndEditor(s, 160) + "</div>" +
     '<button class="btn" data-act="insertsound">Inserir na agulha</button>' +
     '<p class="hint">Ou arraste o som da lista para a timeline. <b>Espaço</b> toca e pausa · <b>↑ ↓</b> trocam de som · <b>← →</b> andam a agulha · <b>I</b> e <b>O</b> marcam início e fim · <b>Alt + rodinha</b> dá zoom na onda.</p></div>';
@@ -710,6 +710,9 @@ document.addEventListener("click", async (e) => {
   const wv = e.target.closest("[data-wave]");
   if (wv && wv.firstChild) return; // tocar/pular na onda: pointerdown (arrastar acompanha o mouse)
   const row = e.target.closest("[data-ssel]");
+  // a caixa da onda (e a onda que ainda carrega) só toca e mexe a agulha: não abre o painel.
+  // Esbarrão também não: se o mouse andou com o botão apertado, foi arrasto, não clique.
+  if (row && !e.target.closest("button") && (e.target.closest(".tw,.wave,[data-wave]") || (CLK.moved && CLK.row === row))) return;
   if (row && !e.target.closest("button")) {
     ui.anim = false; const p = row.dataset.ssel;
     if (e.ctrlKey || e.metaKey) {
@@ -777,6 +780,7 @@ document.addEventListener("click", async (e) => {
     case "addfolder": { const f = await window.fd.pickFolder(); if (f && S.prefs.soundFolders.indexOf(f) < 0) await window.fd.set("pref", "soundFolders", S.prefs.soundFolders.concat([f])); break; }
     case "pickpresets": { const f = await window.fd.pickPresets(); if (f) { await window.fd.set("pref", "presetFile", f); const n = await window.fd.state(); toast(n.lib.error ? n.lib.error : n.lib.presets.length + " presets lidos", !!n.lib.error); } break; }
     case "autopresets": await window.fd.set("pref", "presetFile", ""); toast("Voltou a achar os presets sozinho"); break;
+    case "sclose": ui.ssel = null; ui.anim = false; render(true); break;
     case "insertsound": { if (!ui.ssel) break; toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + ui.ssel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "ppimport": { const r = await window.fd.ppImport(); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "pcord0": { const d = sndDir(); if (d && !d.bin) { savePcOrd(d, null); toast("Voltou à ordem automática: favoritos, mais usados e nome"); } break; }
@@ -1607,3 +1611,14 @@ function boxEnd(cancel) {
 document.addEventListener("pointerup", () => boxEnd(false));
 document.addEventListener("pointercancel", () => boxEnd(true));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && BOX.on) { e.stopPropagation(); boxEnd(true); } }, true);
+
+// clique x arrasto nos sons: anda mais de 5 px com o botão apertado = não é clique
+const CLK = { x: 0, y: 0, moved: false, row: null };
+document.addEventListener("pointerdown", (e) => { CLK.x = e.clientX; CLK.y = e.clientY; CLK.moved = false; CLK.row = e.target.closest ? e.target.closest("[data-ssel]") : null; }, true);
+document.addEventListener("pointermove", (e) => { if (e.buttons && !CLK.moved && Math.abs(e.clientX - CLK.x) + Math.abs(e.clientY - CLK.y) > 5) CLK.moved = true; }, true);
+document.addEventListener("dragstart", () => { CLK.moved = true; }, true);
+// Esc fecha o painel do som (quando não está digitando nem com menu ou seleção aberta)
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || typing() || ui.cm || ui.msel || ui.lsel || ui.pick || BOX.on) return;
+  if (ui.tab === "sons" && ui.ssel) { ui.ssel = null; ui.anim = false; render(true); }
+}, true); // antes dos outros: com seleção de vários aberta, o Esc só limpa a seleção

@@ -1,6 +1,8 @@
 {
   "0.1.65": [
-    "O painel da direita (preset ou som aberto) agora rola com a rodinha quando a janela é baixa, por exemplo na metade de um monitor."
+    "O painel da direita (preset ou som aberto) agora rola com a rodinha quando a janela é baixa, por exemplo na metade de um monitor.",
+    "O painel do som tem um X para fechar, e o Esc também fecha.",
+    "Clicar na caixa da onda só toca e mexe a agulha: o painel do som abre pela borda ou pelo nome. Um esbarrão com o mouse andando não abre mais."
   ],
   "0.1.64": [
     "No Shift+Espaço, passe o mouse num resultado e clique na estrela para favoritar ou tirar dos favoritos, sem aplicar nada."
