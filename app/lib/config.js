@@ -13,6 +13,7 @@ const DEFAULTS = {
     playVolume: 1,            // volume de reprodução: só o que você ouve no app (0..1), nunca muda o som no Premiere
     calmPreview: true,        // prévia sem susto: abaixa só na prévia os sons muito altos
     soundFolders: [],
+    looseSounds: [],          // sons arrastados do Explorador para pastas do ForeverDeck: só o caminho, sem cópia
     presetFile: "",           // escolhido à mão (vazio = automático)
     // aprendidos sozinhos (não aparecem na tela):
     applyMethod: "drag-ec",   // só arrastar para o Effect Controls (duplo clique abre o "Preset Properties": nunca)

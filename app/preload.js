@@ -1,5 +1,5 @@
 "use strict";
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("fd", {
   state: () => ipcRenderer.invoke("state"),
   onState: (cb) => ipcRenderer.on("state", (e, s) => cb(s)),
@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld("fd", {
   diagMake: () => ipcRenderer.invoke("diag:make"),
   reveal: (p) => ipcRenderer.invoke("reveal", p),
   reload: () => ipcRenderer.invoke("reload"),
+  // arquivos soltos do Explorador: só o caminho, para o app guardar o atalho do som
+  looseAdd: (files) => ipcRenderer.invoke("looseAdd", Array.from(files || []).map((f) => { try { return (webUtils && webUtils.getPathForFile ? webUtils.getPathForFile(f) : f.path) || ""; } catch (e) { return ""; } }).filter(Boolean)),
   drag: (file, more) => ipcRenderer.send("drag", file, more || []),
   dragPrep: (file) => ipcRenderer.send("dragprep", file),
   pghost: (what, name, x, y) => ipcRenderer.send("pghost", what, name, x, y),

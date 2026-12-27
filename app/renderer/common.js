@@ -18,18 +18,41 @@ FD.hit = (text, q) => FD.hitAt(text, q) >= 0;
 // ---------- parecidos: erro de digitação e famílias de sons ----------
 // "woosh" acha "whoosh" (uma letra de diferença) e "vento" acha "swoosh" (mesma família). Os exatos vêm sempre antes.
 FD.families = [
-  ["whoosh", "woosh", "swoosh", "swish", "swoop", "swipe", "vento", "wind", "air", "sopro", "passagem", "fly", "flyby", "zip"],
-  ["impact", "impacto", "hit", "punch", "soco", "boom", "pancada", "slam", "thud", "bang", "smash", "kick", "batida", "stomp"],
-  ["riser", "rise", "build", "buildup", "uplifter", "uplift", "subida", "tension", "tensao", "suspense"],
-  ["downer", "drop", "fall", "queda", "descida", "downlifter"],
-  ["pop", "click", "clique", "clic", "tap", "bloop", "bubble", "bolha", "plop", "tick"],
-  ["glitch", "distortion", "distorcao", "static", "estatica", "chiado", "noise", "ruido"],
-  ["transition", "transicao", "swipe", "whoosh"],
+  ["whoosh", "woosh", "swoosh", "swish", "swoop", "swipe", "vento", "wind", "air", "sopro", "passagem", "passando", "fly", "flyby", "zip"],
+  ["impact", "impacto", "hit", "punch", "soco", "boom", "pancada", "slam", "thud", "bang", "smash", "kick", "batida", "stomp", "bonk", "tapa", "slap", "crash", "fight"],
+  ["riser", "rise", "build", "buildup", "uplifter", "uplift", "subida"],
+  ["suspense", "tense", "tension", "tensao", "tenso", "terror", "horror", "doom"],
+  ["downer", "drop", "fall", "queda", "descida", "caindo", "cair", "downlifter"],
+  ["pop", "click", "clique", "clic", "tap", "bloop", "bubble", "bolha", "plop", "tick", "poof"],
+  ["glitch", "distortion", "distorcao", "static", "estatica", "chiado", "noise", "ruido", "arranhado", "scratch"],
+  ["transition", "transicao", "whoosh", "swoosh", "woosh", "swipe"],
   ["explosion", "explosao", "explode", "blast", "boom", "bomba", "kaboom"],
-  ["laugh", "risada", "risos", "rir", "haha", "kkk", "lol"],
+  ["laugh", "risada", "risos", "rir", "rindo", "haha", "kkk", "lol"],
   ["shot", "tiro", "gun", "arma", "gunshot", "disparo", "rifle", "pistol", "pistola"],
-  ["ding", "bell", "sino", "chime", "notification", "notificacao", "alert", "alerta"],
-  ["camera", "shutter", "foto", "flash", "snap"],
+  ["bell", "sino", "ding", "chime", "bong"],
+  ["notification", "notificacao", "alert", "alerta", "alarm", "alarme", "warning", "danger", "aviso"],
+  ["beep", "bip", "bleep", "censura", "censor", "peep"],
+  ["camera", "shutter", "foto", "flash"],
+  ["jump", "pulo", "pular", "spring", "sprung", "boing", "mola"],
+  ["slip", "escorregar", "escorregao", "slide", "sliding"],
+  ["eat", "eating", "bite", "comer", "comendo", "mordida", "nom"],
+  ["typing", "digitando", "teclado", "keyboard"],
+  ["walk", "walking", "running", "run", "passos", "andando", "correndo", "footstep", "footsteps"],
+  ["fail", "wrong", "errado", "erro", "error", "nope"],
+  ["correct", "certo", "acerto", "win", "checkpoint", "vitoria"],
+  ["sad", "triste", "tristeza", "depression", "depressao", "chorando", "choro", "cry", "crying"],
+  ["scream", "grito", "gritando", "ahhh", "ahh", "yell"],
+  ["death", "morte", "morrendo", "died", "dead"],
+  ["awkward", "constrangedor", "silencio", "vergonha", "grilo", "cricket"],
+  ["money", "dinheiro", "coin", "moeda", "cash"],
+  ["page", "pagina", "papel", "paper"],
+  ["snore", "ronco", "roncando", "dormir", "dormindo", "sleep", "mimir"],
+  ["duck", "pato"], ["dog", "cachorro", "lobo", "wolf"], ["cat", "gato"], ["horse", "cavalo"], ["dolphin", "golfinho"], ["monkey", "macaco"], ["bird", "passaro", "cuckoo"],
+  ["phone", "telefone", "celular", "ligacao"],
+  ["water", "agua", "splash", "splat"],
+  ["guitar", "guitarra", "violao"], ["trumpet", "trompete", "corneta", "gaita"],
+  ["shine", "sparkle", "brilho", "twinkle", "gleam", "magic", "magia"],
+  ["fart", "peido", "pum"]
 ];
 const FAM = new Map(); FD.families.forEach((f, i) => f.forEach((w) => { if (!FAM.has(w)) FAM.set(w, []); FAM.get(w).push(i); }));
 // diferença entre duas palavras (letra a mais, a menos, trocada ou duas invertidas), parando cedo
@@ -66,7 +89,7 @@ function famsOf(w) { // famílias de uma palavra, aceitando erro de digitação 
 }
 function famsOf0(w) {
   if (tol(w) === 0) return null;
-  const out = []; FAM.forEach((f, k) => { if (k.length >= 4 && near(w, k)) f.forEach((i) => { if (out.indexOf(i) < 0) out.push(i); }); });
+  const out = []; FAM.forEach((f, k) => { if (k.length >= 4 && k[0] === w[0] && near(w, k)) f.forEach((i) => { if (out.indexOf(i) < 0) out.push(i); }); });
   return out.length ? out : null;
 }
 // parecido, mas não exato: cada palavra digitada aparece com erro pequeno ou tem uma palavra da mesma família
@@ -75,10 +98,20 @@ FD.like = (text, q) => {
   const tw = wordsOf(text);
   return q.split(" ").every((w) => {
     if (tw.some((x) => x.indexOf(w) >= 0)) return true;
-    if (tol(w) && tw.some((x) => near(w, x) || (x.length > w.length && near(w, x.slice(0, w.length))))) return true;
+    if (tol(w) && tw.some((x) => near(w, x) || (w.length >= 6 && x.length > w.length && near(w, x.slice(0, w.length))))) return true;
     const f = famsOf(w); if (!f) return false;
     return tw.some((x) => { const g = FAM.get(x) || (x.length >= 5 ? famsOf(x) : null); return !!g && g.some((i) => f.indexOf(i) >= 0); });
   });
+};
+// Sequência: "KillFeed 180 -> 260" e "KillFeed 260 -> 300" são o mesmo nome com números diferentes. Ficam juntos e em ordem
+// de número; o lugar da sequência na lista é o do primeiro dela (favorito, mais usado...). A lista chega já ordenada.
+FD.seqKey = (n) => { const k = FD.sk(n).replace(/\p{N}+/gu, " ").replace(/\s+/g, " ").trim(); return k.length > 1 ? k : FD.norm(n) + "\u0001"; };
+FD.seq = (L, name, within) => {
+  const g = new Map();
+  for (const x of L) { const k = FD.seqKey(name(x)); if (g.has(k)) g.get(k).push(x); else g.set(k, [x]); }
+  const out = [];
+  g.forEach((v) => { if (v.length > 1) v.sort((a, b) => (within ? within(a, b) : 0) || FD.cmp(name(a), name(b))); for (const x of v) out.push(x); });
+  return out;
 };
 // a busca também acha pela tecla do atalho: "4" acha a tecla 4, "alt 3" ou "alt+3" acha Alt+3
 FD.keyQ = (q) => FD.norm(String(q || "")).replace(/[\s+]+/g, "");

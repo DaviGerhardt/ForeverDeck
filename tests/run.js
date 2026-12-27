@@ -45,6 +45,28 @@ t("sons: varre pastas e reaproveita a análise", () => {
   r = sounds.merge(list, cache);
   assert.deepStrictEqual(r.pending, []); assert.strictEqual(list[0].lvl, -12);
 });
+t("sons soltos do Explorador: só o caminho, com aviso se o arquivo sumir", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fd-")), sub = path.join(dir, "pack"); fs.mkdirSync(sub);
+  const a = path.join(dir, "Pop.wav"), b = path.join(sub, "Boom.mp3"), txt = path.join(dir, "leia.txt");
+  for (const f of [a, b, txt]) fs.writeFileSync(f, "x");
+  assert.deepStrictEqual(sounds.fromDrop([a, sub, txt, "relativo.wav", path.join(dir, "nao-existe.wav")], 100), [a, b]);
+  let L = sounds.loose([a, a, b, txt], [{ path: b.toUpperCase() }]);
+  assert.strictEqual(L.length, 1); assert.strictEqual(L[0].id, "s:" + a); assert.strictEqual(L[0].missing, false);
+  const cache = { [a]: { size: L[0].size, mtime: L[0].mtime, startMs: 5, durMs: 100, status: "trim", lvl: -9, av: 2 } };
+  assert.deepStrictEqual(sounds.merge(L, cache).pending, []);
+  fs.renameSync(a, path.join(dir, "outro.wav"));
+  L = sounds.loose([a], []); assert.strictEqual(L[0].missing, true);
+  const r = sounds.merge(L, cache); assert.deepStrictEqual(r.pending, []); assert.ok(r.fresh[a]); // a análise espera o arquivo voltar
+  assert.ok(fs.existsSync(path.join(dir, "outro.wav")) && fs.existsSync(b)); // nada foi mexido
+});
+t("busca: nomes com números ficam em sequência", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "app", "renderer", "common.js"), "utf8");
+  const FD = new Function(src.slice(0, src.indexOf("FD.play = {")) + ";return FD;")();
+  const seq = (L) => FD.seq(L, (x) => x);
+  assert.deepStrictEqual(seq(["KillFeed 260 -> 300", "Zoom", "KillFeed 180 -> 260"]), ["KillFeed 180 -> 260", "KillFeed 260 -> 300", "Zoom"]);
+  assert.deepStrictEqual(seq(["Pop 10", "Pop 2", "Pop", "Whoosh 1"]), ["Pop", "Pop 2", "Pop 10", "Whoosh 1"]);
+  assert.deepStrictEqual(seq(["120", "80"]), ["120", "80"]); // só número: não é sequência
+});
 t("preset de áudio: o Premiere guarda 3 versões (mono/estéreo/5.1) e mostra 1", () => {
   const comp = (id, ch, nm) => '\n\t<AudioFilterComponent ObjectID="' + id + '" ClassID="x" Version="4">\n\t\t<AudioComponent Version="3"><ChannelType>' + ch + '</ChannelType><Component Version="7"><DisplayName>' + nm + '</DisplayName><Params Version="1"></Params></Component></AudioComponent>\n\t</AudioFilterComponent>';
   const fp = (id, c, mn) => '\n\t<FilterPreset ObjectID="' + id + '" ClassID="x" Version="3">\n\t\t<FilterMatchName>' + mn + '</FilterMatchName><Component ObjectRef="' + c + '"/>\n\t</FilterPreset>';

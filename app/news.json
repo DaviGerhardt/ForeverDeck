@@ -1,4 +1,10 @@
 {
+  "0.1.66": [
+    "Recentes: a aba Sons ganhou uma pasta com os últimos 20 sons que você usou no Premiere.",
+    "Presets e sons com o mesmo nome e números diferentes ficam juntos e em ordem, na lista e na busca: \"180 a 220\" vem antes de \"280 a 320\".",
+    "Arraste sons, ou uma pasta inteira, do Explorador do Windows para uma pasta do ForeverDeck. O arquivo continua onde está.",
+    "A busca de sons conhece muito mais nomes parecidos, em português e inglês."
+  ],
   "0.1.65": [
     "O painel da direita (preset ou som aberto) agora rola com a rodinha quando a janela é baixa, por exemplo na metade de um monitor.",
     "O painel do som tem um X para fechar, e o Esc também fecha.",

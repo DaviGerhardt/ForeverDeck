@@ -36,6 +36,12 @@ function navHtml() {
 }
 
 // ---------- biblioteca ----------
+// mesmo nome com números diferentes fica junto, na ordem dos números; com número digitado, o que bate melhor vem antes
+function seqRows(L, kh, q) {
+  const near = (x) => { const i = FD.hitAt(x.name, q); return i < 0 ? 2e6 : i >= 1e6 ? 1e6 : 0; };
+  const byNum = /\d/.test(q) ? (a, b) => near(a) - near(b) : null;
+  return L.filter(kh).concat(FD.seq(L.filter((x) => !kh(x)), (x) => x.name, byNum));
+}
 function libRows() {
   const q = FD.skQ(ui.q);
   const fxOnly = ui.chip === "efeito" || ui.chip === "transicao";
@@ -52,6 +58,7 @@ function libRows() {
   if (ui.chip === "key") L = L.filter((p) => keyOf(p.id));
   const fav = (p) => (S.favorites[p.id] != null ? 1 : 0), use = (p) => (S.uses[p.id] ? S.uses[p.id].n : 0);
   L.sort((a, b) => kh(b) - kh(a) || fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
+  L = seqRows(L, kh, q);
   // efeitos e transições: no filtro deles, nos favoritos, nos com atalho e, em "Todos", quando você busca
   let F = (S.effects || []).filter((e) => !S.hidden[e.id]);
   if (inF) {
@@ -67,6 +74,7 @@ function libRows() {
   else if (ui.chip !== "all" || !q) F = [];
   if (q) F = F.filter((e) => kh(e) || FD.hit(e.name, q));
   F.sort((a, b) => kh(b) - kh(a) || fav(b) - fav(a) || use(b) - use(a) || FD.cmp(a.name, b.name));
+  F = seqRows(F, kh, q);
   L.fx = F;
   return L;
 }
@@ -276,6 +284,7 @@ function savePcOrd(d, paths) {
 function sndDir() {
   const roots = S.prefs.soundFolders;
   let d = ui.sdir;
+  if (d && d.recent) return recentSounds().length ? d : null;
   if (d && d.bin) return binById(d.bin) ? d : null;
   if (d && !roots.includes(d.root)) d = null;
   if (!d && roots.length === 1) d = { root: roots[0], parts: [] };
@@ -286,7 +295,19 @@ const baseName = (f) => String(f).split(/[\\/]/).filter(Boolean).pop() || f;
 function sndTrim(s) { return FD.trimOf(s, S.soundMeta[s.path], S.prefs); }
 const isFav = (s) => S.favorites[s.id] != null;
 // favoritos primeiro, depois os mais usados, depois em ordem de nome
-function sndSort(L) { const u = (s) => (S.uses[s.id] && S.uses[s.id].n) || 0; return L.slice().sort((a, b) => (isFav(b) - isFav(a)) || (u(b) - u(a)) || FD.cmp(a.name, b.name)); }
+// (sons com o mesmo nome e números diferentes ficam juntos, na ordem dos números)
+function sndSort(L, q) { const u = (s) => (S.uses[s.id] && S.uses[s.id].n) || 0; return seqRows(L.slice().sort((a, b) => (isFav(b) - isFav(a)) || (u(b) - u(a)) || FD.cmp(a.name, b.name)), () => 0, q || ""); }
+// Recentes: os últimos sons usados no Premiere (inserir ou arrastar), do mais novo para o mais antigo
+const RECENT_MAX = 20;
+function recentSounds() {
+  const at = (s) => (S.uses[s.id] && S.uses[s.id].last) || 0;
+  return S.sounds.filter((s) => at(s) > 0 && !s.missing).sort((a, b) => at(b) - at(a)).slice(0, RECENT_MAX);
+}
+const CLOCK = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5V12l3 2";
+function recentTile() {
+  const n = recentSounds().length; if (!n) return "";
+  return '<button class="bin recent' + (ui.anim ? " in" : "") + '" data-sdir="{&quot;recent&quot;:1}" title="Os últimos ' + RECENT_MAX + ' sons que você usou no Premiere"><span class="bico">' + FD.svg(CLOCK, 20) + "</span><span><b>Recentes</b><small>" + n + (n === 1 ? " som" : " sons") + "</small></span></button>";
+}
 function starBtn(s) { const f = isFav(s); return '<button class="star' + (f ? " on" : "") + '" data-fav="' + E(s.id) + '" aria-label="' + (f ? "Tirar dos favoritos" : "Favoritar") + '" title="' + (f ? "Tirar dos favoritos" : "Favoritar: fica no topo") + '">' + FD.svg(FD.icon.star, 15) + "</button>"; }
 function sndPlayBtn(s, cls, size) { const t = sndTrim(s); return '<button class="' + cls + '" data-play="' + E(s.path) + '" data-start="' + t.start + '" data-end="' + t.end + '" data-db="' + sndDb(s) + '" aria-label="Tocar ou pausar (Espaço)">' + FD.playIcon(size) + "</button>"; }
 // curva do fade (sobe rápido e assenta suave, como o ouvido percebe); o fade out é o espelho
@@ -303,6 +324,7 @@ function zoomUi(z, o) {
     '<span class="zbar on" title="Arraste para andar · puxe as pontas para dar zoom"><i style="left:' + (o * 100).toFixed(2) + "%;width:" + (100 / z).toFixed(2) + '%"><b class="ze l"></b><b class="ze r"></b></i><u class="zn"></u></span>';
 }
 function sndWave(s, n, edit) {
+  if (s.missing) return '<div class="wave"></div>';
   const t = sndTrim(s), man = edit && t.mode === "manual" && s.durMs > 0, a = man ? 0 : t.start, b = man ? 0 : t.end, cls = s.status === "check" && t.mode === "auto" ? "r" : "";
   const Z = edit ? zoomOf(s.path) : { z: 1, o: 0 }, nn = Z.z > 1 ? zoomN(n, Z.z) : n;
   // a onda com mais detalhe ainda não está pronta: mostra a normal até ela ficar pronta (sem piscar)
@@ -324,6 +346,7 @@ function sndTrimText(s) {
 }
 function fadeTxt(fi, fo) { return fi && fo ? "fade in e fade out" : fi ? "fade in" : fo ? "fade out" : ""; }
 function sndTrimBase(s) {
+  if (s.missing) return "O arquivo não está mais no lugar. Se você moveu ou renomeou, arraste ele para a pasta de novo.";
   const t = sndTrim(s), sec = (ms) => (ms / 1000).toFixed(2).replace(".", ",") + " s";
   if (t.mode === "off") return "Toca do começo ao fim, sem cortar nada";
   if (t.mode === "manual") return "Começa em " + sec(t.start) + " · termina " + (t.end ? "em " + sec(t.end) : "no fim");
@@ -345,11 +368,12 @@ function sndVol(s) {
 function sndEditor(s, n) {
   return '<div class="sec2"><span class="lbl">Início e fim</span>' + sndModes(s) + "</div>" + sndWave(s, n, true) + '<span class="trim">' + E(sndTrimText(s)) + "</span>" + sndVol(s);
 }
+const MISS = '<span class="miss" title="O arquivo foi movido, renomeado ou apagado no Windows. Arraste ele de novo para a pasta.">Arquivo fora do lugar</span>';
 function sndRow(s, i) {
   const on = ui.ssel === s.path, t = sndTrim(s), own = S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null;
   return '<div class="srow' + (ui.anim && i < 24 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 24) * 18 + 'ms">' +
     sndPlayBtn(s, "pl", 14) +
-    '<span class="nm"><b>' + E(s.name) + "</b><small>" + E((ui.sq || ui.sfilter ? (s.folder.join(" › ") || baseName(s.root)) + " · " : "") + (s.durMs ? sndLenTxt(s) : s.file)) + "</small></span>" +
+    '<span class="nm"><b>' + E(s.name) + "</b><small>" + E((ui.sq || ui.sfilter ? (s.folder.join(" › ") || baseName(s.root)) + " · " : "") + (s.missing ? "" : s.durMs ? sndLenTxt(s) : s.file)) + (s.missing ? MISS : "") + "</small></span>" +
     sndWave(s, 96, false) + starBtn(s) +
     '<button class="vpill' + (own ? " own" : "") + '" data-vpill="' + E(s.path) + '" title="Volume · role a roda do mouse para ajustar">' + FD.db(sndDb(s)) + "</button></div>" +
     (on ? sndInline(s) : "");
@@ -373,7 +397,7 @@ function sndTile(s, i) {
   const on = ui.ssel === s.path, fav = isFav(s), big = sZoom() > 200;
   return '<div class="tile' + (ui.anim && i < 40 ? " in" : "") + (on ? " on" : "") + (ui.msel && ui.msel.has(s.path) ? " ms" : "") + '" data-ssel="' + E(s.path) + '" draggable="true" data-dragfile="' + E(s.path) + '" style="animation-delay:' + Math.min(i, 40) * 14 + 'ms">' +
     '<div class="tw">' + sndWave(s, big ? 90 : 56, false) + sndPlayBtn(s, "pl tpl", 12) + (fav ? '<span class="tfav">' + FD.svg(FD.icon.star, 11) + "</span>" : "") + "</div>" +
-    '<span class="tn"><b title="' + E(s.name) + '">' + E(s.name) + "</b><small>" + (s.durMs ? sndLenTxt(s) : "") + "</small></span></div>";
+    '<span class="tn"><b title="' + E(s.name) + '">' + E(s.name) + "</b><small>" + (s.missing ? MISS : s.durMs ? sndLenTxt(s) : "") + "</small></span></div>";
 }
 // controles do som dentro da lista (aparecem quando a janela está estreita e o painel da direita some)
 function sndInline(s) {
@@ -390,22 +414,27 @@ function viewSons() {
   for (const s of S.sounds) { const m = FD.trimMode(S.soundMeta[s.path]); if (m === "manual") st.trim++; else if (m === "off") st.clean++; else st[s.status === "trim" ? "trim" : s.status === "check" || s.status === "error" ? "check" : s.status === "clean" ? "clean" : "wait"]++; }
   const roots = S.prefs.soundFolders, d = sndDir(), q = FD.skQ(ui.sq || "");
   let body = "", crumbs = "";
-  if (!roots.length) body = '<div class="empty">Escolha a pasta onde ficam seus efeitos sonoros. As subpastas viram pastas aqui, como os bins do Premiere.</div>';
+  const any = roots.length || sbins().length || ui.binNew; // sem pasta de sons, as pastas do ForeverDeck (com sons do Explorador) também valem
+  if (!any) body = '<div class="empty">Escolha a pasta onde ficam seus efeitos sonoros. As subpastas viram pastas aqui, como os bins do Premiere.<br>Ou arraste sons do Explorador do Windows para cá.</div>';
   else if (ui.sfilter) {
     const L = sndSort(S.sounds.filter((s) => FD.trimMode(S.soundMeta[s.path]) === "auto" && (s.status === "check" || s.status === "error")));
     body = L.length ? sndList(L) : '<div class="empty">Nada para conferir.</div>';
     crumbs = '<span class="crumb on">Para conferir</span>';
   } else if (q) {
-    const L = sndSort(S.sounds.filter((s) => FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q) || FD.hit(s.file || "", q)));
+    const L = sndSort(S.sounds.filter((s) => FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q) || FD.hit(s.file || "", q)), q);
     // parecidos: erro de digitação ("woosh" → "whoosh") e mesma família ("vento" → "swoosh"), sempre depois dos exatos
     const have = new Set(L.map((s) => s.path)), L2 = L.length >= 300 ? [] : sndSort(S.sounds.filter((s) => !have.has(s.path) && (FD.like(s.name, q) || FD.like(s.folder.join(" "), q)))).slice(0, 300 - L.length);
     body = L.length || L2.length ? (L.length ? sndList(L.slice(0, 300)) : "") + (L2.length ? '<div class="simh"><b>Parecidos</b><small>' + L2.length + (L2.length === 1 ? " som com nome parecido" : " sons com nome parecido") + "</small></div>" + sndList(L2) : "")
       : '<div class="empty">Nenhum som com “' + E(ui.sq) + "”.</div>";
     crumbs = '<span class="crumb on">' + L.length + " resultado" + (L.length === 1 ? "" : "s") + "</span>";
+  } else if (d && d.recent) {
+    body = sndList(recentSounds());
+    const home = roots.length === 1 ? [JSON.stringify({ root: roots[0], parts: [] }), baseName(roots[0])] : ['{"top":1}', "Sons"];
+    crumbs = '<button class="crumb" data-sdir="' + E(home[0]) + '">' + E(home[1]) + '</button><span class="sepr">›</span><span class="crumb on mine">' + FD.svg(CLOCK, 13) + "Recentes</span>";
   } else if (d && d.bin) {
     // dentro de uma pasta do ForeverDeck
     const b = binById(d.bin), files = binSounds(b);
-    body = files.length ? sndList(files) : '<div class="empty">Pasta vazia. Arraste sons para cá, ou clique com o botão direito num som › Colocar na pasta.</div>';
+    body = files.length ? sndList(files) : '<div class="empty">Pasta vazia. Arraste sons para cá (daqui ou do Explorador do Windows), ou clique com o botão direito num som › Colocar na pasta.</div>';
     const parts = [];
     if (roots.length > 1 || !roots.length) parts.push(['{"top":1}', "Sons"]);
     else parts.push([JSON.stringify({ root: roots[0], parts: [] }), baseName(roots[0])]);
@@ -429,7 +458,7 @@ function viewSons() {
       "<span><b>" + E(b.name) + "</b><small>" + b.n + (b.n === 1 ? " som" : " sons") + "</small></span></button>").join("");
     // as pastas do ForeverDeck ficam no começo (só no primeiro nível), com cor própria; "+ Nova pasta" no fim
     const top = !d || !d.parts.length;
-    const mine = top ? sbins().map((b, i) => binTile(b, i)).join("") : "";
+    const mine = top ? recentTile() + sbins().map((b, i) => binTile(b, i)).join("") : "";
     const add = !top ? "" : ui.binNew ? '<div class="bin mine new"><span class="bico">' + FD.svg(FD.icon.binMine, 20) + '</span><input id="binin" maxlength="40" placeholder="Nome da pasta" aria-label="Nome da pasta nova"></div>'
       : '<button class="bin add" data-act="binnew" title="Pasta do ForeverDeck: junta sons de qualquer lugar, sem mexer nos arquivos">' + FD.svg("M12 5v14M5 12h14", 18) + "<span><b>Nova pasta</b><small>do ForeverDeck</small></span></button>";
     const allTiles = mine + tiles + add;
@@ -444,11 +473,11 @@ function viewSons() {
   }
   // a pasta do PC fica ao lado do título, sem X (parar de usar só pelo botão direito, com 2 cliques)
   const src = !roots.length ? '<button class="btn" data-act="addfolder">Escolher a pasta de sons</button>' :
-    '<div class="srcs">' + roots.map((f, i) => '<button class="src' + (d && !d.bin && d.root === f ? " on" : "") + '" data-sroot="' + i + '" title="Pasta do PC: ' + E(f) + ' · botão direito para mais opções">' + FD.svg(PCFOLD, 15) + "<b>" + E(baseName(f)) + "</b><small>pasta do PC</small></button>").join("") +
+    '<div class="srcs">' + roots.map((f, i) => '<button class="src' + (d && !d.bin && !d.recent && d.root === f ? " on" : "") + '" data-sroot="' + i + '" title="Pasta do PC: ' + E(f) + ' · botão direito para mais opções">' + FD.svg(PCFOLD, 15) + "<b>" + E(baseName(f)) + "</b><small>pasta do PC</small></button>").join("") +
     '<button class="srcadd" data-act="addfolder" title="Adicionar outra pasta do PC" aria-label="Adicionar outra pasta do PC">' + FD.svg("M12 5v14M5 12h14", 14) + "</button></div>";
   return '<div class="pane sons' + FA() + '"><div class="title"><h1>Sons</h1>' + src + '<span class="grow"></span>' + playVolBox() + "</div>" +
     (S.sounds.length || S.importing ? '<div class="sstat">' + (S.importing ? '<span class="imp">Importando no Premiere… ' + S.importing.done + "/" + S.importing.total + "</span>" : "") + '<span>' + S.sounds.length + " sons</span><span>" + st.trim + " com silêncio cortado</span>" + (st.check ? '<button class="sfil' + (ui.sfilter ? " on" : "") + '" data-sfilter="1">' + (ui.sfilter ? "Mostrar todos" : st.check + " para conferir") + "</button>" : "") + (st.wait ? "<span>" + st.wait + " analisando…</span>" : "") + "</div>" : "") +
-    (roots.length ? '<div class="sbar"><nav class="crumbs" aria-label="Pasta atual">' + crumbs + '</nav>' + viewSeg() + '<label class="search mini-s">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 15) + '<input id="sq" placeholder="Buscar som…" value="' + E(ui.sq || "") + '" aria-label="Buscar som"></label></div>' : "") +
+    (any ? '<div class="sbar"><nav class="crumbs" aria-label="Pasta atual">' + crumbs + '</nav>' + viewSeg() + '<label class="search mini-s">' + FD.svg("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5", 15) + '<input id="sq" placeholder="Buscar som…" value="' + E(ui.sq || "") + '" aria-label="Buscar som"></label></div>' : "") +
     '<div class="scroll slist' + (ui.slide ? " slide-" + ui.slide : "") + '">' + body + "</div></div>";
 }
 
@@ -579,7 +608,7 @@ function pickBox() {
   if (!ui.pick) return "";
   const q = FD.skQ(ui.pick.q || "");
   const inPreset = new Set(((S.items[ui.pick.sel] || {}).sounds || []).map((x) => x.path));
-  let L = sndSort(S.sounds.filter((s) => !S.hidden[s.id] && (!q || FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q) || FD.like(s.name, q))));
+  let L = sndSort(S.sounds.filter((s) => !S.hidden[s.id] && !s.missing && (!q || FD.hit(s.name, q) || FD.hit(s.folder.join(" "), q) || FD.like(s.name, q))));
   const total = L.length; L = L.slice(0, 150);
   const rows = L.map((s, i) => {
     const t = FD.trimOf(s, S.soundMeta[s.path], S.prefs), db = (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb;
@@ -758,7 +787,7 @@ document.addEventListener("click", async (e) => {
   if (d.attach) { await attachSounds([d.attach]); return; }
   if (d.notrim) { const s = soundByPath(d.notrim); await window.fd.set("soundMeta", d.notrim, { noTrim: !s.noTrim }); return; }
   if (d.sroot != null) { const r = S.prefs.soundFolders[+d.sroot]; if (r) { ui.sdir = { root: r, parts: [] }; ui.sq = ""; ui.sfilter = false; ui.msel = null; ui.anim = true; render(); } return; }
-  if (d.sdir) { const g = JSON.parse(d.sdir), old = sndDir(); const depth = (x) => (x ? (x.bin ? 1 : x.parts.length + 1) : 0); ui.msel = null; ui.binNew = false; ui.binRen = null;
+  if (d.sdir) { const g = JSON.parse(d.sdir), old = sndDir(); const depth = (x) => (x ? (x.bin || x.recent ? 1 : x.parts.length + 1) : 0); ui.msel = null; ui.binNew = false; ui.binRen = null;
     ui.slide = depth(g.top ? null : g) >= depth(old) ? "in" : "out"; ui.sdir = g.top ? null : g; ui.sq = ""; ui.anim = true; render(); ui.slide = null; return; }
   if (d.capture) { ui.capture = ui.capture === d.capture ? null : d.capture; render(true); return; }
   if (d.unkey) { await window.fd.set("key", d.unkey, null); toast("Tecla tirada de " + nameOf(d.unkey)); return; }
@@ -783,7 +812,7 @@ document.addEventListener("click", async (e) => {
     case "sclose": ui.ssel = null; ui.anim = false; render(true); break;
     case "insertsound": { if (!ui.ssel) break; toast("Inserindo no Premiere…"); const r = await window.fd.run("s:" + ui.ssel, {}); toast(r.ok ? r.msg : r.error, !r.ok); break; }
     case "ppimport": { const r = await window.fd.ppImport(); toast(r.ok ? r.msg : r.error, !r.ok); break; }
-    case "pcord0": { const d = sndDir(); if (d && !d.bin) { savePcOrd(d, null); toast("Voltou à ordem automática: favoritos, mais usados e nome"); } break; }
+    case "pcord0": { const d = sndDir(); if (d && !d.bin && !d.recent) { savePcOrd(d, null); toast("Voltou à ordem automática: favoritos, mais usados e nome"); } break; }
     case "loop": { const v = !S.prefs.loopPreview; S.prefs.loopPreview = v; FD.loop = v; render(true); window.fd.set("pref", "loopPreview", v); toast(v ? "Repetir o trecho: ligado" : "Repetir o trecho: desligado"); break; }
     case "pbkopen": { const r = await window.fd.presetBackupDir(); if (!r || !r.ok) toast((r && r.error) || "Ainda não há cópia.", true); break; }
     case "ppno": await window.fd.ppNo(); toast("Tudo bem. As teclas ficam em branco para você escolher."); break;
@@ -1385,7 +1414,7 @@ document.addEventListener("drop", (e) => {
 // dentro de uma pasta do ForeverDeck: soltar o som em cima de outro muda a ordem (linha azul mostra onde entra)
 // sobre as linhas, mas fora de uma pasta do ForeverDeck: avisa que ali a ordem é por nome
 function sndIns(e) {
-  const d = ui.drag && ui.tab === "sons" && !(ui.sq || "").trim() && !ui.sfilter ? sndDir() : null; if (!d) return null;
+  const d = ui.drag && ui.tab === "sons" && !(ui.sq || "").trim() && !ui.sfilter ? sndDir() : null; if (!d || d.recent) return null;
   insMeasure("#main .srow,#main .tile");
   const x = insPick(e.clientX, e.clientY); if (!x) return null;
   if (ui.drag.paths.indexOf(x.el.dataset.ssel) >= 0) return null;
@@ -1417,7 +1446,7 @@ document.addEventListener("mousemove", (e) => { if (ui.drag && e.buttons === 0 &
 window.addEventListener("focus", () => { if (ui.drag) { ui.drag = null; insEnd(); renderDock(); } });
 function renderDock() {
   let el = $("dock");
-  const show = (ui.drag && ui.tab === "sons") || (ui.pdrag && ui.tab === "lib");
+  const show = ((ui.drag || ui.xdrag) && ui.tab === "sons") || (ui.pdrag && ui.tab === "lib");
   if (!show) { if (el) el.classList.remove("show"); return; }
   if (!el) { el = document.createElement("div"); el.id = "dock"; document.body.appendChild(el); }
   if (ui.pdrag) {
@@ -1426,8 +1455,8 @@ function renderDock() {
       '<span class="dchip add" data-dockpbin="+">' + FD.svg("M12 5v14M5 12h14", 14) + "Nova pasta</span>";
     void el.offsetWidth; el.classList.add("show"); return;
   }
-  const n = ui.drag.paths.length;
-  el.innerHTML = '<span class="dk">' + (n > 1 ? n + " sons · " : "") + "Soltar numa pasta do ForeverDeck</span>" +
+  const n = ui.drag ? ui.drag.paths.length : 0;
+  el.innerHTML = '<span class="dk">' + (n > 1 ? n + " sons · " : "") + (ui.drag ? "Soltar numa pasta do ForeverDeck" : "Solte numa pasta: o arquivo continua onde está") + "</span>" +
     sbins().map((b) => '<span class="dchip" data-dockbin="' + E(b.id) + '">' + FD.svg(FD.icon.binMine, 14) + E(b.name) + "</span>").join("") +
     '<span class="dchip add" data-dockbin="+">' + FD.svg("M12 5v14M5 12h14", 14) + "Nova pasta</span>";
   void el.offsetWidth; el.classList.add("show");
@@ -1622,3 +1651,36 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented || typing() || ui.cm || ui.msel || ui.lsel || ui.pick || BOX.on) return;
   if (ui.tab === "sons" && ui.ssel) { ui.ssel = null; ui.anim = false; render(true); }
 }, true); // antes dos outros: com seleção de vários aberta, o Esc só limpa a seleção
+
+// ---------- arrastar do Explorador do Windows para uma pasta do ForeverDeck ----------
+// O app guarda só o caminho do som: nada é copiado, movido nem renomeado.
+const xFiles = (e) => !ui.drag && !ui.pdrag && e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf("Files") >= 0;
+function xTarget(e) { // pasta embaixo do mouse; dentro de uma pasta do ForeverDeck, a área toda vale
+  const t = e.target.closest && e.target.closest("[data-sbin],[data-dockbin]");
+  if (t) return { id: t.dataset.sbin || t.dataset.dockbin, el: t };
+  const d = sndDir(), el = document.querySelector("#main .slist");
+  if (d && d.bin && !(ui.sq || "").trim() && e.target.closest && e.target.closest("#main")) return { id: d.bin, el };
+  if (!sbins().length && e.target.closest && e.target.closest("#main")) return { id: "+", el }; // ainda sem pastas: cria a primeira
+  return null;
+}
+function xMark(el) { document.querySelectorAll(".drop,.xdrop").forEach((x) => { if (x !== el) x.classList.remove("drop", "xdrop"); }); if (el) el.classList.add(el.classList.contains("slist") ? "xdrop" : "drop"); }
+function xEnd() { if (!ui.xdrag) return; ui.xdrag = false; xMark(null); renderDock(); }
+document.addEventListener("dragover", (e) => {
+  if (!xFiles(e)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (ui.tab !== "sons" || ui.ob) { e.dataTransfer.dropEffect = "none"; return; }
+  if (!ui.xdrag) { ui.xdrag = true; renderDock(); }
+  const t = xTarget(e); xMark(t && t.el); e.dataTransfer.dropEffect = t ? "link" : "none";
+  if (t && !/link/i.test(e.dataTransfer.effectAllowed || "all")) e.dataTransfer.dropEffect = "copy";
+}, true);
+document.addEventListener("dragleave", (e) => { if (ui.xdrag && !e.relatedTarget) xEnd(); }, true);
+document.addEventListener("drop", async (e) => {
+  if (!xFiles(e)) return;
+  e.preventDefault(); e.stopPropagation();
+  const t = ui.tab === "sons" && !ui.ob ? xTarget(e) : null, files = Array.from(e.dataTransfer.files || []); xEnd();
+  if (!t || !files.length) return;
+  const r = await window.fd.looseAdd(files), paths = (r && r.paths) || [];
+  if (!paths.length) { toast("Aí não tem nenhum som que eu consiga usar (mp3, wav, ogg, m4a, flac, aif).", true); return; }
+  if (t.id === "+") { ui.binNew = true; ui.binNewPaths = paths; ui.sdir = null; ui.sq = ""; ui.sfilter = false; render(true); requestAnimationFrame(() => { const i = $("binin"); if (i) i.focus(); }); return; }
+  putInBin(t.id, paths);
+}, true);

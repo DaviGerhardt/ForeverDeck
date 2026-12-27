@@ -156,12 +156,21 @@ function loadPresets(force) {
 }
 function loadSounds() {
   sfx = sounds.scan(C.prefs.soundFolders);
+  // sons soltos do Explorador: valem enquanto estiverem em alguma pasta do ForeverDeck
+  const inBins = new Set(); for (const b of C.sbins || []) for (const p of b.paths) inBins.add(p);
+  sfx = sfx.concat(sounds.loose((C.prefs.looseSounds || []).filter((p) => inBins.has(p)), sfx));
   const { fresh, pending } = sounds.merge(sfx, C.analysis);
   C.analysis = fresh;
-  for (const s of sfx) { const a = C.analysis[s.path]; if (a) Object.assign(s, a); }
+  for (const s of sfx) { const a = C.analysis[s.path]; if (a) { const { size, mtime, ...r } = a; Object.assign(s, r); } }
   config.save();
   if (pending.length) analyze(pending);
   watchSounds();
+}
+// ao voltar para o app: um som solto sumiu ou voltou para o lugar? Atualiza o aviso
+async function checkLoose() {
+  const L = sfx.filter((s) => s.loose); if (!L.length) return;
+  const r = await Promise.all(L.map((s) => fs.promises.stat(s.path).then((x) => !x.isFile(), () => true)));
+  if (L.some((s, i) => !!s.missing !== r[i])) { loadSounds(); push(); }
 }
 // Som novo (ou apagado/renomeado) nas pastas de sons aparece sozinho em alguns segundos; só o novo é analisado.
 let soundWatch = { key: "", list: [], timer: null };
@@ -197,6 +206,20 @@ function nextBatch() {
 }
 function knownSound(f) { return sfx.some((s) => s.path === f) || Object.values(C.items).some((it) => (it.sounds || []).some((s) => s.path === f)); }
 ipcMain.handle("fs:read", (e, f) => { if (!knownSound(f)) throw new Error("arquivo fora das pastas de sons"); return fs.readFileSync(f); });
+// Solto do Explorador: guarda só o caminho de cada som (nada é copiado nem movido) e devolve os caminhos para a pasta
+ipcMain.handle("looseAdd", (e, paths) => {
+  if (!Array.isArray(paths)) return { paths: [] };
+  const found = sounds.fromDrop(paths.slice(0, 2000), 2000), known = new Map(sfx.map((s) => [s.path.toLowerCase(), s.path]));
+  const L = C.prefs.looseSounds = Array.isArray(C.prefs.looseSounds) ? C.prefs.looseSounds : [];
+  const old = new Map(L.map((p) => [p.toLowerCase(), p])), out = [];
+  for (const f of found) {
+    const k = f.toLowerCase(), have = known.get(k) || old.get(k);
+    if (!have) { L.push(f); old.set(k, f); }
+    out.push(have || f);
+  }
+  config.save();
+  return { paths: out };
+});
 ipcMain.on("analyzed", (e, results) => {
   for (const f of Object.keys(results)) {
     let st; try { st = fs.statSync(f); } catch (x) { continue; }
@@ -219,7 +242,7 @@ function state() {
     news: newsFor(),
     version: app.getVersion(), premiere: bridge.connected, premiereInfo: bridge.info, helper: helper.available,
     lib: { presets: lib.presets, folders: lib.folders, file: lib.file, version: lib.version, how: lib.how, error: lib.error },
-    sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, lvl: s.lvl, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
+    sounds: sfx.map((s) => ({ id: s.id, path: s.path, name: s.name, file: s.file, folder: s.folder, root: s.root, startMs: s.startMs, durMs: s.durMs, status: s.status, lvl: s.lvl, loose: !!s.loose, missing: !!s.missing, noTrim: !!(C.soundMeta[s.path] && C.soundMeta[s.path].noTrim) })),
     effects: effectList(),
     prefs: C.prefs, favorites: C.favorites, hidden: C.hidden, uses: C.uses, learned: C.learned, slots: C.slots, keys: C.keys, items: C.items, soundMeta: C.soundMeta, sbins: C.sbins, pbins: C.pbins, ppRunning, pmKeys,
     startWithWindows: app.getLoginItemSettings().openAtLogin, log: lastLog, backup: bkState(), update: updater.state, importing, presetPilot: fs.existsSync(PP_FILE), ppImported: C.ppImported || 0, ppAsk: !C.ppImported && !C.ppDeclined && lib.presets.length > 0 && fs.existsSync(PP_FILE)
@@ -335,6 +358,7 @@ async function run(id, opts) {
       if (!opts.at) await bridge.call("fd_restoreSel", []).catch(() => {});
     } else if (id.startsWith("s:")) {
       const file = id.slice(2), sa = soundArgs(file);
+      if (!fs.existsSync(file)) throw new Error("O arquivo desse som não está mais no lugar. Se você moveu ou renomeou, arraste ele para a pasta de novo.");
       const pos = await bridge.call("fd_playhead", []);
       const r = await bridge.call("fd_sound", [file, pos && pos.ok ? pos.t : -1, sa.start, sa.dur, String(C.prefs.audioTrack), sa.db, sa.end, sa.fi, sa.fo]);
       if (!r || !r.ok) throw new Error((r && r.err) || "Não consegui inserir o som.");
@@ -465,7 +489,13 @@ ipcMain.handle("set", (e, what, a, b) => {
     }
     case "item": C.items[a] = Object.assign(C.items[a] || {}, b); break;
     case "soundMeta": C.soundMeta[a] = Object.assign(C.soundMeta[a] || {}, b); break;
-    case "sbins": { const v = cleanBins(a); if (!v) return false; C.sbins = v; break; }
+    case "sbins": {
+      const v = cleanBins(a); if (!v) return false; C.sbins = v;
+      // um som solto entrou ou saiu da última pasta dele: refaz a lista
+      const on = new Set(); for (const x of v) for (const p of x.paths) on.add(p);
+      if (sfx.some((s) => s.loose && !on.has(s.path)) || (C.prefs.looseSounds || []).some((p) => on.has(p) && !sfx.some((s) => s.path === p))) loadSounds();
+      break;
+    }
     case "pbins": { const v = cleanPbins(a); if (!v) return false; C.pbins = v; break; }
     case "pref":
       C.prefs[a] = b;
@@ -552,7 +582,7 @@ ipcMain.handle("importFolder", async (e, target) => {
   const groups = new Map();
   if (t.bin) {
     const b = (C.sbins || []).find((x) => x.id === t.bin); if (!b) return { ok: false, error: "Essa pasta não existe mais." };
-    const files = b.paths.filter((p) => sfx.some((s) => s.path === p));
+    const files = b.paths.filter((p) => sfx.some((s) => s.path === p && !s.missing));
     if (files.length) groups.set("", { bins: [b.name], files });
   } else {
     const root = t.root && folders.includes(t.root) ? t.root : folders.length === 1 ? folders[0] : null;
@@ -611,6 +641,7 @@ async function importFile(file) {
   const np = cleanPbins(d.pbins);
   if (np) C.pbins = merge ? (C.pbins || []).concat(np.filter((b) => !(C.pbins || []).some((x) => x.id === b.id))) : np;
   const prefs = obj(d.prefs); for (const k of LOCAL_PREFS) delete prefs[k];
+  if (Array.isArray(prefs.looseSounds)) prefs.looseSounds = (merge ? C.prefs.looseSounds || [] : []).concat(prefs.looseSounds).filter((f, i, a) => typeof f === "string" && a.indexOf(f) === i);
   for (const k of Object.keys(prefs)) if (k in Config.DEFAULTS.prefs && k !== "startWithWindows") C.prefs[k] = prefs[k];
   if (Array.isArray(prefs.soundFolders)) C.prefs.soundFolders = (merge ? C.prefs.soundFolders.concat(prefs.soundFolders) : prefs.soundFolders).filter((f, i, a) => a.indexOf(f) === i && fs.existsSync(f));
   config.save(true); loadSounds(); push(); armKeys();
@@ -725,9 +756,9 @@ ipcMain.on("dragprep", (e, file) => {
   dragSnap.set(file, { at: Date.now(), p: bridge.call("fd_clipsOf", [file]).then((r) => (r && r.ok ? { ids: r.ids, items: r.items } : null)).catch(() => null) });
 });
 ipcMain.on("drag", (e, file, more) => {
-  if (!sfx.some((s) => s.path === file)) return;
+  if (!sfx.some((s) => s.path === file) || !fs.existsSync(file)) return;
   // vários selecionados: vão todos juntos (cada um ganha o próprio volume e corte)
-  const files = [file].concat(Array.isArray(more) ? more.filter((f, i, a) => f !== file && a.indexOf(f) === i && sfx.some((s) => s.path === f)).slice(0, 60) : []);
+  const files = [file].concat(Array.isArray(more) ? more.filter((f, i, a) => f !== file && a.indexOf(f) === i && sfx.some((s) => s.path === f && !s.missing)).slice(0, 60) : []);
   const snaps = files.map((f) => { const x = dragSnap.get(f); dragSnap.delete(f); return x; });
   const icon = nativeImage.createFromPath(ICON_PNG).resize({ width: 32 });
   e.sender.startDrag(files.length > 1 ? { file, files, icon } : { file, icon });
@@ -796,7 +827,7 @@ function showDash() {
   noNavigate(dash);
   dash.loadFile(path.join(__dirname, "renderer", "dashboard.html"));
   dash.once("ready-to-show", () => { if (onScreen && B.max) dash.maximize(); dash.show(); });
-  dash.on("focus", () => updater.soon());
+  dash.on("focus", () => { updater.soon(); checkLoose().catch(() => {}); });
   let bt = null;
   const keep = () => { clearTimeout(bt); bt = setTimeout(() => { if (!dash || dash.isDestroyed() || dash.isMinimized()) return; C.dashBounds = Object.assign(dash.isMaximized() ? (C.dashBounds || dash.getNormalBounds()) : dash.getBounds(), { max: dash.isMaximized() }); config.save(); }, 400); };
   dash.on("move", keep); dash.on("resize", keep);

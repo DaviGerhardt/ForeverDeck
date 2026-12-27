@@ -572,3 +572,8 @@ body.boxing,body.boxing *{user-select:none!important;cursor:default!important}
 .dhx{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .dx{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;color:var(--muted);transition:background .15s,color .15s,transform .15s}
 .dx:hover{background:#1f232b;color:var(--fg)}.dx:active{transform:scale(.92)}
+
+/* Recentes, sons do Explorador */
+.bin.recent{color:var(--accent)}.bin.recent .bico{display:grid;place-items:center}
+.slist.xdrop{border-radius:14px;box-shadow:inset 0 0 0 2px var(--accent);background:rgba(125,155,255,.05)}
+.miss{color:#e7a46a}

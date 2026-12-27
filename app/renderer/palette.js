@@ -13,7 +13,7 @@ function items() {
     const it = S.items[p.id], snd = it && it.sounds && it.sounds.length ? it.sounds[0].path.split(/[\\/]/).pop() : "";
     out.push({ id: p.id, t: "preset", n: p.name, meta: "Preset · " + FD.fxLine(p) + (snd ? " · + " + snd : ""), slot: Object.keys(S.keys || {}).find((k) => S.keys[k] === p.id) || "" });
   }
-  for (const s of S.sounds) if (!S.hidden[s.id]) out.push({ id: s.id, t: "som", n: s.name, meta: "Som · " + (s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + (s.status === "trim" && !s.noTrim && S.prefs.trimSilence ? " · começa no som" : ""), slot: "" });
+  for (const s of S.sounds) if (!S.hidden[s.id] && !s.missing) out.push({ id: s.id, t: "som", n: s.name, meta: "Som · " + (s.folder.join(" › ") || "raiz") + (s.durMs ? " · " + (s.durMs / 1000).toFixed(1).replace(".", ",") + " s" : "") + (s.status === "trim" && !s.noTrim && S.prefs.trimSilence ? " · começa no som" : ""), slot: "" });
   for (const e of S.effects) if (!S.hidden[e.id]) {
     const fr = S.items[e.id] && +S.items[e.id].frames;
     out.push({ id: e.id, t: e.t, n: e.name, meta: (e.t === "transicao" ? "Transição de " + (e.kind === "a" ? "áudio" : "vídeo") + " · no corte" + (fr ? " · " + fr + " frames" : "") : "Efeito de " + (e.kind === "a" ? "áudio" : "vídeo") + " · valores padrão"), slot: Object.keys(S.keys || {}).find((k) => S.keys[k] === e.id) || "" });
@@ -50,7 +50,20 @@ function compute() {
   L.forEach((x) => { x.weak = real && x.sc < 2; });
   const grp = groupOf;
   L.sort((a, b) => grp(a) - grp(b) || (a.weak ? 1 : 0) - (b.weak ? 1 : 0) || b.learn - a.learn || (a.fav && b.fav ? a.favOrder - b.favOrder : 0) || b.freq - a.freq || b.sc - a.sc || FD.cmp(a.n, b.n));
-  st.list = L.slice(0, 40); st.list.forEach((x) => { x.g = groupOf(x); }); // a seção fica guardada: favoritar não muda o item de lugar
+  // mesmo nome com números diferentes: a sequência sobe junta, na ordem dos números. Com número digitado, o que bate melhor vem antes.
+  // Cada tipo na sua (preset, som...), e quem foi achado pela tecla fica sozinho no topo.
+  L.forEach((x) => { x.g = groupOf(x); });
+  const byNum = /\d/.test(q) ? (a, b) => b.sc - a.sc : null, keyed = L.filter((x) => x.kh), types = new Map();
+  L = L.filter((x) => !x.kh); L.forEach((x, i) => { x.ix = i; if (!types.has(x.t)) types.set(x.t, []); types.get(x.t).push(x); });
+  const blocks = [];
+  types.forEach((T) => {
+    let cur = null, key = null;
+    for (const x of FD.seq(T, (y) => y.n, byNum)) { const k = FD.seqKey(x.n); if (k !== key) { cur = []; blocks.push(cur); key = k; } cur.push(x); }
+  });
+  blocks.forEach((B) => { B.ix = Math.min(...B.map((x) => x.ix)); const g = Math.min(...B.map((x) => x.g)); B.forEach((x) => { x.g = g; }); });
+  blocks.sort((a, b) => a.ix - b.ix);
+  L = keyed.concat(...blocks);
+  st.list = L.slice(0, 40); // a seção fica guardada: favoritar não muda o item de lugar
   st.act = Math.min(st.act, Math.max(0, st.list.length - 1));
 }
 function render(anim) {
