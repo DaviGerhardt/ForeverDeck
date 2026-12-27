@@ -60,9 +60,10 @@ function compute() {
     let cur = null, key = null;
     for (const x of FD.seq(T, (y) => y.n, byNum)) { const k = FD.seqKey(x.n); if (k !== key) { cur = []; blocks.push(cur); key = k; } cur.push(x); }
   });
-  blocks.forEach((B) => { B.ix = Math.min(...B.map((x) => x.ix)); const g = Math.min(...B.map((x) => x.g)); B.forEach((x) => { x.g = g; }); });
+  blocks.forEach((B) => { B.ix = Math.min(...B.map((x) => x.ix)); const g = Math.min(...B.map((x) => x.g)); if (q.trim()) B.forEach((x) => { x.g = g; }); });
   blocks.sort((a, b) => a.ix - b.ix);
-  L = keyed.concat(...blocks);
+  if (q.trim()) L = keyed.concat(...blocks); // sem nada digitado: só favoritos e mais usados, sem puxar a sequência
+  else L = keyed.concat(L);
   st.list = L.slice(0, 40); // a seção fica guardada: favoritar não muda o item de lugar
   st.act = Math.min(st.act, Math.max(0, st.list.length - 1));
 }
