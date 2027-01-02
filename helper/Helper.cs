@@ -1147,7 +1147,7 @@ static class Macro {
     static bool ClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
         if (t == null) return false;
         if (IsFront(t, sc)) return true; // ela nunca saiu da frente
-        if (TryClickTab(t, sc, label, o)) return WaitFront(t, sc, label);
+        if (TryClickTab(t, sc, label, o)) return true; // quem chama confere no fim, sem segurar os próximos cliques
         // ela está fora da parte visível da fileira. A rodinha em cima das abas passa para a aba vizinha (e a fileira anda junto):
         // vai para a direita até ela aparecer; se chegar na ponta, volta para a esquerda
         var lim = Stopwatch.StartNew(); int dir = -120, ends = 0, still = 0, n = 0; int[] p = { t.S[0], t.S[1], t.S[0] + t.S[2], t.S[1] + t.S[3] }; int wx = t.S[0] + t.S[2] / 2, wy = t.S[1] + t.Cy;
@@ -1160,7 +1160,7 @@ static class Macro {
             if (!moved) { if (++still >= 2) { ends++; still = 0; dir = -dir; } continue; } // parada 2 vezes seguidas: é a ponta (uma só pode ser o Premiere ocupado)
             still = 0; cur = now; o["wheel_" + label] = n;
             if (SameName(now, t)) { St(label + ": aba de volta pela rodinha (" + n + ")"); return true; }
-            if (TryClickTab(t, sc, label, o)) return WaitFront(t, sc, label);
+            if (TryClickTab(t, sc, label, o)) return true;
         }
         St(label + ": aba não está visível"); return false;
     }
@@ -1457,20 +1457,24 @@ static class Macro {
     static bool InFrame(int[] p, Tab t) { return p != null && t != null && Math.Abs(p[0] - t.S[0]) <= 6 && Math.Abs(p[1] - t.S[1]) <= 6; }
     static void Restore(Tab tabEc, Tab tabFx, Tab tabTl, int[] tl, bool wasTl, bool swEc, bool swFx, Dictionary<string, object> o) {
         bool b1 = !swEc || ClickTab(tabEc, Sc, "ec", o), b2 = !swFx || ClickTab(tabFx, Sc, "fx", o);
+        Back(tabEc, tabFx, tabTl, tl, wasTl, swEc && b1, swFx && b2, o);
+        if (b1 && swEc && tabEc != null) b1 = WaitFront(tabEc, Sc, "ec"); if (b2 && swFx && tabFx != null) b2 = WaitFront(tabFx, Sc, "fx");
         if (!b1 && tabEc != null || !b2 && tabFx != null) { o["tabMiss"] = (b1 ? "" : "ec ") + (b2 ? "" : "fx"); SaveBefore(); } // não voltou: guarda como a tela estava
+    }
+    static void Back(Tab tabEc, Tab tabFx, Tab tabTl, int[] tl, bool wasTl, bool okEc, bool okFx, Dictionary<string, object> o) {
         // estava na timeline: volta clicando na aba dela, que já está na frente (não muda nada, só dá o foco).
         // O Shift+3 pularia para outra timeline quando há mais de uma aberta
         if (wasTl && tl != null) {
             var nt = NowTab(tl, Sc);
-            if (nt != null && tabTl != null && !IsFront(tabTl, Sc)) { if (TryClickTab(tabTl, Sc, "tl", o) && WaitBorder(tl, 250)) { St("foco na timeline"); return; } }
+            if (nt != null && tabTl != null && !IsFront(tabTl, Sc)) { if (TryClickTab(tabTl, Sc, "tl", o) && WaitBorder(tl, 800)) { St("foco na timeline"); return; } }
             else if (nt != null) {
                 int cx = nt.S[0] + Mid(nt), cy = nt.S[1] + nt.Cy;
-                if (Program.Guard(Hw, cx, cy) == null) { W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04); if (WaitBorder(tl, 250)) { St("foco na timeline"); return; } }
+                if (Program.Guard(Hw, cx, cy) == null) { W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04); if (WaitBorder(tl, 800)) { St("foco na timeline"); return; } }
             }
         }
         // começou noutra timeline (ou painel) encaixada em cima: ela já voltou para a frente, e o foco fica nela
-        else if (swEc && b1 && InFrame(Pre0, tabEc)) { if (Lone(tabEc)) { St("foco no painel de antes"); return; } }
-        else if (swFx && b2 && InFrame(Pre0, tabFx)) { if (Lone(tabFx)) { St("foco no painel de antes"); return; } }
+        else if (okEc && InFrame(Pre0, tabEc)) { if (Lone(tabEc)) { St("foco no painel de antes"); return; } }
+        else if (okFx && InFrame(Pre0, tabFx)) { if (Lone(tabFx)) { St("foco no painel de antes"); return; } }
         // o cursor ainda na busca: sai dela com Esc (como no começo); só então o Shift+3 não vira "#" no campo
         if (Caret()) { try { LeaveField("fim"); } catch { o["warn"] = "O cursor ficou na busca do painel Effects."; return; } }
         if (wasTl && tl != null && At(tl)) { St("foco na timeline"); return; }
@@ -1479,7 +1483,7 @@ static class Macro {
     // deixa por último, com o foco, a aba que estava em foco antes de aplicar
     static bool Lone(Tab t) {
         int[] p = { t.S[0], Pre0[1], t.S[0] + t.S[2], Pre0[3] }; if (At(p)) return true;
-        int cx = t.S[0] + Mid(t), cy = t.S[1] + t.Cy; if (!IsFront(t, Sc) || Program.Guard(Hw, cx, cy) != null) return false;
+        int cx = t.S[0] + Mid(t), cy = t.S[1] + t.Cy; if (!WaitFront(t, Sc, "fim") || Program.Guard(Hw, cx, cy) != null) return false;
         W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04);
         var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < 200) { if (At(p)) return true; Thread.Sleep(8); } return false;
     }
