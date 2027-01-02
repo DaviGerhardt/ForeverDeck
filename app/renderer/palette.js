@@ -132,14 +132,24 @@ $("res").addEventListener("click", (e) => {
 });
 // passar o mouse num som toca a prévia (com uma pausinha, para não disparar tudo ao cruzar a lista).
 // Só com o mouse andando de verdade: a lista mudar embaixo dele, ao digitar, não toca nada.
-const HOV = { x: null, y: null, id: null, t: 0 };
-function hovOff() { clearTimeout(HOV.t); HOV.id = null; }
+const HOV = { x: null, y: null, cx: 0, cy: 0, id: null, t: 0, wheel: 0, ws: 0 };
+function hovOff() { clearTimeout(HOV.t); clearTimeout(HOV.ws); HOV.id = null; }
 $("res").addEventListener("mousemove", (e) => {
-  const first = HOV.x == null, moved = !first && (e.screenX !== HOV.x || e.screenY !== HOV.y); HOV.x = e.screenX; HOV.y = e.screenY;
+  const first = HOV.x == null, moved = !first && (e.screenX !== HOV.x || e.screenY !== HOV.y); HOV.x = e.screenX; HOV.y = e.screenY; HOV.cx = e.clientX; HOV.cy = e.clientY;
   const b = e.target.closest(".it"), x = b && st.list[+b.dataset.i]; if (!moved || !x || x.id === HOV.id) return;
   hovOff(); HOV.id = x.id;
   HOV.t = setTimeout(() => { if (HOV.id === x.id && st.list[st.act] === x) previewActive(); }, 110);
 });
+// rodinha: quando a lista para, toca o som que ficou embaixo do mouse (as setas também rolam a lista, mas aí quem toca é a seta)
+$("res").addEventListener("wheel", (e) => { HOV.wheel = Date.now(); HOV.cx = e.clientX; HOV.cy = e.clientY; }, { passive: true });
+$("res").addEventListener("scroll", () => {
+  if (Date.now() - HOV.wheel > 400) return; HOV.wheel = Date.now(); clearTimeout(HOV.ws);
+  HOV.ws = setTimeout(() => {
+    const el = document.elementFromPoint(HOV.cx, HOV.cy), b = el && el.closest("#res .it"), x = b && st.list[+b.dataset.i]; if (!x || x.id === HOV.id) return;
+    hovOff(); HOV.id = x.id; st.act = +b.dataset.i;
+    document.querySelectorAll(".it.on").forEach((o) => o.classList.remove("on")); b.classList.add("on"); previewActive();
+  }, 110);
+}, true);
 $("res").addEventListener("mouseleave", () => { const s = HOV.id; hovOff(); if (s && FD.player) { FD.player.pause(); FD.player = null; } });
 $("res").addEventListener("mousemove", (e) => { const b = e.target.closest(".it"); if (b && +b.dataset.i !== st.act) { st.act = +b.dataset.i; document.querySelectorAll(".it.on").forEach((x) => x.classList.remove("on")); b.classList.add("on"); } });
 $("filters").addEventListener("click", (e) => { const b = e.target.closest(".f"); if (b) { st.f = b.dataset.f; st.act = 0; st.keep = false; render(true); $("q").focus(); } });
