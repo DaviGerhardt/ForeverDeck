@@ -22,7 +22,7 @@ class Helper extends EventEmitter {
         if (m.ev) { this.emit("event", m); continue; }
         const w = this.wait.get(m.id); if (!w) continue;
         this.wait.delete(m.id); clearTimeout(w.timer);
-        if (m.ok === false) w.reject(new Error(m.error || "erro no ajudante")); else w.resolve(m);
+        if (m.ok === false && !w.full) w.reject(new Error(m.error || "erro no ajudante")); else w.resolve(m);
       }
     });
     const me = this.p;
@@ -36,7 +36,7 @@ class Helper extends EventEmitter {
       try { this.ensure(); } catch (e) { reject(e); return; }
       const id = ++this.seq;
       const timer = setTimeout(() => { this.wait.delete(id); reject(new Error("o ajudante não respondeu (" + cmd + ")")); }, ms || 5000);
-      this.wait.set(id, { resolve, reject, timer });
+      this.wait.set(id, { resolve, reject, timer, full: cmd === "macro" }); // a macro devolve a falha inteira (etapa, se já soltou)
       this.p.stdin.write(JSON.stringify(Object.assign({ id, cmd }, args || {})) + "\n");
     });
   }

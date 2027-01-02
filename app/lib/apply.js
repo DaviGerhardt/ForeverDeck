@@ -116,6 +116,7 @@ class Applier {
         minRows: opts.tr ? 3 : 2, exactRows: opts.tr ? 3 : 0, byW: byName ? 1 : 0,
         // seção do painel Effects onde o item mora (ordem fixa: 2 Audio Effects, 3 Audio Transitions, 4 Video Effects, 5 Video Transitions)
         sect: opts.tr ? (preset.audio ? 3 : 5) : opts.fx ? (preset.audio ? 2 : 4) : -1, syo: (P.searchClick && P.searchClick.y) || 58, sxo: (P.searchClick && P.searchClick.x) || 60 };
+      args.before = path.join(dir, "antes.png"); // só é gravado se uma aba não puder voltar para a frente
       if (L.fx) args.fx = L.fx; if (L.ec) args.ec = L.ec; if (L.tl) args.tl = L.tl;
       // um clipe por vez: com vários selecionados o Effect Controls fica vazio, então o app seleciona cada um,
       // aplica e no fim devolve a seleção inteira
@@ -125,6 +126,8 @@ class Applier {
         const m = await this.helper.cmd("macro", Object.assign({}, args, more || {}), 9000);
         lastM = m;
         step("macro" + (multi ? " " + (i + 1) : "") + (more && more.nth ? " tentativa " + (more.nth + 1) : ""), { ok: m.ok, ms: m.ms, passos: m.steps, recal: !!m.recal, etapa: m.stage, linhas: m.bands, texto: m.textPx, de: m.from, para: m.to, batem: m.batem });
+        if (m.tabMiss) keep = true; // um painel não voltou para a frente: guarda as fotos de antes e de depois
+        if (!m.ok && m.dropped && m.stage !== "depois") { m.ok = true; m.warn = m.warn || "O preset foi solto, mas não consegui deixar os painéis como estavam."; } // já soltou: confere o clipe em vez de dizer que falhou
         if (m.fx) {
           P.layout = { win: pm.w + "x" + pm.h, fx: m.fx, ec: m.ec || L.ec || null, tl: m.tl || L.tl || null };
           if (m.syo) P.searchClick = { x: args.sxo, y: m.syo };
@@ -149,7 +152,7 @@ class Applier {
         return true;
       };
       const undoMine = async (check) => {
-        await this.helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd }).catch(() => {});
+        await this.helper.cmd("tlfocus", { tl: args.tl, guard: pm.hwnd }).catch(() => {});
         await sleep(120);
         await this.helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd }).catch(() => {});
         for (let k = 0; k < 8; k++) { await sleep(k ? 90 : 60); const r = await this.bridge.call(check, []).catch(() => null); if (r && r.ok && Array.isArray(r.list) && !r.list.length) return true; }
@@ -170,6 +173,8 @@ class Applier {
             const m = await this.helper.cmd("macro", Object.assign({}, args, { mode: "sel", selN: tgt.count }), 9000).catch((e) => ({ ok: false, error: e.message }));
             step("macro todos", { ok: m.ok, ms: m.ms, etapa: m.stage, caixas: m.selRects, caixa: m.selBox, erro: m.ok ? undefined : m.error });
             if (m.fx) { args.fx = m.fx; if (m.tl) args.tl = m.tl; }
+            if (m.tabMiss) keep = true;
+            if (!m.ok && m.dropped && m.stage !== "depois") m.ok = true; // já soltou: confere, nunca aplica de novo
             if (!m.ok && m.stage === "depois") throw new Error(m.error || "Apareceu algo no Premiere depois de soltar o preset.");
             if (m.ok) {
               // espera o Premiere registrar (presets pesados demoram); para assim que todos mudarem
@@ -184,7 +189,7 @@ class Applier {
               if (!now) { keep = true; throw new Error("Soltei o preset, mas não consegui conferir os clipes. Confira no Premiere antes de aplicar de novo."); }
               if (now.others !== before.others) {
                 // caiu em algum clipe que não era alvo: desfaz na hora e para
-                await this.helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd }).catch(() => {});
+                await this.helper.cmd("tlfocus", { tl: args.tl, guard: pm.hwnd }).catch(() => {});
                 await sleep(120);
                 await this.helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd }).catch(() => {});
                 keep = true;
