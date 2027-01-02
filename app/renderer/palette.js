@@ -112,8 +112,8 @@ function previewActive() {
 }
 $("q").addEventListener("input", (e) => { hovOff(); st.q = e.target.value; st.act = 0; st.keep = false; render(true); });
 $("q").addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown") { e.preventDefault(); st.act = Math.min(st.act + 1, st.list.length - 1); render(false); previewActive(); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); st.act = Math.max(st.act - 1, 0); render(false); previewActive(); }
+  if (e.key === "ArrowDown") { e.preventDefault(); hovOff(); st.act = Math.min(st.act + 1, st.list.length - 1); render(false); previewActive(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); hovOff(); st.act = Math.max(st.act - 1, 0); render(false); previewActive(); }
   else if (e.key === "Enter") { e.preventDefault(); choose(st.act, e.shiftKey); }
   else if (e.key === "Tab") { e.preventDefault(); st.f = ORDER[(ORDER.indexOf(st.f) + (e.shiftKey ? ORDER.length - 1 : 1)) % ORDER.length]; st.act = 0; st.keep = false; render(true); }
   else if (e.key === "Escape") { e.preventDefault(); if (st.q) { st.q = ""; e.target.value = ""; st.act = 0; st.keep = false; render(true); } else close(); }
@@ -138,7 +138,7 @@ $("res").addEventListener("mousemove", (e) => {
   const first = HOV.x == null, moved = !first && (e.screenX !== HOV.x || e.screenY !== HOV.y); HOV.x = e.screenX; HOV.y = e.screenY; HOV.cx = e.clientX; HOV.cy = e.clientY;
   const b = e.target.closest(".it"), x = b && st.list[+b.dataset.i]; if (!moved || !x || x.id === HOV.id) return;
   hovOff(); HOV.id = x.id;
-  HOV.t = setTimeout(() => { if (HOV.id === x.id && st.list[st.act] === x) previewActive(); }, 110);
+  HOV.t = setTimeout(() => { const now = st.list[st.act]; if (HOV.id === x.id && now && now.id === x.id) previewActive(); }, 110);
 });
 // rodinha: quando a lista para, toca o som que ficou embaixo do mouse (as setas também rolam a lista, mas aí quem toca é a seta)
 $("res").addEventListener("wheel", (e) => { HOV.wheel = Date.now(); HOV.cx = e.clientX; HOV.cy = e.clientY; }, { passive: true });
