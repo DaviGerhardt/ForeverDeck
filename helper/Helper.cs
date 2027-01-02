@@ -171,6 +171,8 @@ static class HotKeys {
                 return W.CallNextHookEx(hook, code, w, l);
             }
             string why = Quick();
+            // um preset está entrando agora: a tecla de outro preset não vai para o Premiere (cairia na busca do Effects) nem conta como digitação
+            if (Macro.Busy && why != "fora do Premiere" && why != "sem janela") { DropUp.Add(vk); Emit(new Dictionary<string, object> { { "ev", "skip" }, { "vk", vk }, { "mods", mods } }); return (IntPtr)1; }
             if (why != null) { Emit(new Dictionary<string, object> { { "ev", "pass" }, { "vk", vk }, { "mods", mods }, { "why", why } }); return W.CallNextHookEx(hook, code, w, l); }
             ev.hot = true; ev.mods = mods; pending = true; Q.Enqueue(ev); Monitor.Pulse(L);
             return (IntPtr)1;
@@ -244,6 +246,11 @@ static class HotKeys {
             if (!e.up && dropping.Contains(e.vk)) continue; // repetição da tecla que virou preset
             bool hot = e.hot;
             if (!hot && !e.up) { int m = Mods(); lock (L) hot = on && Combos.Contains(e.vk | (m << 16)); if (hot) e.mods = m; }
+            if (hot && Macro.Busy) { // apertada logo antes: mesma regra
+                dropping.Add(e.vk); lock (L) DropUp.Add(e.vk);
+                Emit(new Dictionary<string, object> { { "ev", "skip" }, { "vk", e.vk }, { "mods", e.mods } });
+                continue;
+            }
             if (hot) {
                 string why = Field.Busy(e.vk, e.mods) ?? Writing();
                 if (why == null) {
@@ -1146,9 +1153,11 @@ static class Macro {
         for (int k = 0; k < 2; k++) { MoveAbs(x2 + (k % 2), y2); Thread.Sleep(DragEnd); } // o painel de destino percebe o preset em cima
         Program.MouseBtn(0x04);
     }
+    public static volatile bool Busy; // um preset está sendo aplicado agora
     public static void Run(Dictionary<string, object> r, Dictionary<string, object> o) {
         W.timeBeginPeriod(1); // pausas de 1 ms de verdade (sem isso o Windows arredonda para ~15 ms)
-        try { RunIn(r, o); } finally { W.timeEndPeriod(1); }
+        Busy = true;
+        try { RunIn(r, o); } finally { Busy = false; W.timeEndPeriod(1); }
     }
     static void RunIn(Dictionary<string, object> r, Dictionary<string, object> o) {
         T = Stopwatch.StartNew(); Steps = new List<object>(); o["steps"] = Steps;

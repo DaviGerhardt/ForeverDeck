@@ -945,6 +945,7 @@ helper.on("event", async (m) => {
     if (m.what === "cancel") note({ ok: true, at: Date.now(), msg: "O próximo Ctrl+Z vai desfazer um passo por vez (" + m.why + " antes dele)." });
     return;
   }
+  if (m.ev === "skip") { keyLog(combo + " ignorada: outro preset estava entrando"); return; }
   if (m.ev !== "hotkey") return;
   const id = C.keys[combo];
   keyLog(combo + " -> " + (id || "nada"));
