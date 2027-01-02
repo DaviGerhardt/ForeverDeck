@@ -61,6 +61,15 @@ static class W {
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc e, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr r);
+    [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int cb, flags; public IntPtr cur; public POINT p; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO c);
+    [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr inst, IntPtr id);
+    // o mouse está com a seta comum do Windows?
+    public static bool Arrow() { var c = new CURSORINFO(); c.cb = Marshal.SizeOf(typeof(CURSORINFO)); return GetCursorInfo(ref c) && c.cur != IntPtr.Zero && c.cur == LoadCursor(IntPtr.Zero, new IntPtr(32512)); }
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [StructLayout(LayoutKind.Sequential)] public struct MSLL { public POINT pt; public uint data, flags, time; public IntPtr extra; }
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
@@ -277,28 +286,27 @@ static class HotKeys {
     }
 }
 
-// "Estou digitando num campo?" nos lugares onde o Premiere não mostra o cursor de texto para o Windows:
-//  - um campo do painel Properties (clicou nele: os números são do campo até Enter, Esc ou um clique fora);
-//  - um texto do vídeo (duplo clique no texto, ou clique com a ferramenta Type: até Esc ou um clique na timeline);
-//  - uma legenda do painel Text (duplo clique nela).
+// "Estou escrevendo um texto do vídeo?" É o único lugar do Premiere em que ele não mostra o cursor de texto para o Windows
+// (campos do Properties, do Effect Controls, das buscas e das legendas mostram: HotKeys.Writing cuida deles na hora da tecla).
+// O texto abre com duplo clique nele (no Program ou na lista do Properties) ou com a ferramenta Type, e o foco vai para o Program.
+// Nada aqui depende do idioma do Premiere, do tamanho da tela nem de cores: só das janelas que o Windows informa.
 // Só olha: não aperta, não clica e não muda nada. Os cliques são vistos fora do hook do mouse, numa linha separada,
 // então nem o mouse nem as teclas esperam. Na dúvida, a tecla digita em vez de aplicar.
 static class Field {
-    public const int NONE = 0, VALUE = 1, TEXT = 2;
-    struct Click { public W.POINT a, b; public bool dbl; public IntPtr win; public int esc, ent; }
+    public const int NONE = 0, TEXT = 2;
+    struct Click { public W.POINT a, b; public bool dbl; public IntPtr win; public int esc; }
     static readonly object L = new object();
     static readonly Queue<Click> Q = new Queue<Click>();
     static readonly Stopwatch Clock = Stopwatch.StartNew();
-    static int mode, open, ask, asked, escN, entN; static long askAt; static bool typeTool, started;
-    static int[] Fx, Ec, Tl; static string Win = "";
-    static readonly List<int[]> Seen = new List<int[]>(); // molduras já vistas (evita procurar a borda na tela inteira a cada clique)
+    static int mode, open, ask, asked, escN; static long askAt; static bool typeTool, late, started;
+    static int[] Tl; static string Win = "";
     static Click cur; static long lastDown = -100000, lastDbl = -100000; static W.POINT lastPt; static bool down;
 
-    public static void Layout(int[] fx, int[] ec, int[] tl, string win) {
+    public static void Layout(int[] tl, string win) {
         // um preset que falhou esquece os lugares no app: aqui fica o último que se sabia
-        lock (L) { if (fx == null && ec == null && tl == null) return; Fx = fx; Ec = ec; Tl = tl; Win = win ?? ""; }
+        lock (L) { if (tl == null) return; Tl = tl; Win = win ?? ""; }
     }
-    public static void Reset() { lock (L) { mode = NONE; ask = 0; Monitor.PulseAll(L); } }
+    public static void Reset() { lock (L) { mode = NONE; ask = 0; late = false; Monitor.PulseAll(L); } }
     static void Start() { if (started) return; started = true; var t = new Thread(Loop); t.IsBackground = true; t.Start(); }
 
     // ---------- mouse (dentro do hook: só anota) ----------
@@ -310,17 +318,16 @@ static class Field {
                 cur = new Click { a = p, dbl = near && time - lastDown <= W.GetDoubleClickTime() && time >= lastDown, win = W.WindowFromPoint(p) };
                 if (cur.dbl) { lastDbl = time; lastDown = -100000; } else lastDown = time; lastPt = p; down = true;
             } else if (msg == 0x202 && down) {
-                down = false; cur.b = p; cur.esc = escN; cur.ent = entN; Start();
+                down = false; cur.b = p; cur.esc = escN; Start();
                 if (Q.Count < 20) { Q.Enqueue(cur); open++; Monitor.PulseAll(L); }
             }
         }
     }
     // ---------- teclado, na ordem em que chegam ao Premiere ----------
-    public static bool Cares(int vk) { return vk == 0x1B || vk == 0x0D || vk == 0x54 || (vk >= 0x41 && vk <= 0x5A && "VABNRCYUPHZ".IndexOf((char)vk) >= 0); }
+    public static bool Cares(int vk) { return vk == 0x1B || vk == 0x54 || (vk >= 0x41 && vk <= 0x5A && "VABNRCYUPHZ".IndexOf((char)vk) >= 0); }
     public static void Key(int vk, int mods) {
         lock (L) {
-            if (vk == 0x1B) { escN++; mode = NONE; ask = 0; return; }
-            if (vk == 0x0D) { entN++; if (mode == VALUE) mode = NONE; return; } // num texto, Enter é só uma linha nova
+            if (vk == 0x1B) { if (Caret()) return; escN++; mode = NONE; ask = 0; late = false; return; } // num campo de número, o Esc fecha só o campo
             if (mode != NONE || ask != 0 || mods != 0 || Caret()) return; // letra escrita num campo não é troca de ferramenta
             if (vk == 0x54) typeTool = true; // T: ferramenta de texto; as outras ferramentas saem dela
             else typeTool = false;
@@ -336,6 +343,7 @@ static class Field {
         if (!Writes(vk, mods)) return null;
         lock (L) {
             long t0 = Clock.ElapsedMilliseconds;
+            if (open == 0 && ask == 0 && late && Mon(Focus())) Ask(false); // o Premiere demorou a abrir o texto do último duplo clique
             while (open > 0 || ask != 0) {
                 long left = 700 - (Clock.ElapsedMilliseconds - t0);
                 if (ask != 0) left = Math.Min(left, 600 - (Clock.ElapsedMilliseconds - askAt));
@@ -346,42 +354,52 @@ static class Field {
             if (ask != 0 && Clock.ElapsedMilliseconds - askAt > 15000) ask = 0;
             if (open > 0) return "clique ainda sendo conferido";
             if (ask != 0) return "duplo clique num texto (sem resposta do Premiere)";
-            return mode == VALUE ? "campo do Properties aberto" : mode == TEXT ? "escrevendo um texto" : null;
+            if (mode != TEXT) return null;
+            IntPtr f = Focus(); return f != IntPtr.Zero && !Mon(f) && AnyMon(f) ? null : "escrevendo um texto"; // o foco já foi para outro painel
         }
     }
     // resposta do app: o clipe selecionado é um texto?
-    public static void Answer(int id, bool text) { lock (L) { if (id != ask) return; ask = 0; mode = text ? TEXT : NONE; Monitor.PulseAll(L); } }
+    public static void Answer(int id, bool text) { lock (L) { if (id != ask) return; ask = 0; mode = text ? TEXT : NONE; if (text) typeTool = true; Monitor.PulseAll(L); } }
 
     // ---------- regra ----------
-    // tab: nome da aba da frente do painel clicado ("properties", "controls", "effects", "text" ou "")
     // devolve o estado novo; -1 = perguntar ao Premiere se o clipe é um texto
-    public static int Next(int now, string tab, bool onTabs, bool timeline, bool drag, bool dbl, bool type) {
-        if (onTabs) return NONE;                                  // trocou de aba
-        if (tab == "properties") return drag ? now : VALUE;       // arrastar um valor não abre campo
-        if (tab == "controls" || tab == "effects") return NONE;   // aqui o Premiere mostra o cursor de texto (HotKeys.Writing)
-        if (tab == "text") return dbl ? TEXT : now == TEXT ? TEXT : NONE;
+    public static int Next(int now, bool caret, bool onTabs, bool timeline, bool monitor, bool dbl, bool type) {
+        if (onTabs || timeline) return NONE;   // trocou de aba, ou saiu para a timeline
+        if (caret || !monitor) return now;     // campo comum (o Windows mostra o cursor) ou outro painel
         if (dbl) return -1;
-        if (timeline) return NONE;
-        if (now == TEXT) return TEXT;                             // mexendo no cursor dentro do texto, no Program
+        if (now == TEXT) return TEXT;          // mexendo no cursor dentro do texto
         return type ? -1 : NONE;
     }
-
-    // aplica a regra, já contando o que aconteceu no teclado depois do clique. Devolve o número da pergunta, ou 0
-    static int Settle(Click c, string tab, bool onTabs, bool timeline, bool drag, bool tools) {
-        lock (L) {
-            if (c.esc != escN) return 0;                                   // Esc depois do clique: já saiu do campo
-            if (tools) { typeTool = true; return 0; }                      // barra de ferramentas: pode ter escolhido a de texto
-            int now = Next(ask != 0 ? TEXT : mode, tab, onTabs, timeline, drag, c.dbl, typeTool);
-            if (now == -1) { ask = ++asked; askAt = Clock.ElapsedMilliseconds; return ask; }
-            if (now == VALUE && c.ent != entN) now = NONE;                 // Enter depois do clique: valor já confirmado
-            if (now == TEXT && ask != 0) return 0;                         // continua esperando a resposta
-            mode = now; ask = 0; return 0;
-        }
+    static void Ask(bool tool) {
+        late = false; ask = ++asked; askAt = Clock.ElapsedMilliseconds;
+        HotKeys.Emit(new Dictionary<string, object> { { "ev", "isText" }, { "n", ask }, { "wait", tool ? 1 : 0 } });
     }
     static bool Caret() {
         uint p; var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO));
         try { return W.GetGUIThreadInfo(W.GetWindowThreadProcessId(W.GetForegroundWindow(), out p), ref gi) && (gi.hwndCaret != IntPtr.Zero || (gi.flags & 1) != 0); } catch { return false; }
     }
+
+    static IntPtr Focus() {
+        uint p; var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO));
+        try { return W.GetGUIThreadInfo(W.GetWindowThreadProcessId(W.GetForegroundWindow(), out p), ref gi) ? gi.hwndFocus : IntPtr.Zero; } catch { return IntPtr.Zero; }
+    }
+    // painel (moldura) de uma janela do Premiere, e a parte de dentro dele, sem a fileira de abas
+    static IntPtr Frame(IntPtr h, out IntPtr inner) {
+        inner = IntPtr.Zero; IntPtr root = W.GetAncestor(h, 2); if (h == root) return IntPtr.Zero;
+        for (int i = 0; i < 40; i++) { IntPtr p = W.GetAncestor(h, 1); if (p == root || p == IntPtr.Zero) return h; inner = h; h = p; }
+        return IntPtr.Zero;
+    }
+    // só os monitores (Program e Source) têm dentro a janela do vídeo
+    static bool Video(IntPtr top) {
+        bool ok = false; if (top == IntPtr.Zero) return false;
+        W.EnumChildWindows(top, (h, l) => {
+            W.RECT r; if (!W.IsWindowVisible(h) || !W.GetWindowRect(h, out r) || r.R - r.L < 80 || r.B - r.T < 60) return true;
+            var s = new StringBuilder(32); W.GetWindowText(h, s, 32); if (s.ToString() == "SubWindow") { ok = true; return false; } return true;
+        }, IntPtr.Zero);
+        return ok;
+    }
+    static bool Mon(IntPtr h) { IntPtr i; return h != IntPtr.Zero && Video(Frame(h, out i)); }
+    static bool AnyMon(IntPtr h) { return Video(W.GetAncestor(h, 2)); }
 
     // ---------- onde foi o clique ----------
     static void Loop() {
@@ -391,7 +409,6 @@ static class Field {
             lock (L) { open--; Monitor.PulseAll(L); }
         }
     }
-    static bool In(int[] p, W.POINT a) { return p != null && a.X >= p[0] - 3 && a.X <= p[2] + 3 && a.Y >= p[1] - 3 && a.Y <= p[3] + 3; }
     static uint prPid, noPid;
     static bool Pr(uint pid) {
         if (pid == 0) return false; if (pid == prPid) return true; if (pid == noPid) return false;
@@ -402,86 +419,47 @@ static class Field {
     static void Look(Click c) {
         uint pid; W.GetWindowThreadProcessId(c.win, out pid); if (!Pr(pid)) return; // fora do Premiere: nada muda
         IntPtr root = W.GetAncestor(c.win, 2); W.RECT wr; if (!W.GetWindowRect(root, out wr)) return;
-        int w = wr.R - wr.L, h = wr.B - wr.T; if (w < 500 || h < 300) return; // menu, lista aberta, aviso
+        int w = wr.R - wr.L, h = wr.B - wr.T; if ((w < 500 || h < 300) && !c.dbl) return; // menu, lista aberta, aviso
         if (!W.IsWindowEnabled(root) || Cls(root) == "#32770") return; // diálogo do Premiere (importar, salvar...)
-        double sc = Scale(root);
-        int[] fx, ec, tl; lock (L) { bool k = Win == w + "x" + h; fx = k ? Fx : null; ec = k ? Ec : null; tl = k ? Tl : null; }
-        var known = new List<int[]>(); foreach (var p in new[] { tl, fx, ec }) if (p != null) known.Add(p); known.AddRange(Seen);
-        // painel clicado: o que tem a borda azul agora e contém o clique (a borda demora um instante para chegar)
-        // (a procura na tela inteira é feita no máximo 3 vezes; na barra de menus, uma)
-        int[] q = null; var t = Stopwatch.StartNew(); int looks = 0; bool bar = c.a.Y < wr.T + 70 * sc;
-        while (q == null) {
-            foreach (var p in known) if (In(p, c.a) && Macro.Lit(p)) { q = p; break; }
-            if (q == null && t.ElapsedMilliseconds >= looks * 90 && looks < 3) { looks++; var f = Macro.Front(wr); if (In(f, c.a)) { q = f; if (Seen.Count >= 8) Seen.RemoveAt(0); Seen.Add(f); } }
-            if (q != null || bar || t.ElapsedMilliseconds > 250) break;
-            Thread.Sleep(12);
+        double sc = Scale(root); bool arrow = W.Arrow(); IntPtr inner, frame = Frame(c.win, out inner); W.RECT fr, ir;
+        bool onTabs = false, isTl = false, tools = false;
+        if (frame != IntPtr.Zero && W.GetWindowRect(frame, out fr)) {
+            int fw = fr.R - fr.L, fh = fr.B - fr.T; var q = new[] { fr.L, fr.T, fr.R, fr.B };
+            onTabs = inner == IntPtr.Zero ? c.a.Y < fr.T + 24 * sc : W.GetWindowRect(inner, out ir) && c.a.Y < ir.T;
+            tools = fw < 90 * sc || fh < 90 * sc;
+            int[] tl; lock (L) tl = Win == w + "x" + h ? Tl : null;
+            isTl = !tools && (tl != null && Cover(q, tl) || fw >= w * 0.35 && fr.T > wr.T + h * 0.3) && !Video(frame);
         }
-        bool lit = q != null;
-        if (q == null) foreach (var p in known) if (In(p, c.a)) { q = p; break; }
-        string tab = q == null ? "" : Tabs.Front(q, sc);
-        bool onTabs = q != null && c.a.Y < q[1] + 24 * sc;
-        bool isTl = q != null && (tl != null && Cover(q, tl) || q[2] - q[0] >= w * 0.35 && q[1] > wr.T + h * 0.3);
         bool drag = Math.Abs(c.a.X - c.b.X) > 4 * sc || Math.Abs(c.a.Y - c.b.Y) > 4 * sc;
-        if (drag && !isTl && tab != "properties" && In(tl, c.b)) isTl = true; // arrastou e soltou na timeline: o foco foi para lá
-        int before, now; bool tt; lock (L) { before = mode; tt = typeTool; }
-        int id = Settle(c, tab, onTabs, isTl, drag, q == null && !bar && !c.dbl);
-        lock (L) now = id != 0 ? -1 : mode;
-        if (id != 0) HotKeys.Emit(new Dictionary<string, object> { { "ev", "isText" }, { "n", id }, { "wait", tt ? 1 : 0 } });
-        // só nomes técnicos do Windows, para entender um caso que não funcionou (nada do que você escreve)
-        if (now != before) {
-            var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO)); uint p2; W.GetGUIThreadInfo(W.GetWindowThreadProcessId(root, out p2), ref gi);
-            HotKeys.Emit(new Dictionary<string, object> { { "ev", "field" }, { "what", now == -1 ? "perguntando se é texto" : now == VALUE ? "campo do Properties" : now == TEXT ? "texto" : "livre" }, { "why", "aba " + (tab == "" ? "?" : tab) + (isTl ? ", timeline" : "") + (c.dbl ? ", duplo clique" : "") + (lit ? "" : ", sem borda") + ", janela " + Cls(c.win) + ", foco " + Cls(gi.hwndFocus) + (gi.hwndCaret != IntPtr.Zero ? ", com cursor" : "") } });
+        if (drag && !isTl) { IntPtr x, to = Frame(W.WindowFromPoint(c.b), out x); W.RECT b; int[] tl; lock (L) tl = Win == w + "x" + h ? Tl : null; if (to != frame && tl != null && to != IntPtr.Zero && W.GetWindowRect(to, out b) && Cover(new[] { b.L, b.T, b.R, b.B }, tl)) isTl = true; } // arrastou e soltou na timeline
+        // espera o Premiere receber o clique: o campo abre, ou o foco vai para o painel certo
+        bool car = false, mon = false; var t = Stopwatch.StartNew(); IntPtr no;
+        while (!onTabs && !isTl && !tools) {
+            W.SendMessageTimeout(root, 0, IntPtr.Zero, IntPtr.Zero, 2, 300, out no);
+            if (car = Caret()) break;
+            IntPtr f = Focus(), x; mon = Mon(f); long ms = t.ElapsedMilliseconds;
+            if (c.dbl ? mon && ms >= 40 : ms >= 50 && frame != IntPtr.Zero && Frame(f, out x) == frame) break;
+            if (ms > (c.dbl ? 400 : 250)) break;
+            Thread.Sleep(8);
         }
+        if (!mon && !car && c.dbl && !AnyMon(root)) mon = true; // não achou nenhum monitor: na dúvida, pergunta
+        int before, now;
+        lock (L) {
+            if (c.esc != escN) return;                       // Esc depois do clique: já saiu do texto
+            late = false; if (tools) { typeTool = true; return; } // barra de ferramentas: pode ter escolhido a de texto
+            before = mode; bool type = typeTool && !arrow;   // com a seta comum do mouse, a ferramenta não é a de texto
+            now = Next(ask != 0 ? TEXT : mode, car, onTabs, isTl, mon, c.dbl, type);
+            if (now == -1) Ask(type); else if (now != TEXT || ask == 0) { mode = now; ask = 0; }
+            late = c.dbl && !car && !mon && !onTabs && !isTl;
+        }
+        // só nomes técnicos do Windows, para entender um caso que não funcionou (nada do que você escreve)
+        if (now != before) HotKeys.Emit(new Dictionary<string, object> { { "ev", "field" }, { "what", now == -1 ? "perguntando se é texto" : now == TEXT ? "texto" : "livre" }, { "why", (onTabs ? "abas" : isTl ? "timeline" : mon ? "monitor" : "outro painel") + (c.dbl ? ", duplo clique" : "") + (car ? ", com cursor" : "") + ", " + t.ElapsedMilliseconds } });
     }
     static bool Cover(int[] a, int[] b) {
         double x = Math.Min(a[2], b[2]) - Math.Max(a[0], b[0]), y = Math.Min(a[3], b[3]) - Math.Max(a[1], b[1]); if (x <= 0 || y <= 0) return false;
         return x * y >= 0.6 * Math.Max((double)(a[2] - a[0]) * (a[3] - a[1]), (double)(b[2] - b[0]) * (b[3] - b[1]));
     }
     static double Scale(IntPtr h) { try { uint d = W.GetDpiForWindow(h); return d >= 96 && d <= 384 ? d / 96.0 : 1; } catch { return 1; } }
-}
-
-// Nome da aba da frente de um painel, pelo desenho das letras (a aba da frente é branca; as outras, cinza).
-static class Tabs {
-    class Name { public string Id; public int W, H; public double[] P; public Name(string id, int w, int h, string b64) { Id = id; W = w; H = h; var b = Convert.FromBase64String(b64); P = new double[b.Length]; for (int i = 0; i < b.Length; i++) P[i] = b[i]; } }
-    static readonly Name[] All = {
-        new Name("properties", 54, 13, "HR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0eMSAdHR0dHR0dHR0dHR0dHR0lpLCwol4dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR1HiScyo1cdHR0dHR0dHR0dHR0dHR0lpGMeXalGHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR1rnCkdHR0dHR0dHR0dHR0dHR0dHR0lpGMdJaRjgJmijzSSr6hoH1Wgr62GKh5boqWaO2ufnLCwsK1pp04kfKangiV2pqSIHR0dHR0lpGMiZKg8gKVEIIuMKFmqTmucKTWdf0KoUB+BjmysVh9rnCk+p05wnC0xn3mnVB4qHR0dHR0lpLCvmVcdgI8dNqVQHSKTeGucKR1sm2+toaCnm3KcKR1rnCk+p1KPqaCgrHuMpGglHR0dHR0lpGMdHR0dgI8dNqVQHSKTeGucKR1yl2iiLB0dHWucKR1rnCk+p1GLgh0dHR0eWZ6UJh0dHR0lpGMdHR0dgI8dII2MKFmqR2ucKVCmYzenaiAqKGucKR1rnik+p05kpUQeMS4/HVSpMB0dHR0lpGMdHR0dgI8dHTuasKhoH2uwsKZoHx5bpLCrWWucKR09patlp04kfKywn0acpKVyHx0dHR0dHR0dHR0dHR0dHR0dHR0dHWucKR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHWucKR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHVRpIh0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0d"),
-        new Name("controls", 75, 11, "HR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dQaWrU6WrMR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHSGReh0dHR0dHR0dHR0lpLCwsKYwhosihosgHR0dHR0dHR0dHSB7Xh0dHR0eXZyvsJYnHR0dHR0dHR0dHR0dNo4vHR0dHR0dHR0dHSGReh0dHR0dHR0dHR0lpGMdHR0hkXohkXodHR0dHR0dHR0dHSWkYx0dHR5rqV4gHi0fHR0dHR0dHR0dHR0dUKsxHR0dHR0dHR0dHSGReh0dHR0dHR0dHR0lpGMdHR2AsLCwsLCPTJukoE4eW6KwrJywsI8dHS+jZR0dHR0eaKivkDklo5avrWU+qbCwa6ORrGRUpLCaRiGRejCRpadfHR0dHR0lpLCwsI8hkXohkXovo2gebJxWql0fKSekYx0dHU6rNR0dHR1MqFQokIwppH4hdKIsUKsxJaSMKzekaCV/nC2RemegKyImHR0dHR0lpGMdHR0hkXohkXpOr6KgpamEkyIdHSWkYx0dHU6rNR0dHR14kB8dVKk3pGMdUKsxUKsxJaRjHWGeKR0/p0+Rej2llksfHR0dHR0lpGMdHR0hkXohkXpKqj0dHR19kyIdHSWkYx0dHS+lZR0dHR14kB8dVKk3pGMdUKsxUKsxJaRjHWGeKR0/p0+Reh0nc6lwHR0dHR0lpGMdHR0hkXohkXonnXwlJC1Mql0fHSWkZh0dHR5xqV4gHipOqVQokIkmpGMdUKsxUKw1JaRjHTenaCV/mSqRej8qHoKMHR0dHR0lpLCwsK1PkXohkXodTJywrW4eaKiwpTF7r4odHR0eZKKwsIofcKyvkDklpGMdUKsxLpqvZ6RjHR5fqLCaRh52q4ilpZ1OHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0d"),
-        new Name("effects", 34, 11, "HR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHUrEy2PEyzYdHR0dHR0dHR0dHR0dHR0dHR0dHSfC0NDQxTWgpSKgpSAdHR0dHR0dHR0dIZNvHR0dHR0dHR0nwnYdHR0irZIirZIdHR0dHR0dHR0dHSfCdh0dHR0dHR0dJ8J2HR0dmdDQ0NDQqli4w79bHmvA0Mu50NCsjcTDox0dHSfC0NDQqiKtkiKtkjPBfB6BumXKbR8rKsJ2Q8ZhHi4dHR0nwnYdHR0irZIirZJbzsC/w8ifsCMdHSfCdiKow3wmHR0dJ8J2HR0dIq2SIq2SVslEHR0dlrAjHR0nwnYdHmm8sSgdHSfCdh0dHSKtkiKtkim7lCYmMVfKbR8dJ8J6LkYdYsg1HR0nwtDQ0M1drZIirZIdWLnQzYMefMfQxDaTz7S6wsOJHx0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0="),
-        new Name("text", 27, 10, "HR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0jmLCwsLCwgh0dHR0dHR0dHR0ebHEdHR0dHR0dHR1QqzEdHR0dHR0dHR0dHR0hkXodHR0dHR0dHR1QqzEdHUybpKBQfpYmR6acsLCcKR0dHR0dHR1QqzEdL6NoHmycPJ9ykXghkXodHR0dHR0dHR1QqzEdTq+ioKWpMFyvmi0hkXodHR0dHR0dHR1QqzEdSqo9HR0dHVyvnC0hkXodHR0dHR0dHR1QqzEdJ518JSQtMaNklnsjkXwdHR0dHR0dHR1QqzEdHUycsK1wgYoiTKpQZ6+YJx0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0d"),
-    };
-    static double[] Fit(Name n, int w, int h) {
-        if (w == n.W && h == n.H) return n.P;
-        var o = new double[w * h];
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            double fx = Math.Max(0, Math.Min(n.W - 1, (x + 0.5) * n.W / w - 0.5)), fy = Math.Max(0, Math.Min(n.H - 1, (y + 0.5) * n.H / h - 0.5));
-            int x0 = (int)fx, y0 = (int)fy, x1 = Math.Min(n.W - 1, x0 + 1), y1 = Math.Min(n.H - 1, y0 + 1); double dx = fx - x0, dy = fy - y0;
-            o[y * w + x] = (n.P[y0 * n.W + x0] * (1 - dx) + n.P[y0 * n.W + x1] * dx) * (1 - dy) + (n.P[y1 * n.W + x0] * (1 - dx) + n.P[y1 * n.W + x1] * dx) * dy;
-        }
-        return o;
-    }
-    public static string Front(int[] p, double sc) { int st, w = p[2] - p[0], h = Math.Min(p[3] - p[1], (int)Math.Round(26 * sc)); if (w < 40 || h < 14) return ""; var px = Macro.Shot(p[0], p[1], w, h, out st); return Read(px, st, w, h, sc); }
-    public static string Read(byte[] px, int st, int w, int h, double sc) {
-        var g = new double[w * h]; var lit = new int[w];
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * st + x * 3; double v = (px[i] + px[i + 1] + px[i + 2]) / 3.0; g[y * w + x] = v; if (v > 200) lit[x]++; }
-        string best = ""; double bs = 0.8;
-        foreach (var n in All) {
-            int nw = (int)Math.Round(n.W * sc), nh = (int)Math.Round(n.H * sc), pad = (int)Math.Round(3 * sc); if (nw > w || nh > h) continue;
-            double[] T = Fit(n, nw, nh); double mt = 0, vt = 0; foreach (var v in T) mt += v; mt /= T.Length; foreach (var v in T) vt += (v - mt) * (v - mt);
-            int dark = 99;
-            for (int c = 0; c < w; c++) {
-                // só onde começa um nome branco, depois de um vão
-                if (lit[c] == 0) { dark++; continue; } bool first = dark >= (int)Math.Round(4 * sc); dark = 0; if (!first) continue;
-                for (int x0 = Math.Max(0, c - pad - 2); x0 <= Math.Min(w - nw, c - pad + 2); x0++) for (int y0 = 0; y0 + nh <= h; y0++) {
-                    double mb = 0, vb = 0, ab = 0;
-                    for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) mb += g[(y0 + y) * w + x0 + x]; mb /= nw * nh;
-                    for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) { double d = g[(y0 + y) * w + x0 + x] - mb; vb += d * d; ab += d * (T[y * nw + x] - mt); }
-                    if (vb < nw * nh * 30.0) continue;
-                    double s = ab / Math.Sqrt(vt * vb); if (s > bs) { bs = s; best = n.Id; }
-                }
-            }
-        }
-        return best;
-    }
 }
 
 static class Program {
@@ -519,7 +497,7 @@ static class Program {
             case "ping": o["pong"] = true; break;
             case "running": { var f = new List<string>(); foreach (var n in S(r, "names").Split(',')) { if (n.Length == 0) continue; try { if (Process.GetProcessesByName(n).Length > 0) f.Add(n); } catch { } } o["found"] = f.ToArray(); break; }
             case "undoGroup": HotKeys.Group(I(r, "n", 0), I(r, "ms", 120000), I(r, "redo", 0) == 1); break;
-            case "hotkeys": { object l; Field.Layout(Macro.Arr(r, "fx"), Macro.Arr(r, "ec"), Macro.Arr(r, "tl"), S(r, "win")); r.TryGetValue("list", out l); HotKeys.Set(l, I(r, "on", 1) == 1); break; }
+            case "hotkeys": { object l; Field.Layout(Macro.Arr(r, "tl"), S(r, "win")); r.TryGetValue("list", out l); HotKeys.Set(l, I(r, "on", 1) == 1); break; }
             case "tlfocus":
                 // foco na timeline, sem apertar nada se ela já está em foco (apertado de novo, o Shift+3 pula para outra timeline)
                 if (!Macro.At(Macro.Arr(r, "tl"))) { Guarded(r, int.MinValue, 0); Keys("shift+3"); }
