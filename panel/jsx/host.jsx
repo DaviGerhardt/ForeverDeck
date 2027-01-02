@@ -27,7 +27,28 @@ function fd_frameSec(seq) { try { return Number(seq.getSettings().videoFrameRate
 function fd_deselectAll(seq) {
     try { var sel = seq.getSelection(); for (var i = 0; i < sel.length; i++) { try { sel[i].setSelected(false, false); } catch (e) {} } } catch (e2) {}
 }
+// Os clipes de uma trilha vêm em ordem de tempo: procura pela metade (uns 9 lidos em vez de centenas).
+// Se em algum ponto a ordem não bater, lê um por um, como antes.
 function fd_clipAt(track, t, tol, startOnly) {
+    var cs = track.clips, lo = 0, hi = cs.numItems - 1, sLo = -1e12, sHi = 1e12, k = -1, kc = null, ks = 0;
+    while (lo <= hi) {
+        var mid = (lo + hi) >> 1, m = cs[mid], ms = m ? m.start.seconds : NaN;
+        if (!(ms >= sLo && ms <= sHi)) return fd_clipScan(track, t, tol, startOnly);
+        if (ms <= t + tol) { k = mid; kc = m; ks = ms; sLo = ms; lo = mid + 1; } else { sHi = ms; hi = mid - 1; }
+    }
+    if (k < 0) return null;
+    if (!startOnly) return kc.end.seconds > t + tol ? kc : null;
+    if (Math.abs(ks - t) > tol) return null;
+    while (k > 0 && Math.abs(cs[k - 1].start.seconds - t) <= tol) { k--; kc = cs[k]; }
+    return kc;
+}
+// a mesma seleção? (mexer nela sem precisar custa tempo e pisca a tela)
+function fd_sameSel(a, b) {
+    var ids = {}, n = 0, i; for (i = 0; i < a.length; i++) if (a[i]) { ids["n" + a[i].nodeId] = true; n++; }
+    for (i = 0; i < b.length; i++) if (b[i]) { if (!ids["n" + b[i].nodeId]) return false; n--; }
+    return n === 0;
+}
+function fd_clipScan(track, t, tol, startOnly) {
     for (var i = 0; i < track.clips.numItems; i++) {
         var c = track.clips[i]; var s = c.start.seconds; // o fim só é lido quando pode ser este clipe (ler cada valor custa tempo em timelines grandes)
         if (startOnly) { if (Math.abs(s - t) <= tol) return c; }
@@ -59,10 +80,12 @@ function fd_target(mode, track, kind) {
             for (var j = tracks.numTracks - 1; j >= 0 && !picked.length; j--) { if (fd_locked(tracks[j])) continue; var c2 = fd_clipAt(tracks[j], t, tol, false); if (c2) { picked.push(c2); ti = j; how = "agulha"; } }
         }
         if (!picked.length) return fd_fail("Não há clipe na agulha. Pare a agulha num corte ou em cima do clipe.");
-        fd_deselectAll(seq);
-        for (var k = 0; k < picked.length; k++) picked[k].setSelected(true, k === picked.length - 1);
+        if (!fd_sameSel(sel, picked)) {
+            fd_deselectAll(seq);
+            for (var k = 0; k < picked.length; k++) picked[k].setSelected(true, k === picked.length - 1);
+        }
         FD_TARGET = picked[0]; FD_PICKED = picked;
-        if (ti < 0) { var id0 = FD_TARGET.nodeId; for (var x = 0; x < tracks.numTracks && ti < 0; x++) for (var y = 0; y < tracks[x].clips.numItems; y++) if (tracks[x].clips[y].nodeId === id0) { ti = x; break; } }
+        if (ti < 0) { var id0 = FD_TARGET.nodeId, s0 = FD_TARGET.start.seconds; for (var x = 0; x < tracks.numTracks && ti < 0; x++) { var cx = fd_clipAt(tracks[x], s0, 0.001, true); if (cx && cx.nodeId === id0) ti = x; } }
         var sg = fd_sig(FD_TARGET);
         return fd_ok({ name: FD_TARGET.name, count: picked.length, track: (isA ? "A" : "V") + (ti >= 0 ? ti + 1 : "?"), how: how, start: FD_TARGET.start.seconds, comps: sg.comps, keys: sg.keys, sig: sg.sig });
     } catch (e) { return fd_fail(e); }
@@ -96,6 +119,7 @@ function fd_sig(clip) {
 function fd_restoreSel() {
     try {
         var prev = FD_PREVSEL; FD_PREVSEL = null; if (!prev) return fd_ok({ n: -1 });
+        if (fd_sameSel(fd_seq().getSelection(), prev)) return fd_ok({ n: prev.length });
         fd_deselectAll(fd_seq());
         for (var i = 0; i < prev.length; i++) { try { prev[i].setSelected(true, i === prev.length - 1); } catch (e1) {} }
         return fd_ok({ n: prev.length });

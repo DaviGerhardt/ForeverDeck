@@ -72,12 +72,11 @@ class Applier {
       // arrastado do ForeverDeck e solto na timeline: vai para o clipe embaixo do ponto onde soltou
       const at = opts.at && isFinite(opts.at.x) && isFinite(opts.at.y) ? { x: Math.round(opts.at.x), y: Math.round(opts.at.y) } : null;
       const mode = at ? "drop" : P.target === "mouse" ? "mouse" : "auto";
-      await this.helper.cmd("waitKeysUp", { ms: 900 });
-      const cursor = await this.helper.cmd("cursor");
-      // alvo no Premiere e janela do Premiere ao mesmo tempo
-      const [tgt, pm] = await Promise.all([
+      // ao mesmo tempo: o alvo no Premiere e, do lado do Windows, a tecla subir, o mouse e a janela do Premiere
+      const win = async () => { await this.helper.cmd("waitKeysUp", { ms: 900 }); return [await this.helper.cmd("cursor"), await this.helper.cmd("premiere")]; };
+      const [tgt, [cursor, pm]] = await Promise.all([
         mode === "auto" ? this.bridge.call("fd_target", ["auto", "auto", preset.audio ? "audio" : "video"]) : Promise.resolve(null),
-        this.helper.cmd("premiere"),
+        win(),
       ]);
       if (!pm || !pm.found) throw new Error("Premiere não encontrado. Ele está aberto?");
       if (mode === "auto") {

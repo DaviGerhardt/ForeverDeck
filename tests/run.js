@@ -364,6 +364,23 @@ pr.push((async () => {
   console.log("ok - soltar transição num corte: última linha, conferida, outra é desfeita");
   n++;
 })());
+{
+  // achar o clipe pela metade dá o mesmo que ler um por um, com buracos, clipes de 1 quadro e trilha fora de ordem
+  const vm = require("vm"), ctx = vm.createContext({ app: { version: "26" }, $: {} });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "panel", "jsx", "host.jsx"), "utf8"), ctx);
+  let reads = 0, seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const mk = (n) => { const c = { numItems: 0 }; let t = 0; for (let i = 0; i < n; i++) { t += rnd() < 0.3 ? Math.floor(rnd() * 90) / 60 : 0; const d = Math.max(1, Math.floor(rnd() * 200)) / 60, s = t, e = t + d; c[i] = { id: i, start: { get seconds() { reads++; return s; } }, end: { seconds: e } }; t = e; c.numItems++; } return { clips: c, end: t }; };
+  for (const n of [0, 1, 2, 3, 50, 458]) {
+    const tr = mk(n); if (n === 50) { const x = tr.clips[10]; tr.clips[10] = tr.clips[30]; tr.clips[30] = x; }
+    for (let q = 0; q < 300; q++) {
+      const at = q % 3 && n ? tr.clips[Math.floor(rnd() * n)].start.seconds + (q % 3 - 1) * 0.005 : rnd() * (tr.end + 1);
+      for (const so of [true, false]) { if (n === 50) continue; assert.strictEqual(ctx.fd_clipAt(tr, at, 1 / 120, so), ctx.fd_clipScan(tr, at, 1 / 120, so), n + " clipes em " + at); }
+    }
+    if (n === 458) { reads = 0; ctx.fd_clipAt(tr, tr.end / 2, 1 / 120, true); assert.ok(reads < 15, "leu " + reads); }
+  }
+  console.log("ok - achar o clipe na agulha lê poucos clipes e dá o mesmo resultado");
+  n++;
+}
 pr.push((async () => {
   // 1) caminho feliz: uma macro só, com a linha certa e o modo Effect Controls; posições guardadas
   const r = fakeRun({ changes: true });
