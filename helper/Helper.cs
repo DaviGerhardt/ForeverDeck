@@ -72,7 +72,8 @@ static class W {
     // o Windows 11 economiza energia nos programas sem janela e ignora as pausas curtas deles: as de 6 ms viravam 15.
     // Pede para não economizar neste (4 = relógio, 1 = velocidade). Em Windows mais antigo o pedido não existe e nada muda.
     public static void FullSpeed() {
-        foreach (uint f in new uint[] { 4, 1 }) { try { var t = new THROTTLE { Version = 1, Control = f, State = 0 }; SetProcessInformation(GetCurrentProcess(), 4, ref t, 12); } catch { } }
+        // os dois juntos: um pedido substitui o anterior
+        foreach (uint f in new uint[] { 5, 1 }) { try { var t = new THROTTLE { Version = 1, Control = f, State = 0 }; if (SetProcessInformation(GetCurrentProcess(), 4, ref t, 12)) return; } catch { } }
     }
     [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -1149,15 +1150,15 @@ static class Macro {
         if (TryClickTab(t, sc, label, o)) return WaitFront(t, sc, label);
         // ela está fora da parte visível da fileira. A rodinha em cima das abas passa para a aba vizinha (e a fileira anda junto):
         // vai para a direita até ela aparecer; se chegar na ponta, volta para a esquerda
-        var lim = Stopwatch.StartNew(); int dir = -120, ends = 0, n = 0; int[] p = { t.S[0], t.S[1], t.S[0] + t.S[2], t.S[1] + t.S[3] }; int wx = t.S[0] + t.S[2] / 2, wy = t.S[1] + t.Cy;
+        var lim = Stopwatch.StartNew(); int dir = -120, ends = 0, still = 0, n = 0; int[] p = { t.S[0], t.S[1], t.S[0] + t.S[2], t.S[1] + t.S[3] }; int wx = t.S[0] + t.S[2] / 2, wy = t.S[1] + t.Cy;
         var cur = NowTab(p, sc);
         while (lim.ElapsedMilliseconds < 2500 && ends < 2) {
             if (Program.Guard(Hw, wx, wy) != null) return false;
             Wheel(wx, wy, dir); n++;
             var w = Stopwatch.StartNew(); Tab now = cur; bool moved = false;
-            while (w.ElapsedMilliseconds < 180 && !moved) { Thread.Sleep(8); now = NowTab(p, sc); moved = now != null && (cur == null || !SameName(now, cur)); }
-            if (!moved) { ends++; dir = -dir; continue; }
-            cur = now; o["wheel_" + label] = n;
+            while (w.ElapsedMilliseconds < 300 && !moved) { Thread.Sleep(8); now = NowTab(p, sc); moved = now != null && (cur == null || !SameName(now, cur)); }
+            if (!moved) { if (++still >= 2) { ends++; still = 0; dir = -dir; } continue; } // parada 2 vezes seguidas: é a ponta (uma só pode ser o Premiere ocupado)
+            still = 0; cur = now; o["wheel_" + label] = n;
             if (SameName(now, t)) { St(label + ": aba de volta pela rodinha (" + n + ")"); return true; }
             if (TryClickTab(t, sc, label, o)) return WaitFront(t, sc, label);
         }
