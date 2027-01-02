@@ -70,6 +70,8 @@ static class W {
 // Teclas dos presets, do jeito cuidadoso:
 //  - só reage com o Premiere na frente (nem diálogo aberto, nem menu aberto);
 //  - se você está digitando num campo (cursor de texto, campo em foco ou digitando números agora mesmo), a tecla vai pro Premiere normal;
+//  - tecla que também escreve (número, letra, sem Ctrl nem Alt) só vale com a TIMELINE em foco (borda azul): em outro painel
+//    pode haver um campo aberto que o Windows não enxerga (o Properties de um texto, um texto sendo escrito no Program);
 //  - enquanto decide (milissegundos), segura as próximas teclas e devolve tudo na mesma ordem, então nada se perde nem troca de lugar.
 static class HotKeys {
     struct Ev { public int vk, scan, mods; public uint flags; public bool up, hot; }
@@ -79,7 +81,10 @@ static class HotKeys {
     static readonly HashSet<int> DropUp = new HashSet<int>();
     static readonly Dictionary<uint, bool> IsPr = new Dictionary<uint, bool>();
     static bool pending, on, started;
-    static long lastType = -100000;
+    static long lastType = -100000, lastClick = -100000;
+    // onde a timeline fica (o app manda o lugar guardado; cada preset aplicado atualiza)
+    static volatile int[] TlRect; static volatile string TlWin = "";
+    public static void Timeline(int[] tl, string win) { if (tl == null) return; TlRect = tl; TlWin = win ?? ""; }
     static W.LLProc proc, mproc;
     static IntPtr hook = IntPtr.Zero, mhook = IntPtr.Zero;
     // "um Ctrl+Z desfaz tudo": depois de aplicar, o app diz quantos passos extras ficaram no histórico.
@@ -91,7 +96,7 @@ static class HotKeys {
     public static void Group(int n, int ms, bool redo) { lock (L) { groupN = Math.Max(0, Math.Min(20, n)); groupUntil = Clock.ElapsedMilliseconds + ms; groupRedo = false; redoOk = redo; } }
     static IntPtr MProc(int code, IntPtr w, IntPtr l) {
         // clique cancela (pode mudar algo no Premiere); a rodinha não (só rola ou dá zoom na timeline, não entra no histórico)
-        if (code >= 0) { int m = w.ToInt32(); if (m == 0x201 || m == 0x204 || m == 0x207) lock (L) { if (groupN > 0) GroupNote("cancel", "clique do mouse"); groupN = 0; } }
+        if (code >= 0) { int m = w.ToInt32(); if (m == 0x201 || m == 0x204 || m == 0x207) lock (L) { lastClick = Clock.ElapsedMilliseconds; if (groupN > 0) GroupNote("cancel", "clique do mouse"); groupN = 0; } }
         return W.CallNextHookEx(mhook, code, w, l);
     }
     // manda os passos extras (desfazer ou refazer); só arma o próximo (refazer ou desfazer) se mandou todos
@@ -212,6 +217,38 @@ static class HotKeys {
         return null;
     }
 
+    // teclas que escrevem algo num campo (Espaço fica de fora: o Shift+Espaço da busca vale em qualquer painel)
+    public static bool Writes(int vk, int mods) {
+        if ((mods & (CTRL | ALT)) != 0) return false;
+        return (vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5A) || (vk >= 0x60 && vk <= 0x6F) || (vk >= 0xBA && vk <= 0xE2);
+    }
+    // a timeline está em foco? null = sim. q: painel com a borda azul agora; tl: lugar guardado (null se não sabe)
+    public static string TlSays(int[] q, int[] tl, int winW) {
+        const string no = "a timeline não está em foco";
+        if (q == null) return no;
+        // ainda não sabe onde ela fica: aceita só um painel largo como uma timeline (o 1º preset aplicado ensina o lugar)
+        if (tl == null) return q[2] - q[0] >= winW / 2 ? null : no;
+        // mesmo lugar, ou a timeline foi esticada/encolhida: o painel em foco cobre quase o mesmo pedaço da tela
+        double w = Math.Min(q[2], tl[2]) - Math.Max(q[0], tl[0]), h = Math.Min(q[3], tl[3]) - Math.Max(q[1], tl[1]);
+        if (w <= 0 || h <= 0) return no;
+        double a = Math.Min((double)(q[2] - q[0]) * (q[3] - q[1]), (double)(tl[2] - tl[0]) * (tl[3] - tl[1]));
+        return w * h >= a * 0.7 ? null : no;
+    }
+    static string NotTimeline() {
+        IntPtr fg = W.GetForegroundWindow();
+        if (W.GetAncestor(fg, 3) != fg) return "um painel solto está em foco";
+        W.RECT r; if (!W.GetWindowRect(fg, out r)) return null;
+        int w = r.R - r.L, h = r.B - r.T; var tl = TlWin == w + "x" + h ? TlRect : null;
+        string no = null;
+        // acabou de clicar: dá um instante para a borda azul chegar no painel novo
+        while (true) {
+            if (tl != null && Macro.At(tl)) return null;
+            no = TlSays(Macro.Focused(r), tl, w);
+            if (no == null || Clock.ElapsedMilliseconds - lastClick > 300) return no;
+            Thread.Sleep(15);
+        }
+    }
+
     static void Inject(Ev e) {
         var i = new W.INPUT { type = 1 };
         i.u.ki = new W.KEYBDINPUT { wVk = (ushort)e.vk, wScan = (ushort)e.scan, dwFlags = ((e.flags & 1) != 0 ? 1u : 0u) | (e.up ? 2u : 0u) };
@@ -238,6 +275,7 @@ static class HotKeys {
             if (!hot && !e.up) { int m = Mods(); lock (L) hot = on && Combos.Contains(e.vk | (m << 16)); if (hot) e.mods = m; }
             if (hot) {
                 string why = Writing();
+                if (why == null && Writes(e.vk, e.mods)) { try { why = NotTimeline(); } catch { } }
                 if (why == null) {
                     int mods = e.hot ? e.mods : Mods();
                     dropping.Add(e.vk); lock (L) DropUp.Add(e.vk);
@@ -287,7 +325,13 @@ static class Program {
             case "ping": o["pong"] = true; break;
             case "running": { var f = new List<string>(); foreach (var n in S(r, "names").Split(',')) { if (n.Length == 0) continue; try { if (Process.GetProcessesByName(n).Length > 0) f.Add(n); } catch { } } o["found"] = f.ToArray(); break; }
             case "undoGroup": HotKeys.Group(I(r, "n", 0), I(r, "ms", 120000), I(r, "redo", 0) == 1); break;
-            case "hotkeys": { object l; r.TryGetValue("list", out l); HotKeys.Set(l, I(r, "on", 1) == 1); break; }
+            case "tlfocus": 
+                // leva o foco para a timeline. Se ela já está em foco, não aperta nada: com mais de uma timeline aberta,
+                // o Shift+3 apertado de novo pula para a outra
+                bool had = Macro.At(Macro.Arr(r, "tl")); o["had"] = had;
+                if (!had) { Guarded(r, int.MinValue, 0); Keys("shift+3"); }
+                break;
+            case "hotkeys": { object l; HotKeys.Timeline(Macro.Arr(r, "tl"), S(r, "win")); r.TryGetValue("list", out l); HotKeys.Set(l, I(r, "on", 1) == 1); break; }
             case "fg": Fg(o); break;
             case "premiere": Premiere(o); break;
             case "focus": o["ok"] = Focus(new IntPtr(Convert.ToInt64(S(r, "hwnd", "0")))); break;
@@ -607,7 +651,7 @@ static class Macro {
 
     static byte[] Px(int x, int y, int w, int h, out int st) { using (var b = Program.Grab(x, y, Math.Max(1, w), Math.Max(1, h))) return Program.Pixels(b, out st); }
     static bool Blue(byte[] p, int i) { int B = p[i], G = p[i + 1], R = p[i + 2]; return B > 170 && B - R > 90 && G > 70 && G < 200; }
-    static int[] Arr(Dictionary<string, object> r, string k) {
+    public static int[] Arr(Dictionary<string, object> r, string k) {
         object v; if (!r.TryGetValue(k, out v) || v == null) return null;
         var a = v as System.Collections.ArrayList; if (a == null || a.Count != 4) return null;
         var o = new int[4]; for (int i = 0; i < 4; i++) o[i] = Convert.ToInt32(a[i]); return o;
@@ -652,6 +696,9 @@ static class Macro {
         return false;
     }
     static bool BorderAt(int[] p) { return EdgeAt(p[0], p[2], p[1] - 3) && EdgeAt(p[0], p[2], p[3] + 3); }
+    // o painel deste lugar está em foco? Basta a borda de cima ou a de baixo (um aviso do Premiere pode cobrir uma delas)
+    public static bool At(int[] p) { return p != null && (EdgeAt(p[0], p[2], p[1] - 3) || EdgeAt(p[0], p[2], p[3] + 3)); }
+    public static int[] Focused(W.RECT r) { return FindPanel(r); }
     static bool WaitBorder(int[] p, int ms) {
         var t = Stopwatch.StartNew();
         do { if (BorderAt(p)) return true; Thread.Sleep(8); } while (t.ElapsedMilliseconds < ms);
@@ -870,19 +917,19 @@ static class Macro {
     }
     // acha a aba guardada na fileira de agora (pelo desenho do nome) e clica nela;
     // se a fileira rolou e a aba sumiu, rola as abas com a rodinha até ela aparecer
-    static void ClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
-        if (t == null) return;
+    static bool ClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
+        if (t == null) return true;
         int[] dirs = { 0, -120, -120, -120, 120, 120, 120, 120, 120, 120 };
         int k;
         for (k = 0; k < dirs.Length; k++) {
             if (dirs[k] != 0) {
                 int wx = t.S[0] + t.S[2] / 2, wy = t.S[1] + t.Cy;
-                if (Program.Guard(Hw, wx, wy) != null) return;
+                if (Program.Guard(Hw, wx, wy) != null) return true;
                 Wheel(wx, wy, dirs[k]); Thread.Sleep(30);
             }
-            if (TryClickTab(t, sc, label, o)) { if (k > 0) o["wheel_" + label] = k; return; }
+            if (TryClickTab(t, sc, label, o)) { if (k > 0) o["wheel_" + label] = k; return true; }
         }
-        St(label + ": aba não está visível");
+        St(label + ": aba não está visível"); return false;
     }
     static bool TryClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
         int st; var now = Px(t.S[0], t.S[1], t.S[2], t.S[3], out st);
@@ -896,7 +943,8 @@ static class Macro {
         }
         o["tabScore_" + label] = Math.Round(best, 2);
         if (bestX < 0 || best < 0.55) return false;
-        int cx = t.S[0] + bestX + (int)Math.Round(8 * sc), cy = t.S[1] + t.Cy;
+        // no meio do nome: longe do "×" de fechar, que fica antes do nome nas abas de timeline, e do menu, que fica depois
+        int cx = t.S[0] + bestX + t.W * 55 / 100, cy = t.S[1] + t.Cy;
         if (Program.Guard(Hw, cx, cy) != null) return true;
         W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04);
         o["tab_" + label] = new[] { cx, cy }; St(label + ": aba de volta");
@@ -938,7 +986,7 @@ static class Macro {
         int idx = Program.I(r, "idx"), minText = Program.I(r, "minText", 10);
         double sc = D(r, "sc", 1); Sc = sc; int sc4 = Math.Max(4, (int)Math.Round(sc * 4));
         int[] fx = Arr(r, "fx"), ec = Arr(r, "ec"), tl = Arr(r, "tl");
-        Tab tabFx = null, tabEc = null; bool wasTl = false;
+        Tab tabFx = null, tabEc = null, tabTl = null; bool wasTl = false; BeforeFile = Program.S(r, "before");
         int syo = Program.I(r, "syo", 58), sxo = Program.I(r, "sxo", 60);
         W.POINT cur; W.GetCursorPos(out cur);
         bool typed = false; int sx = 0, sy = 0; int[] R = null;
@@ -984,6 +1032,7 @@ static class Macro {
             }
             o["fx"] = fx; if (ec != null) o["ec"] = ec; if (tl != null) o["tl"] = tl;
             St("painéis");
+            if (wasTl && tl != null) { int sq; var sT = Strip(tl, sc); tabTl = ActiveTab(Cut(full0, fst0, wr, sT, out sq), sq, sT, sc); }
             // 2) busca do painel Effects (a altura guardada primeiro; procura as outras só se precisar)
             // alturas bem separadas uma da outra (nunca vira clique duplo)
             var ys = new List<int>();
@@ -1101,13 +1150,13 @@ static class Macro {
             // 6) limpa a busca
             if (Program.S(r, "clear", "1") != "0") { Clear(sx, sy, R, sc4, o); typed = false; }
             // 7) deixa o Premiere como estava: abas da frente e foco na timeline
-            Restore(tabEc, tabFx, wasTl, o);
+            Restore(tabEc, tabFx, tabTl, tl, wasTl, o);
             W.SetCursorPos(cur.X, cur.Y);
             St("fim");
             o["ok"] = true;
         } catch (Stop e) {
             if (typed) { try { Clear(sx, sy, R, sc4, o); } catch { } }
-            if (e.Stage != "depois" && e.Stage != "start") { try { Restore(tabEc, tabFx, wasTl, o); } catch { } }
+            if (e.Stage != "depois" && e.Stage != "start") { try { Restore(tabEc, tabFx, tabTl, tl, wasTl, o); } catch { } }
             try { W.SetCursorPos(cur.X, cur.Y); } catch { }
             St("parou: " + e.Stage);
             o["ok"] = false; o["stage"] = e.Stage; o["error"] = e.Message;
@@ -1118,12 +1167,40 @@ static class Macro {
     // e sempre volta o foco para a timeline, para o Ctrl+Z seguinte desfazer lá (e não no painel Effects).
     // Não depende de saber onde a timeline estava: com o layout mudado, essa conferência errava.
     static double Sc = 1;
-    static void Restore(Tab tabEc, Tab tabFx, bool wasTl, Dictionary<string, object> o) {
-        ClickTab(tabEc, Sc, "ec", o);
-        ClickTab(tabFx, Sc, "fx", o);
+    static string BeforeFile = "";
+    static bool InFrame(int[] p, Tab t) { return t != null && Math.Abs(p[0] - t.S[0]) <= 6 && Math.Abs(p[1] - t.S[1]) <= 6; }
+    static void Restore(Tab tabEc, Tab tabFx, Tab tabTl, int[] tl, bool wasTl, Dictionary<string, object> o) {
+        bool b1 = ClickTab(tabEc, Sc, "ec", o), b2 = ClickTab(tabFx, Sc, "fx", o);
+        if (!b1 || !b2) { o["tabMiss"] = (b1 ? "" : "ec ") + (b2 ? "" : "fx"); SaveBefore(); } // não achou a aba de antes: guarda como a tela estava
         // o cursor ainda na busca: sai dela com Esc (como no começo); só então o Shift+3 não vira "#" no campo
         if (Caret()) { try { LeaveField("fim"); } catch { o["warn"] = "O cursor ficou na busca do painel Effects."; return; } }
-        PanelKey("shift+3", "fim"); St("foco na timeline" + (wasTl ? "" : " (antes estava em outro painel)"));
+        // estava numa timeline: volta clicando na aba dela. O Shift+3 pularia para a outra timeline quando há mais de uma aberta
+        // (e a aba devolvida em cima pode ser justamente outra timeline)
+        bool back = false;
+        if (wasTl && tl != null) {
+            back = WaitBorder(tl, 24);
+            if (!back && tabTl != null) { G("fim"); back = TryClickTab(tabTl, Sc, "tl", o) && WaitBorder(tl, 200); }
+        }
+        if (!back) {
+            PanelKey("shift+3", "fim");
+            if (tl == null || !WaitBorder(tl, 120)) {
+                // a timeline mudou de tamanho ou de lugar: aprende o novo (nunca a moldura do Effects ou do Effect Controls,
+                // que ainda pode estar com a borda se o Premiere demorar a responder)
+                var q = FindPanel(Wr0); if (q != null && !InFrame(q, tabFx) && !InFrame(q, tabEc)) { tl = q; o["tl"] = q; }
+            }
+        }
+        HotKeys.Timeline(tl, (Wr0.R - Wr0.L) + "x" + (Wr0.B - Wr0.T));
+        St("foco na timeline" + (wasTl ? "" : " (antes estava em outro painel)"));
+    }
+    static void SaveBefore() {
+        try {
+            if (BeforeFile == "" || Full0 == null) return;
+            int w = Wr0.R - Wr0.L, h = Wr0.B - Wr0.T; Directory.CreateDirectory(Path.GetDirectoryName(BeforeFile));
+            using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
+                var d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+                Marshal.Copy(Full0, 0, d.Scan0, Math.Min(Full0.Length, d.Stride * h)); b.UnlockBits(d); b.Save(BeforeFile, ImageFormat.Png);
+            }
+        } catch { }
     }
     static void Clear(int sx, int sy, int[] R, int sc4, Dictionary<string, object> o) {
         // com efeitos pesados (Sapphire, BCC) o Premiere demora a responder: tenta de novo com calma

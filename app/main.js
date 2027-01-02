@@ -290,7 +290,7 @@ async function safeUndo(tgt) {
   try {
     const pm = await helper.cmd("premiere"); if (!pm.found) return false;
     await helper.cmd("focus", { hwnd: pm.hwnd });
-    await helper.cmd("keys", { combo: "shift+3", guard: pm.hwnd });
+    await helper.cmd("tlfocus", { tl: C.prefs.layout && C.prefs.layout.tl, guard: pm.hwnd });
     await new Promise((r) => setTimeout(r, 120));
     await helper.cmd("keys", { combo: "ctrl+z", guard: pm.hwnd });
     await new Promise((r) => setTimeout(r, 300));
@@ -909,13 +909,19 @@ function keyLog(line) {
 async function armKeys() {
   if (!helper.available || helper.stopped) return;
   const list = Object.keys(C.keys).filter((k) => C.keys[k]).map((k) => K.toVk(k)).filter(Boolean);
-  try { await helper.cmd("hotkeys", { list, on: C.prefs.keysPaused ? 0 : 1 }); } catch (e) {}
+  try { await helper.cmd("hotkeys", Object.assign({ list, on: C.prefs.keysPaused ? 0 : 1 }, C.prefs.layout && C.prefs.layout.tl ? { tl: C.prefs.layout.tl, win: C.prefs.layout.win } : {})); } catch (e) {}
 }
 helper.on("spawn", () => armKeys());
 helper.on("dead", () => { if (!helper.stopped && Object.keys(C.keys).length) setTimeout(() => armKeys(), 1500); });
+let focusTold = 0;
 helper.on("event", async (m) => {
   const combo = K.fromVk(m.vk, m.mods);
-  if (m.ev === "pass") { keyLog(combo + " passou para o Premiere: " + m.why); return; }
+  if (m.ev === "pass") { 
+    keyLog(combo + " passou para o Premiere: " + m.why);
+    // de vez em quando explica por que a tecla não aplicou (sem repetir a cada número digitado)
+    if (/em foco$/.test(m.why) && C.keys[combo] && Date.now() - focusTold > 10 * 60e3) { focusTold = Date.now(); note({ ok: true, at: Date.now(), msg: "A tecla " + combo + " foi para o Premiere, porque o foco não estava na timeline. Para aplicar, clique na timeline antes." }); }
+    return;
+  }
   if (m.ev === "group") {
     keyLog("Ctrl+Z junto: " + m.what + " (" + m.why + ")");
     if (m.what === "cancel") note({ ok: true, at: Date.now(), msg: "O próximo Ctrl+Z vai desfazer um passo por vez (" + m.why + " antes dele)." });

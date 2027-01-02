@@ -59,6 +59,12 @@ t("sons soltos do Explorador: só o caminho, com aviso se o arquivo sumir", () =
   const r = sounds.merge(L, cache); assert.deepStrictEqual(r.pending, []); assert.ok(r.fresh[a]); // a análise espera o arquivo voltar
   assert.ok(fs.existsSync(path.join(dir, "outro.wav")) && fs.existsSync(b)); // nada foi mexido
 });
+t("teclas que escrevem: só com a timeline em foco, e a macro não aperta Shift+3 com ela já em foco", () => {
+  const cs = fs.readFileSync(path.join(__dirname, "..", "helper", "Helper.cs"), "utf8"), ap = fs.readFileSync(path.join(__dirname, "..", "app", "lib", "apply.js"), "utf8");
+  assert.ok(/if \(why == null && Writes\(e\.vk, e\.mods\)\) \{ try \{ why = NotTimeline\(\)/.test(cs));
+  assert.ok(!/combo: "shift\+3"/.test(ap) && /cmd\("tlfocus"/.test(ap));
+  assert.ok(/back = WaitBorder\(tl, 24\)[\s\S]{0,260}if \(!back\) \{\s*PanelKey\("shift\+3", "fim"\)/.test(cs));
+});
 t("busca: nomes com números ficam em sequência", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "app", "renderer", "common.js"), "utf8");
   const FD = new Function(src.slice(0, src.indexOf("FD.play = {")) + ";return FD;")();

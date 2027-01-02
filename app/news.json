@@ -1,4 +1,10 @@
 {
+  "0.1.67": [
+    "Números digitados no painel Properties ou num texto não aplicam mais preset: a tecla só vale com a timeline em foco. A busca do Shift+Espaço continua valendo em qualquer painel.",
+    "Com mais de uma timeline aberta, o ForeverDeck volta para aquela em que você estava depois de aplicar um preset.",
+    "Arraste a agulha na onda e ouça o som aos poucos, como no Premiere.",
+    "Na busca do Shift+Espaço, passar o mouse num som toca a prévia."
+  ],
   "0.1.66": [
     "Recentes: a aba Sons ganhou uma pasta com os últimos 20 sons que você usou no Premiere.",
     "Presets e sons com o mesmo nome e números diferentes ficam juntos e em ordem, na lista e na busca: \"180 a 220\" vem antes de \"280 a 320\".",
