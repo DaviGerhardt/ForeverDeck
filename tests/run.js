@@ -63,7 +63,9 @@ t("digitando no Properties ou num texto: a tecla nunca aplica preset", () => {
   const cs = fs.readFileSync(path.join(__dirname, "..", "helper", "Helper.cs"), "utf8"), mj = fs.readFileSync(path.join(__dirname, "..", "app", "main.js"), "utf8");
   assert.ok(/string why = Field\.Busy\(e\.vk, e\.mods\) \?\? Writing\(\);/.test(cs)); // as duas conferências, sempre antes de aplicar
   assert.ok(/ms\.extra != W\.Mark\) Field\.Mouse/.test(cs)); // cliques do próprio app não contam
-  assert.ok(/text = !r \|\| !r\.ok \|\| !!r\.text/.test(mj)); // na dúvida, digita
+  assert.ok(/if \(open > 0\) return/.test(cs) && /if \(ask != 0\) return/.test(cs)); // na dúvida, digita
+  assert.ok(/Field\.Reset\(\); Macro\.Run\(r, o\)/.test(cs)); // clique feito durante a aplicação continua valendo
+  assert.ok(/EvalScript/.test(mj)); // painel antigo: fica como era
   const vm = require("vm"), ctx = { app: { project: {} } }; vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "panel", "jsx", "host.jsx"), "utf8"), ctx);
   const clip = (...m) => ({ mediaType: "Video", components: Object.assign(m.map((x) => ({ matchName: x })), { numItems: m.length }) });

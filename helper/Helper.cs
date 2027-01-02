@@ -269,16 +269,19 @@ static class HotKeys {
 // então nem o mouse nem as teclas esperam. Na dúvida, a tecla digita em vez de aplicar.
 static class Field {
     public const int NONE = 0, VALUE = 1, TEXT = 2;
-    struct Click { public W.POINT a, b; public bool dbl; public IntPtr win; }
+    struct Click { public W.POINT a, b; public bool dbl; public IntPtr win; public int esc, ent; }
     static readonly object L = new object();
     static readonly Queue<Click> Q = new Queue<Click>();
     static readonly Stopwatch Clock = Stopwatch.StartNew();
-    static int mode, open, ask, asked; static long askAt; static bool typeTool, started;
+    static int mode, open, ask, asked, escN, entN; static long askAt; static bool typeTool, started;
     static int[] Fx, Ec, Tl; static string Win = "";
     static readonly List<int[]> Seen = new List<int[]>(); // molduras já vistas (evita procurar a borda na tela inteira a cada clique)
-    static Click cur; static long lastDown = -100000; static W.POINT lastPt; static bool down;
+    static Click cur; static long lastDown = -100000, lastDbl = -100000; static W.POINT lastPt; static bool down;
 
-    public static void Layout(int[] fx, int[] ec, int[] tl, string win) { lock (L) { Fx = fx; Ec = ec; Tl = tl; Win = win ?? ""; } }
+    public static void Layout(int[] fx, int[] ec, int[] tl, string win) {
+        // um preset que falhou esquece os lugares no app: aqui fica o último que se sabia
+        lock (L) { if (fx == null && ec == null && tl == null) return; Fx = fx; Ec = ec; Tl = tl; Win = win ?? ""; }
+    }
     public static void Reset() { lock (L) { mode = NONE; ask = 0; Monitor.PulseAll(L); } }
     static void Start() { if (started) return; started = true; var t = new Thread(Loop); t.IsBackground = true; t.Start(); }
 
@@ -287,10 +290,11 @@ static class Field {
         lock (L) {
             if (msg == 0x201) {
                 bool near = Math.Abs(p.X - lastPt.X) <= 6 && Math.Abs(p.Y - lastPt.Y) <= 6;
+                if (near && time >= lastDbl && time - lastDbl <= W.GetDoubleClickTime()) { down = false; return; } // 3º clique do mesmo gesto
                 cur = new Click { a = p, dbl = near && time - lastDown <= W.GetDoubleClickTime() && time >= lastDown, win = W.WindowFromPoint(p) };
-                if (cur.dbl) lastDown = -100000; else lastDown = time; lastPt = p; down = true;
+                if (cur.dbl) { lastDbl = time; lastDown = -100000; } else lastDown = time; lastPt = p; down = true;
             } else if (msg == 0x202 && down) {
-                down = false; cur.b = p; Start();
+                down = false; cur.b = p; cur.esc = escN; cur.ent = entN; Start();
                 if (Q.Count < 20) { Q.Enqueue(cur); open++; Monitor.PulseAll(L); }
             }
         }
@@ -299,9 +303,9 @@ static class Field {
     public static bool Cares(int vk) { return vk == 0x1B || vk == 0x0D || vk == 0x54 || (vk >= 0x41 && vk <= 0x5A && "VABNRCYUPHZ".IndexOf((char)vk) >= 0); }
     public static void Key(int vk, int mods) {
         lock (L) {
-            if (vk == 0x1B) { mode = NONE; ask = 0; return; }
-            if (vk == 0x0D) { if (mode == VALUE) mode = NONE; return; } // num texto, Enter é só uma linha nova
-            if (mode != NONE || mods != 0) return;
+            if (vk == 0x1B) { escN++; mode = NONE; ask = 0; return; }
+            if (vk == 0x0D) { entN++; if (mode == VALUE) mode = NONE; return; } // num texto, Enter é só uma linha nova
+            if (mode != NONE || ask != 0 || mods != 0 || Caret()) return; // letra escrita num campo não é troca de ferramenta
             if (vk == 0x54) typeTool = true; // T: ferramenta de texto; as outras ferramentas saem dela
             else typeTool = false;
         }
@@ -322,7 +326,9 @@ static class Field {
                 if (left <= 0) break;
                 Monitor.Wait(L, (int)left);
             }
-            // sem resposta a tempo: na dúvida, digita
+            // ainda sem resposta: na dúvida, digita (e não fica preso para sempre se ela nunca vier)
+            if (ask != 0 && Clock.ElapsedMilliseconds - askAt > 15000) ask = 0;
+            if (open > 0) return "clique ainda sendo conferido";
             if (ask != 0) return "duplo clique num texto (sem resposta do Premiere)";
             return mode == VALUE ? "campo do Properties aberto" : mode == TEXT ? "escrevendo um texto" : null;
         }
@@ -342,6 +348,23 @@ static class Field {
         if (timeline) return NONE;
         if (now == TEXT) return TEXT;                             // mexendo no cursor dentro do texto, no Program
         return type ? -1 : NONE;
+    }
+
+    // aplica a regra, já contando o que aconteceu no teclado depois do clique. Devolve o número da pergunta, ou 0
+    static int Settle(Click c, string tab, bool onTabs, bool timeline, bool drag, bool tools) {
+        lock (L) {
+            if (c.esc != escN) return 0;                                   // Esc depois do clique: já saiu do campo
+            if (tools) { typeTool = true; return 0; }                      // barra de ferramentas: pode ter escolhido a de texto
+            int now = Next(ask != 0 ? TEXT : mode, tab, onTabs, timeline, drag, c.dbl, typeTool);
+            if (now == -1) { ask = ++asked; askAt = Clock.ElapsedMilliseconds; return ask; }
+            if (now == VALUE && c.ent != entN) now = NONE;                 // Enter depois do clique: valor já confirmado
+            if (now == TEXT && ask != 0) return 0;                         // continua esperando a resposta
+            mode = now; ask = 0; return 0;
+        }
+    }
+    static bool Caret() {
+        uint p; var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO));
+        try { return W.GetGUIThreadInfo(W.GetWindowThreadProcessId(W.GetForegroundWindow(), out p), ref gi) && (gi.hwndCaret != IntPtr.Zero || (gi.flags & 1) != 0); } catch { return false; }
     }
 
     // ---------- onde foi o clique ----------
@@ -364,29 +387,29 @@ static class Field {
         uint pid; W.GetWindowThreadProcessId(c.win, out pid); if (!Pr(pid)) return; // fora do Premiere: nada muda
         IntPtr root = W.GetAncestor(c.win, 2); W.RECT wr; if (!W.GetWindowRect(root, out wr)) return;
         int w = wr.R - wr.L, h = wr.B - wr.T; if (w < 500 || h < 300) return; // menu, lista aberta, aviso
+        if (!W.IsWindowEnabled(root) || Cls(root) == "#32770") return; // diálogo do Premiere (importar, salvar...)
         double sc = Scale(root);
         int[] fx, ec, tl; lock (L) { bool k = Win == w + "x" + h; fx = k ? Fx : null; ec = k ? Ec : null; tl = k ? Tl : null; }
         var known = new List<int[]>(); foreach (var p in new[] { tl, fx, ec }) if (p != null) known.Add(p); known.AddRange(Seen);
         // painel clicado: o que tem a borda azul agora e contém o clique (a borda demora um instante para chegar)
-        int[] q = null; var t = Stopwatch.StartNew();
+        // (a procura na tela inteira é feita no máximo 3 vezes; na barra de menus, uma)
+        int[] q = null; var t = Stopwatch.StartNew(); int looks = 0; bool bar = c.a.Y < wr.T + 70 * sc;
         while (q == null) {
             foreach (var p in known) if (In(p, c.a) && Macro.Lit(p)) { q = p; break; }
-            if (q == null) { var f = Macro.Front(wr); if (In(f, c.a)) { q = f; if (Seen.Count >= 8) Seen.RemoveAt(0); Seen.Add(f); } }
-            if (q != null || t.ElapsedMilliseconds > 300) break;
+            if (q == null && t.ElapsedMilliseconds >= looks * 90 && looks < 3) { looks++; var f = Macro.Front(wr); if (In(f, c.a)) { q = f; if (Seen.Count >= 8) Seen.RemoveAt(0); Seen.Add(f); } }
+            if (q != null || bar || t.ElapsedMilliseconds > 250) break;
             Thread.Sleep(12);
         }
         bool lit = q != null;
         if (q == null) foreach (var p in known) if (In(p, c.a)) { q = p; break; }
         string tab = q == null ? "" : Tabs.Front(q, sc);
         bool onTabs = q != null && c.a.Y < q[1] + 24 * sc;
-        bool isTl = q != null && (tl != null ? Cover(q, tl) : q[2] - q[0] >= w / 2 && q[1] > wr.T + h / 3);
+        bool isTl = q != null && (tl != null && Cover(q, tl) || q[2] - q[0] >= w * 0.35 && q[1] > wr.T + h * 0.3);
         bool drag = Math.Abs(c.a.X - c.b.X) > 4 * sc || Math.Abs(c.a.Y - c.b.Y) > 4 * sc;
-        int before, now, id = 0; bool tt;
-        lock (L) {
-            before = mode; tt = typeTool;
-            now = Next(mode, tab, onTabs, isTl, drag, c.dbl, typeTool);
-            if (now == -1) { id = ask = ++asked; askAt = Clock.ElapsedMilliseconds; } else { mode = now; ask = 0; }
-        }
+        if (drag && !isTl && tab != "properties" && In(tl, c.b)) isTl = true; // arrastou e soltou na timeline: o foco foi para lá
+        int before, now; bool tt; lock (L) { before = mode; tt = typeTool; }
+        int id = Settle(c, tab, onTabs, isTl, drag, q == null && !bar && !c.dbl);
+        lock (L) now = id != 0 ? -1 : mode;
         if (id != 0) HotKeys.Emit(new Dictionary<string, object> { { "ev", "isText" }, { "n", id }, { "wait", tt ? 1 : 0 } });
         // só nomes técnicos do Windows, para entender um caso que não funcionou (nada do que você escreve)
         if (now != before) {
@@ -497,7 +520,7 @@ static class Program {
             case "locate": Locate(r, o); break;
             case "snap": Snap(r); break;
             case "cmp": Cmp(r, o); break;
-            case "macro": Macro.Run(r, o); Field.Reset(); break;
+            case "macro": Field.Reset(); Macro.Run(r, o); break; // antes: o que você clicar durante a aplicação continua valendo
             case "isText": Field.Answer(I(r, "n"), I(r, "text", 1) == 1); break;
             case "wheel": Guarded(r, I(r, "x"), I(r, "y")); Macro.WheelAt(I(r, "x"), I(r, "y"), I(r, "delta", -120)); break;
             default: throw new Exception("comando desconhecido");

@@ -906,7 +906,7 @@ function keyLog(line) {
     fs.appendFileSync(KEYLOG(), new Date().toISOString() + " " + line + "\n");
   } catch (e) {}
 }
-let keysLayout = "";
+let keysLayout = "", textAsk = 0, typedTold = 0;
 async function armKeys() {
   if (!helper.available || helper.stopped) return;
   const list = Object.keys(C.keys).filter((k) => C.keys[k]).map((k) => K.toVk(k)).filter(Boolean);
@@ -919,18 +919,27 @@ helper.on("event", async (m) => {
   const combo = K.fromVk(m.vk, m.mods);
   // duplo clique (ou clique com a ferramenta Type): o ajudante quer saber se é um texto, para os números só digitarem
   if (m.ev === "isText") {
-    let text = true;
-    for (let k = 0; k < (m.wait ? 5 : 2); k++) {
-      if (k) await new Promise((r) => setTimeout(r, 80));
-      const r = await bridge.call("fd_isText", [], 1500).catch(() => null);
-      text = !r || !r.ok || !!r.text; // sem resposta: na dúvida, digita
-      if (text) break;
+    textAsk = m.n; let text = true, no = 0; const t0 = Date.now();
+    while (bridge.connected && textAsk === m.n) {
+      let old = false;
+      const r = await bridge.call("fd_isText", [], 3000).catch((e) => { old = /EvalScript/i.test(e.message); return null; });
+      if (r && r.ok && r.text) break;
+      if (old || (r && ++no >= (m.wait ? 5 : 2))) { text = false; break; } // respondeu que não é texto (ou o painel ainda é o da versão anterior)
+      // sem resposta: o ajudante segue só digitando enquanto espera; se o Premiere não responder mais, libera
+      if (Date.now() - t0 > 10000) { text = false; break; }
+      await new Promise((r2) => setTimeout(r2, r ? 80 : 400));
     }
+    if (textAsk !== m.n) return; // já houve outro clique
     helper.cmd("isText", { n: m.n, text: text ? 1 : 0 }).catch(() => {});
     return;
   }
   if (m.ev === "field") { keyLog("digitação: " + m.what + " (" + m.why + ")"); return; }
-  if (m.ev === "pass") { keyLog(combo + " passou para o Premiere: " + m.why); return; }
+  if (m.ev === "pass") {
+    keyLog(combo + " passou para o Premiere: " + m.why);
+    // de vez em quando explica por que a tecla não aplicou (sem repetir a cada número digitado)
+    if (/^(campo do Properties|escrevendo)/.test(m.why) && C.keys[combo] && Date.now() - typedTold > 10 * 60e3) { typedTold = Date.now(); note({ ok: true, at: Date.now(), msg: "A tecla " + combo + " só digitou, porque tinha um campo ou texto aberto. Para voltar a aplicar: Esc." }); }
+    return;
+  }
   if (m.ev === "group") {
     keyLog("Ctrl+Z junto: " + m.what + " (" + m.why + ")");
     if (m.what === "cancel") note({ ok: true, at: Date.now(), msg: "O próximo Ctrl+Z vai desfazer um passo por vez (" + m.why + " antes dele)." });
