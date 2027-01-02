@@ -383,11 +383,11 @@ pr.push((async () => {
   // 3) a macro parou (ex.: diálogo aberto): vira erro com a mensagem dela
   const r3 = fakeRun({ macro: () => ({ ok: false, stage: "start", error: "PAROU: tem uma janela aberta no Premiere (diálogo)", steps: [] }) });
   await assert.rejects(r3.ap.apply(preset, lib, {}), /diálogo/);
-  // 4) sem Effect Controls: erro e esquece as posições guardadas
+  // 4) sem Effect Controls: erro, e as posições guardadas continuam (um tropeço não pode obrigar a procurar tudo de novo)
   const r4 = fakeRun({ macro: () => ({ ok: false, stage: "ec", error: "O painel Effect Controls precisa estar aberto", steps: [] }) });
   r4.config.data.prefs.layout = { win: "1920x1080", fx: [1, 1, 2, 2], ec: [3, 3, 4, 4] };
   await assert.rejects(r4.ap.apply(preset, lib, {}), /Effect Controls/);
-  assert.strictEqual(r4.config.data.prefs.layout, null);
+  assert.deepStrictEqual(r4.config.data.prefs.layout.fx, [1, 1, 2, 2]);
   // 5) clipe não mudou: aviso, não erro, e nada de tentar de novo
   const r5 = fakeRun({ changes: false });
   const ok5 = await r5.ap.apply(preset, lib, {});

@@ -134,7 +134,7 @@ class Applier {
           this.config.save();
           args.fx = m.fx; if (m.ec) args.ec = m.ec; if (m.tl) args.tl = m.tl;
         }
-        if (!m.ok) { keep = true; if (m.stage === "ec" || m.stage === "fx") { P.layout = null; this.config.save(); } throw new Error((multi && i ? "Apliquei em " + i + " de " + tgt.count + " clipes e parei: " : "") + (m.error || "Não consegui aplicar.")); }
+        if (!m.ok) { keep = true; throw new Error((multi && i ? "Apliquei em " + i + " de " + tgt.count + " clipes e parei: " : "") + (m.error || "Não consegui aplicar.")); }
         if (m.warn) result.warn = m.warn;
         // som preparado: entra logo depois de soltar o preset, sem esperar a conferência do clipe
         if (opts.early && !multi && !at) { await opts.early(); step("som"); }
@@ -175,6 +175,8 @@ class Applier {
             if (m.fx) { args.fx = m.fx; if (m.tl) args.tl = m.tl; }
             if (m.tabMiss) keep = true;
             if (!m.ok && m.dropped && m.stage !== "depois") m.ok = true; // já soltou: confere, nunca aplica de novo
+            // sem resposta do ajudante: não dá para saber se o preset já foi solto, então para em vez de arriscar aplicar duas vezes
+            if (!m.ok && !m.steps) { keep = true; throw new Error("O Premiere demorou a responder e não sei se o preset entrou. Confira os clipes antes de aplicar de novo."); }
             if (!m.ok && m.stage === "depois") throw new Error(m.error || "Apareceu algo no Premiere depois de soltar o preset.");
             if (m.ok) {
               // espera o Premiere registrar (presets pesados demoram); para assim que todos mudarem

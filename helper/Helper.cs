@@ -936,6 +936,12 @@ static class Macro {
         }
         return best;
     }
+    // a agulha: uma linha azul de pé, que só a timeline tem (o painel de projeto, largo e embaixo, não tem)
+    static bool Playhead(byte[] p, int st, W.RECT wr, int[] r) {
+        int h = r[3] - r[1];
+        for (int x = r[0] - wr.L + 8; x < r[2] - wr.L - 8; x++) { int n = 0; for (int y = r[1] - wr.T; y < r[3] - wr.T; y += 2) if (Blue(p, y * st + x * 3)) n++; if (n * 2 >= h * 0.35) return true; }
+        return false;
+    }
     // aperta a tecla do painel e espera a borda azul mudar para ele (ou ficar, se ele já estava em foco)
     static int[] KeyPanel(string combo, W.RECT wr, int[] notThis, string stage) {
         var pre = FindPanel(wr);
@@ -1077,10 +1083,10 @@ static class Macro {
         return m;
     }
     static Tab ActiveTab(byte[] px, int st, int[] S, double sc) {
-        int w = S[2], h = S[3]; var col = new int[w]; var under = new bool[h];
+        int w = S[2], h = S[3]; var col = new int[w]; var under = new bool[h]; var all = TextMask(px, st, w, h);
         for (int y = 0; y < h; y++) {
             // o sublinhado da aba da frente não é letra (ele emendaria o nome com o "×" e o menu)
-            int run = 0; for (int x = 0; x < w && !under[y]; x++) { int i = y * st + x * 3; if ((px[i] + px[i + 1] + px[i + 2]) / 3 > 150) { if (++run > 24 * sc) under[y] = true; } else run = 0; }
+            int run = 0; for (int x = 0; x < w && !under[y]; x++) { if (all[y * w + x]) { if (++run > 24 * sc) under[y] = true; } else run = 0; }
             if (!under[y]) for (int x = 0; x < w; x++) { int i = y * st + x * 3; if ((px[i] + px[i + 1] + px[i + 2]) / 3 > 200) col[x]++; }
         }
         int gap = (int)Math.Round(14 * sc), c0 = -1, last = -100, n = 0, bx0 = -1, bx1 = -1, bn = 0;
@@ -1089,7 +1095,6 @@ static class Macro {
         }
         if (c0 >= 0 && n > bn) { bn = n; bx0 = c0; bx1 = last; }
         if (bx0 < 0 || bn < 15) return null;
-        var all = TextMask(px, st, w, h);
         int tw = Math.Max((int)Math.Round(20 * sc), Math.Min(bx1 - bx0 + 1 - (int)Math.Round(16 * sc), (int)Math.Round(70 * sc)));
         tw = Math.Min(tw, w - bx0);
         var t = new Tab { W = tw, H = h, X = bx0, S = S, M = new bool[tw * h] };
@@ -1109,7 +1114,8 @@ static class Macro {
         for (int x = gs - 1; x >= 0 && gs - x < far; x--) if (ink(x)) gs = x;
         for (int x = ge; x < w && x - ge < far; x++) if (ink(x)) ge = x + 1;
         gs = Math.Max(0, gs - 1); ge = Math.Min(w, ge + 1);
-        for (int y = 0; y < h; y++) { if (under[y]) continue; for (int x = gs; x < ge; x++) if (all[y * w + x]) { if (y < y0) y0 = y; if (y > y1) y1 = y; break; } }
+        // as linhas do nome ficam juntas; um resto de sublinhado vem separado, mais embaixo
+        for (int y = 0; y < h; y++) { if (under[y]) continue; if (y1 > y0 + 4 * sc && y - y1 > 4 * sc) break; for (int x = gs; x < ge; x++) if (all[y * w + x]) { if (y < y0) y0 = y; if (y > y1) y1 = y; break; } }
         if (y1 > y0) {
             y0 = Math.Max(0, y0 - 1); if (y1 + 1 < h && !under[y1 + 1]) y1++;
             t.GX = gs; t.GY = y0; t.GW = ge - gs; t.GH = y1 - y0 + 1; t.G = new double[t.GW * t.GH];
@@ -1132,7 +1138,8 @@ static class Macro {
         if (t == null) return false;
         if (IsFront(t, sc)) return true; // ela nunca saiu da frente
         int[] dirs = { 0, -120, -120, -120, 120, 120, 120, 120, 120, 120 };
-        for (int k = 0; k < dirs.Length; k++) {
+        var lim = Stopwatch.StartNew(); // procurar nunca segura o teclado por muito tempo
+        for (int k = 0; k < dirs.Length && lim.ElapsedMilliseconds < 600; k++) {
             if (dirs[k] != 0) {
                 int wx = t.S[0] + t.S[2] / 2, wy = t.S[1] + t.Cy;
                 if (Program.Guard(Hw, wx, wy) != null) return false;
@@ -1147,11 +1154,11 @@ static class Macro {
         St(label + ": aba não está visível"); return false;
     }
     // parecença entre o nome guardado e um ponto da fileira: 1 = igual. Compara o desenho, não o brilho (a aba da frente é branca; as outras, cinza)
-    static double Like(double[] g, int w, int h, Tab t, int x0, int dy, int a, int b) {
-        int n = (b - a) * t.GH; double mt = 0, mg = 0, vt = 0, vg = 0, c = 0;
-        for (int y = 0; y < t.GH; y++) for (int x = a; x < b; x++) { int gy = t.GY + dy + y, gx = x0 + x; if (gy < 0 || gy >= h || gx < 0 || gx >= w) return 0; mt += t.G[y * t.GW + x]; mg += g[gy * w + gx]; }
+    static double Like(double[] g, int w, int h, Tab t, int x0, int dy, int a, int b, int ys = 1) {
+        int n = (b - a) * ((t.GH + ys - 1) / ys); double mt = 0, mg = 0, vt = 0, vg = 0, c = 0;
+        for (int y = 0; y < t.GH; y += ys) for (int x = a; x < b; x++) { int gy = t.GY + dy + y, gx = x0 + x; if (gy < 0 || gy >= h || gx < 0 || gx >= w) return 0; mt += t.G[y * t.GW + x]; mg += g[gy * w + gx]; }
         mt /= n; mg /= n;
-        for (int y = 0; y < t.GH; y++) for (int x = a; x < b; x++) { double p = t.G[y * t.GW + x] - mt, q = g[(t.GY + dy + y) * w + x0 + x] - mg; vt += p * p; vg += q * q; c += p * q; }
+        for (int y = 0; y < t.GH; y += ys) for (int x = a; x < b; x++) { double p = t.G[y * t.GW + x] - mt, q = g[(t.GY + dy + y) * w + x0 + x] - mg; vt += p * p; vg += q * q; c += p * q; }
         return vt < n * 30.0 || vg < n * 30.0 ? 0 : c / Math.Sqrt(vt * vg);
     }
     static double[] Grey(byte[] px, int st, int w, int h) { var g = new double[w * h]; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int i = y * st + x * 3; g[y * w + x] = (px[i] + px[i + 1] + px[i + 2]) / 3.0; } return g; }
@@ -1165,9 +1172,11 @@ static class Macro {
         if (t.GW * 6 / 10 >= 2 * min) parts.Add(new[] { 0, t.GW * 6 / 10 });
         // em 100% o desenho é idêntico (1,00), então só aceita quase igual: "v1" nunca vira "v2". Em outras escalas as letras mudam um pouco
         bool exact = Math.Abs(sc - 1) < 0.01; double need = exact ? 0.95 : 0.8, tie = exact ? 0.01 : 0.08, best = 0; int[] r = null;
+        // o mais comum: a aba continua no mesmo lugar
+        { double m = 0; int at = 0; for (int x0 = t.GX - 2; x0 <= t.GX + 2; x0++) for (int dy = -1; dy <= 1; dy++) { double q = Like(g, w, h, t, x0, dy, 0, t.GW); if (q > m) { m = q; at = x0; } } if (m >= 0.97) { score = m; return new[] { at, 0, t.GW }; } }
         foreach (var p in parts) {
             var hits = new List<double[]>(); double top = 0;
-            for (int x0 = -p[0]; x0 + p[1] <= w; x0++) { double m = Like(g, w, h, t, x0, 0, p[0], p[1]); if (m > 0.4 && m < 0.95) for (int dy = -1; dy <= 1; dy += 2) m = Math.Max(m, Like(g, w, h, t, x0, dy, p[0], p[1])); if (m >= need) hits.Add(new[] { m, x0 }); top = Math.Max(top, m); }
+            for (int x0 = -p[0]; x0 + p[1] <= w; x0++) { if (Like(g, w, h, t, x0, 0, p[0], p[1], 5) < 0.25) continue; /* olhada rápida em 1 de cada 5 linhas */ double m = Like(g, w, h, t, x0, 0, p[0], p[1]); if (m > 0.4 && m < 0.95) for (int dy = -1; dy <= 1; dy += 2) m = Math.Max(m, Like(g, w, h, t, x0, dy, p[0], p[1])); if (m >= need) hits.Add(new[] { m, x0 }); top = Math.Max(top, m); }
             score = Math.Max(score, top); if (hits.Count == 0 || top <= best + 0.01) continue;
             best = top; double[] b = null; foreach (var c in hits) if (c[0] >= top - tie && (b == null || Math.Abs(c[1] - t.GX) < Math.Abs(b[1] - t.GX))) b = c;
             r = new[] { (int)b[1], p[0], p[1] };
@@ -1175,8 +1184,10 @@ static class Macro {
         }
         return r;
     }
-    static bool IsFront(Tab t, double sc) {
-        var n = NowTab(new[] { t.S[0], t.S[1], t.S[0] + t.S[2], t.S[1] + t.S[3] }, sc); if (n == null || n.G == null || t.G == null || Math.Abs(n.GW - t.GW) > 3 || n.GH != t.GH) return false;
+    static bool IsFront(Tab t, double sc) { return SameName(NowTab(new[] { t.S[0], t.S[1], t.S[0] + t.S[2], t.S[1] + t.S[3] }, sc), t); }
+    // mesmo nome, mesmo que a aba tenha andado na fileira
+    static bool SameName(Tab n, Tab t) {
+        if (t == null || n == null || n.G == null || t.G == null || Math.Abs(n.GW - t.GW) > 3 || n.GH != t.GH) return false;
         double m = 0; var g = new double[n.GW * n.GH]; Array.Copy(n.G, g, g.Length);
         for (int dx = -2; dx <= 2; dx++) { int a = Math.Max(0, -dx), b = Math.Min(t.GW, n.GW - dx); var k = new Tab { G = t.G, GW = t.GW, GH = t.GH, GY = 0 }; for (int dy = -1; dy <= 1; dy++) m = Math.Max(m, LikeIn(g, n.GW, n.GH, k, dx, dy, a, b)); }
         return m >= 0.95;
@@ -1253,8 +1264,8 @@ static class Macro {
             }
             // se o Effect Controls / Effects já estão na frente, nem aperta a tecla do painel
             int[] mv;
-            if (okc && mode == "ec") { if (SameTab(tabEc, EcTpl)) St("ec já na frente"); else { swEc = true; okc = Bring("shift+5", "ec", ec, fx, tabEc, sc, ref EcTpl, out mv); if (!okc) knownEc = mv; } }
-            if (okc) { if (SameTab(tabFx, FxTpl)) St("fx já na frente"); else { swFx = true; okc = Bring("shift+7", "fx", fx, ec, tabFx, sc, ref FxTpl, out mv); if (!okc && mv != null) { knownFx = mv; if (mode == "ec" && ec != null) knownEc = ec; } } }
+            if (okc && mode == "ec") { if (SameName(tabEc, EcTpl)) St("ec já na frente"); else { swEc = true; okc = Bring("shift+5", "ec", ec, fx, tabEc, sc, ref EcTpl, out mv); if (!okc) knownEc = mv; } }
+            if (okc) { if (SameName(tabFx, FxTpl)) St("fx já na frente"); else { swFx = true; okc = Bring("shift+7", "fx", fx, ec, tabFx, sc, ref FxTpl, out mv); if (!okc && mv != null) { knownFx = mv; if (mode == "ec" && ec != null) knownEc = ec; } } }
             if (!okc) {
                 o["recal"] = true; St("procurando painéis");
                 if (!PreDone) { Pre0 = FindPanelIn(full0, fst0, wr); PreDone = true; }
@@ -1266,15 +1277,16 @@ static class Macro {
                 FxTpl = NowTab(fx, sc);
                 swEc = swFx = true;
                 // já estava na timeline: o lugar dela é a borda de antes. O Shift+3 poderia pular para outra timeline e trocar o clipe de destino
-                bool atTl = pre0 != null && !Same(pre0, fx) && pre0[2] - pre0[0] >= (wr.R - wr.L) * 0.35 && pre0[1] > wr.T + (wr.B - wr.T) * 0.3;
+                bool atTl = pre0 != null && !Same(pre0, fx) && pre0[2] - pre0[0] >= (wr.R - wr.L) * 0.35 && pre0[1] > wr.T + (wr.B - wr.T) * 0.3 && Playhead(full0, fst0, wr, pre0);
                 tl = atTl ? pre0 : KeyPanel("shift+3", wr, fx, "tl");
                 wasTl = tl != null && pre0 != null && Same(pre0, tl);
                 if (mode == "ec") {
                     ec = knownEc != null && !Same(knownEc, fx) && !Same(knownEc, tl) ? knownEc : KeyPanel("shift+5", wr, tl != null ? tl : fx, "ec");
+                    if (ec == null && atTl) { ec = pre0; wasTl = false; tl = KeyPanel("shift+3", wr, ec, "tl"); PanelKey("shift+5", "ec"); if (!WaitBorder(ec, 300)) ec = null; } // o painel de antes era o próprio Effect Controls, largo e embaixo
                     bool overlap = ec != null && !(ec[2] <= fx[0] || ec[0] >= fx[2] || ec[3] <= fx[1] || ec[1] >= fx[3]);
                     if (ec == null || overlap) throw new Stop("ec", "O painel Effect Controls precisa estar aberto numa moldura separada do Effects (Window > Effect Controls). Parei sem aplicar nada.");
                     EcTpl = NowTab(ec, sc);
-                    if (!SameTab(NowTab(fx, sc), FxTpl)) throw new Stop("fx", "O painel Effects saiu da frente. Parei sem digitar nada.");
+                    if (!SameName(NowTab(fx, sc), FxTpl)) throw new Stop("fx", "O painel Effects saiu da frente. Parei sem digitar nada.");
                     int sq; var cE = Strip(ec, sc); tabEc = ActiveTab(Cut(full0, fst0, wr, cE, out sq), sq, cE, sc);
                 }
                 { int sq; var cF = Strip(fx, sc); tabFx = ActiveTab(Cut(full0, fst0, wr, cF, out sq), sq, cF, sc); }
@@ -1410,6 +1422,11 @@ static class Macro {
             try { W.SetCursorPos(cur.X, cur.Y); } catch { }
             St("parou: " + e.Stage);
             o["ok"] = false; o["stage"] = e.Stage; o["error"] = e.Message;
+        } catch (Exception e) {
+            // algo inesperado do Windows (tela bloqueada, por exemplo): conta o que já foi feito, para o app nunca aplicar duas vezes
+            try { Program.MouseBtn(0x04); W.SetCursorPos(cur.X, cur.Y); } catch { }
+            St("erro: " + e.GetType().Name);
+            o["ok"] = false; o["stage"] = "erro"; o["error"] = "O Windows não deixou terminar (" + e.Message + ").";
         }
         o["ms"] = T.ElapsedMilliseconds;
     }
@@ -1418,17 +1435,18 @@ static class Macro {
     // Não depende de saber onde a timeline estava: com o layout mudado, essa conferência errava.
     static double Sc = 1;
     static string BeforeFile = "";
+    static int Mid(Tab t) { return t.G != null ? t.GX + t.GW / 2 : t.X + t.W / 2; } // meio do nome
     static bool InFrame(int[] p, Tab t) { return p != null && t != null && Math.Abs(p[0] - t.S[0]) <= 6 && Math.Abs(p[1] - t.S[1]) <= 6; }
     static void Restore(Tab tabEc, Tab tabFx, Tab tabTl, int[] tl, bool wasTl, bool swEc, bool swFx, Dictionary<string, object> o) {
         bool b1 = !swEc || ClickTab(tabEc, Sc, "ec", o), b2 = !swFx || ClickTab(tabFx, Sc, "fx", o);
-        if (!b1 || !b2) { o["tabMiss"] = (b1 ? "" : "ec ") + (b2 ? "" : "fx"); SaveBefore(); } // não voltou: guarda como a tela estava
+        if (!b1 && tabEc != null || !b2 && tabFx != null) { o["tabMiss"] = (b1 ? "" : "ec ") + (b2 ? "" : "fx"); SaveBefore(); } // não voltou: guarda como a tela estava
         // estava na timeline: volta clicando na aba dela, que já está na frente (não muda nada, só dá o foco).
         // O Shift+3 pularia para outra timeline quando há mais de uma aberta
         if (wasTl && tl != null) {
             var nt = NowTab(tl, Sc);
             if (nt != null && tabTl != null && !IsFront(tabTl, Sc)) { if (TryClickTab(tabTl, Sc, "tl", o) && WaitBorder(tl, 250)) { St("foco na timeline"); return; } }
             else if (nt != null) {
-                int cx = nt.S[0] + nt.X + nt.W / 2, cy = nt.S[1] + nt.Cy;
+                int cx = nt.S[0] + Mid(nt), cy = nt.S[1] + nt.Cy;
                 if (Program.Guard(Hw, cx, cy) == null) { W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04); if (WaitBorder(tl, 250)) { St("foco na timeline"); return; } }
             }
         }
@@ -1443,13 +1461,17 @@ static class Macro {
     // deixa por último, com o foco, a aba que estava em foco antes de aplicar
     static bool Lone(Tab t) {
         int[] p = { t.S[0], Pre0[1], t.S[0] + t.S[2], Pre0[3] }; if (At(p)) return true;
-        int cx = t.S[0] + t.X + t.W / 2, cy = t.S[1] + t.Cy; if (!IsFront(t, Sc) || Program.Guard(Hw, cx, cy) != null) return false;
+        int cx = t.S[0] + Mid(t), cy = t.S[1] + t.Cy; if (!IsFront(t, Sc) || Program.Guard(Hw, cx, cy) != null) return false;
         W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04);
         var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < 200) { if (At(p)) return true; Thread.Sleep(8); } return false;
     }
     static void SaveBefore() {
+        if (BeforeFile == "" || Full0 == null) return;
+        string BeforeFile1 = BeforeFile; var px = Full0; var wr = Wr0;
+        var th = new Thread(() => SavePx(BeforeFile1, px, wr)); th.IsBackground = true; th.Start(); // fora do caminho: não segura a aplicação
+    }
+    static void SavePx(string BeforeFile, byte[] Full0, W.RECT Wr0) {
         try {
-            if (BeforeFile == "" || Full0 == null) return;
             int w = Wr0.R - Wr0.L, h = Wr0.B - Wr0.T; Directory.CreateDirectory(Path.GetDirectoryName(BeforeFile));
             using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb)) {
                 var d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
@@ -1462,7 +1484,8 @@ static class Macro {
     static bool Bring(string combo, string stage, int[] p, int[] other, Tab before, double sc, ref Tab tpl, out int[] moved) {
         bool had = BorderAt(p); PanelKey(combo, stage);
         if (!WaitKeyBorder(p, 260, other, out moved)) return false;
-        if (had) { var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < 200) { var n = NowTab(p, sc); if (tpl != null ? SameTab(n, tpl) : n != null && !SameTab(n, before)) break; Thread.Sleep(8); } }
+        // na primeira vez também espera um pouco: a borda pode acender antes de o nome da aba mudar, e aí guardaria o nome errado
+        if (had || tpl == null) { var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < (had ? 200 : 80)) { var n = NowTab(p, sc); if (tpl != null ? SameName(n, tpl) : n != null && !SameName(n, before)) break; Thread.Sleep(8); } }
         if (tpl == null) tpl = NowTab(p, sc);
         return true;
     }
