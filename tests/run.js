@@ -59,6 +59,19 @@ t("sons soltos do Explorador: só o caminho, com aviso se o arquivo sumir", () =
   const r = sounds.merge(L, cache); assert.deepStrictEqual(r.pending, []); assert.ok(r.fresh[a]); // a análise espera o arquivo voltar
   assert.ok(fs.existsSync(path.join(dir, "outro.wav")) && fs.existsSync(b)); // nada foi mexido
 });
+t("digitando no Properties ou num texto: a tecla nunca aplica preset", () => {
+  const cs = fs.readFileSync(path.join(__dirname, "..", "helper", "Helper.cs"), "utf8"), mj = fs.readFileSync(path.join(__dirname, "..", "app", "main.js"), "utf8");
+  assert.ok(/string why = Field\.Busy\(e\.vk, e\.mods\) \?\? Writing\(\);/.test(cs)); // as duas conferências, sempre antes de aplicar
+  assert.ok(/ms\.extra != W\.Mark\) Field\.Mouse/.test(cs)); // cliques do próprio app não contam
+  assert.ok(/text = !r \|\| !r\.ok \|\| !!r\.text/.test(mj)); // na dúvida, digita
+  const vm = require("vm"), ctx = { app: { project: {} } }; vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "panel", "jsx", "host.jsx"), "utf8"), ctx);
+  const clip = (...m) => ({ mediaType: "Video", components: Object.assign(m.map((x) => ({ matchName: x })), { numItems: m.length }) });
+  const ask = (...sel) => { ctx.app.project.activeSequence = { getSelection: () => sel }; return JSON.parse(ctx.fd_isText()).text; };
+  assert.strictEqual(ask(clip("AE.ADBE Opacity", "AE.ADBE Motion", "AE.ADBE Text")), true);
+  assert.strictEqual(ask(clip("AE.ADBE Opacity", "AE.ADBE Motion", "AE.ADBE Texturize")), false);
+  assert.strictEqual(ask({ mediaType: "Audio", components: { numItems: 0 } }), false); assert.strictEqual(ask(), false);
+});
 t("busca: nomes com números ficam em sequência", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "app", "renderer", "common.js"), "utf8");
   const FD = new Function(src.slice(0, src.indexOf("FD.play = {")) + ";return FD;")();

@@ -105,6 +105,19 @@ function fd_comps() {
     try { if (!FD_TARGET) return fd_fail("sem alvo"); return fd_ok(fd_sig(FD_TARGET)); } catch (e) { return fd_fail(e); }
 }
 
+// o clipe selecionado é um texto (ou um gráfico/modelo com texto)? Só lê, não muda nada.
+function fd_isText() {
+    try {
+        var sel = fd_seq().getSelection();
+        for (var i = 0; i < sel.length; i++) {
+            var c = sel[i]; if (!c || c.mediaType !== "Video") continue;
+            try { if (c.isMGT && c.isMGT()) return fd_ok({ text: true }); } catch (e1) {}
+            for (var j = 0; j < c.components.numItems; j++) if (c.components[j] && /ADBE (Text|Capsule|Graphic Group)\b/i.test(String(c.components[j].matchName))) return fd_ok({ text: true });
+        }
+        return fd_ok({ text: false });
+    } catch (e) { return fd_fail(e); }
+}
+
 // vários clipes: seleciona só o i-ésimo (o Effect Controls mostra ele) e devolve a impressão digital dele
 function fd_pickOne(i) {
     try {

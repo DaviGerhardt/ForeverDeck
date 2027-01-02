@@ -906,15 +906,30 @@ function keyLog(line) {
     fs.appendFileSync(KEYLOG(), new Date().toISOString() + " " + line + "\n");
   } catch (e) {}
 }
+let keysLayout = "";
 async function armKeys() {
   if (!helper.available || helper.stopped) return;
   const list = Object.keys(C.keys).filter((k) => C.keys[k]).map((k) => K.toVk(k)).filter(Boolean);
-  try { await helper.cmd("hotkeys", { list, on: C.prefs.keysPaused ? 0 : 1 }); } catch (e) {}
+  try { const L = C.prefs.layout || {}; keysLayout = JSON.stringify(L);
+    await helper.cmd("hotkeys", { list, on: C.prefs.keysPaused ? 0 : 1, fx: L.fx, ec: L.ec, tl: L.tl, win: L.win }); } catch (e) {}
 }
 helper.on("spawn", () => armKeys());
 helper.on("dead", () => { if (!helper.stopped && Object.keys(C.keys).length) setTimeout(() => armKeys(), 1500); });
 helper.on("event", async (m) => {
   const combo = K.fromVk(m.vk, m.mods);
+  // duplo clique (ou clique com a ferramenta Type): o ajudante quer saber se é um texto, para os números só digitarem
+  if (m.ev === "isText") {
+    let text = true;
+    for (let k = 0; k < (m.wait ? 5 : 2); k++) {
+      if (k) await new Promise((r) => setTimeout(r, 80));
+      const r = await bridge.call("fd_isText", [], 1500).catch(() => null);
+      text = !r || !r.ok || !!r.text; // sem resposta: na dúvida, digita
+      if (text) break;
+    }
+    helper.cmd("isText", { n: m.n, text: text ? 1 : 0 }).catch(() => {});
+    return;
+  }
+  if (m.ev === "field") { keyLog("digitação: " + m.what + " (" + m.why + ")"); return; }
   if (m.ev === "pass") { keyLog(combo + " passou para o Premiere: " + m.why); return; }
   if (m.ev === "group") {
     keyLog("Ctrl+Z junto: " + m.what + " (" + m.why + ")");
@@ -929,7 +944,7 @@ helper.on("event", async (m) => {
   if (id === "busca") { showPalette(); return; }
   if (keyBusy) return; // um de cada vez
   keyBusy = true;
-  try { const target = id === "repetir" ? C.last : id; if (target) await run(target); } finally { keyBusy = false; }
+  try { const target = id === "repetir" ? C.last : id; if (target) await run(target); } finally { keyBusy = false; if (JSON.stringify(C.prefs.layout || {}) !== keysLayout) armKeys(); }
 });
 async function checkPP() {
   try { const r = await helper.cmd("running", { names: "preset-pilot" }); const on = !!(r.found && r.found.length); if (on !== ppRunning) { ppRunning = on; if (!on) ppWarned = false; push(); } } catch (e) {}
