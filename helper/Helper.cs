@@ -1178,7 +1178,7 @@ static class Macro {
         // (e a aba devolvida em cima pode ser justamente outra timeline)
         bool back = false;
         if (wasTl && tl != null) {
-            back = WaitBorder(tl, 24);
+            back = BorderAt(tl); // olha uma vez só, sem esperar: clicar na aba que já está na frente não muda nada
             if (!back && tabTl != null) { G("fim"); back = TryClickTab(tabTl, Sc, "tl", o) && WaitBorder(tl, 200); }
         }
         if (!back) {
