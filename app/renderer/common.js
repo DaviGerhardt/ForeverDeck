@@ -367,6 +367,38 @@ FD.cue = (file, frac, db, startMs, endMs) => {
   a.addEventListener("playing", () => FD.sync());
   return new Promise((r) => a.addEventListener("loadedmetadata", () => { if (P.a === a) { a.currentTime = frac * a.duration; FD.sync(); } r(); }, { once: true }));
 };
+// Arrastar a agulha: toca pedacinhos curtos do som no ponto dela, como no Premiere. Mouse parado = silêncio.
+// Usa um tocador à parte, para não mexer na agulha nem no trecho marcado.
+const GRAIN = 0.09, GRAIN_GAP = 65; // duração de cada pedacinho (segundos) e intervalo entre eles (ms)
+FD.scr = { file: "", sec: 0, db: 0, at: 0, t: 0, src: null, el: null, off: 0 };
+function grainOff() {
+  const R = FD.scr; clearTimeout(R.off);
+  if (R.src) { try { R.src.stop(); } catch (e) {} R.src = null; }
+  if (R.el) R.el.pause();
+}
+function grain() {
+  const R = FD.scr, file = R.file, sec = R.sec; R.at = Date.now(); R.t = 0;
+  const vol = FD.vol(file, R.db);
+  if (FD.useWa(file)) {
+    waBuf(file).then((b) => {
+      if (R.file !== file || sec >= b.duration) return;
+      const ctx = waCtx(); if (!ctx) return;
+      const src = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + 0.005, d = Math.min(GRAIN, b.duration - sec), f = Math.min(0.025, d / 3);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + f); g.gain.setValueAtTime(vol, t + d - f); g.gain.linearRampToValueAtTime(0, t + d); // entra e sai macio: sem estalo
+      src.buffer = b; src.connect(g); g.connect(ctx.destination); src.start(t, sec, d); R.src = src; R.n = (R.n || 0) + 1;
+    }).catch(() => {});
+    return;
+  }
+  if (!R.el || R.elFile !== file) { if (R.el) R.el.pause(); R.el = new Audio(FD.fileUrl(file)); R.el.preload = "auto"; R.elFile = file; }
+  const el = R.el; el.volume = vol; el.currentTime = sec; el.play().catch(() => {}); R.n = (R.n || 0) + 1;
+  clearTimeout(R.off); R.off = setTimeout(() => el.pause(), GRAIN * 1000 + 40);
+}
+FD.scrub = (file, sec, db) => {
+  const R = FD.scr; R.file = file; R.sec = Math.max(0, sec); R.db = db;
+  if (R.t) return; // já tem um marcado: ele usa o ponto mais novo
+  R.t = setTimeout(grain, Math.max(0, GRAIN_GAP - (Date.now() - R.at)));
+};
+FD.scrubEnd = () => { const R = FD.scr; clearTimeout(R.t); R.t = 0; R.file = ""; grainOff(); R.el = null; };
 // o trecho mudou (agulhas, I/O, modo): vale na hora para o som que está tocando
 FD.region = (file, startMs, endMs) => {
   const P = FD.play; if (!P.a || P.file !== file) return;
