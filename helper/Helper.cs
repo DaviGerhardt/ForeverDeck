@@ -66,6 +66,14 @@ static class W {
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+    [StructLayout(LayoutKind.Sequential)] struct THROTTLE { public uint Version, Control, State; }
+    [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr proc, int cls, ref THROTTLE t, int size);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    // o Windows 11 economiza energia nos programas sem janela e ignora as pausas curtas deles: as de 6 ms viravam 15.
+    // Pede para não economizar neste (4 = relógio, 1 = velocidade). Em Windows mais antigo o pedido não existe e nada muda.
+    public static void FullSpeed() {
+        foreach (uint f in new uint[] { 4, 1 }) { try { var t = new THROTTLE { Version = 1, Control = f, State = 0 }; SetProcessInformation(GetCurrentProcess(), 4, ref t, 12); } catch { } }
+    }
     [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
 }
@@ -481,6 +489,7 @@ static class Program {
 
     static void Main() {
         try { W.SetProcessDPIAware(); } catch { }
+        W.FullSpeed();
         // sem janela de console: le e escreve direto nos canais que o app abriu
         var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
@@ -1065,7 +1074,7 @@ static class Macro {
     }
     // aba da frente de uma moldura: o nome dela é branco (as outras são cinza). Guarda o "desenho" do nome,
     // porque a fileira de abas rola quando não cabe e a aba muda de lugar.
-    class Tab { public bool[] M; public int W, H, X, Cy; public int[] S; public double[] G; public int GX, GY, GW, GH; } // G: o nome inteiro em tons de cinza
+    class Tab { public bool[] M; public int W, H, X, Cy; public int[] S; public double[] G, Row; public int GX, GY, GW, GH; } // Row: a fileira inteira em cinza. // G: o nome inteiro em tons de cinza
     // o desenho da aba do Effects e do Effect Controls quando estão na frente (guardado enquanto o ajudante roda)
     static Tab FxTpl, EcTpl;
     static bool SameTab(Tab a, Tab b) {
@@ -1097,7 +1106,7 @@ static class Macro {
         if (bx0 < 0 || bn < 15) return null;
         int tw = Math.Max((int)Math.Round(20 * sc), Math.Min(bx1 - bx0 + 1 - (int)Math.Round(16 * sc), (int)Math.Round(70 * sc)));
         tw = Math.Min(tw, w - bx0);
-        var t = new Tab { W = tw, H = h, X = bx0, S = S, M = new bool[tw * h] };
+        var t = new Tab { W = tw, H = h, X = bx0, S = S, M = new bool[tw * h], Row = Grey(px, st, w, h) };
         long ys = 0; int yc = 0;
         for (int y = 0; y < h; y++) for (int x = 0; x < tw; x++) { bool v = all[y * w + bx0 + x]; t.M[y * tw + x] = v; if (v) { ys += y; yc++; } }
         t.Cy = yc > 0 ? (int)(ys / yc) : h / 2;
@@ -1137,21 +1146,27 @@ static class Macro {
     static bool ClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
         if (t == null) return false;
         if (IsFront(t, sc)) return true; // ela nunca saiu da frente
-        int[] dirs = { 0, -120, -120, -120, 120, 120, 120, 120, 120, 120 };
-        var lim = Stopwatch.StartNew(); // procurar nunca segura o teclado por muito tempo
-        for (int k = 0; k < dirs.Length && lim.ElapsedMilliseconds < 600; k++) {
-            if (dirs[k] != 0) {
-                int wx = t.S[0] + t.S[2] / 2, wy = t.S[1] + t.Cy;
-                if (Program.Guard(Hw, wx, wy) != null) return false;
-                Wheel(wx, wy, dirs[k]); Thread.Sleep(30);
-            }
-            if (!TryClickTab(t, sc, label, o)) continue;
-            if (k > 0) o["wheel_" + label] = k;
-            // confere que é ela mesma que ficou na frente
-            var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < 250) { if (IsFront(t, sc)) return true; Thread.Sleep(8); }
-            St(label + ": cliquei na aba, mas ela não ficou na frente"); return false;
+        if (TryClickTab(t, sc, label, o)) return WaitFront(t, sc, label);
+        // ela está fora da parte visível da fileira. A rodinha em cima das abas passa para a aba vizinha (e a fileira anda junto):
+        // vai para a direita até ela aparecer; se chegar na ponta, volta para a esquerda
+        var lim = Stopwatch.StartNew(); int dir = -120, ends = 0, n = 0; int[] p = { t.S[0], t.S[1], t.S[0] + t.S[2], t.S[1] + t.S[3] }; int wx = t.S[0] + t.S[2] / 2, wy = t.S[1] + t.Cy;
+        var cur = NowTab(p, sc);
+        while (lim.ElapsedMilliseconds < 2500 && ends < 2) {
+            if (Program.Guard(Hw, wx, wy) != null) return false;
+            Wheel(wx, wy, dir); n++;
+            var w = Stopwatch.StartNew(); Tab now = cur; bool moved = false;
+            while (w.ElapsedMilliseconds < 180 && !moved) { Thread.Sleep(8); now = NowTab(p, sc); moved = now != null && (cur == null || !SameName(now, cur)); }
+            if (!moved) { ends++; dir = -dir; continue; }
+            cur = now; o["wheel_" + label] = n;
+            if (SameName(now, t)) { St(label + ": aba de volta pela rodinha (" + n + ")"); return true; }
+            if (TryClickTab(t, sc, label, o)) return WaitFront(t, sc, label);
         }
         St(label + ": aba não está visível"); return false;
+    }
+    // confere que é ela mesma que ficou na frente
+    static bool WaitFront(Tab t, double sc, string label) {
+        var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < 250) { if (IsFront(t, sc)) return true; Thread.Sleep(8); }
+        St(label + ": cliquei na aba, mas ela não ficou na frente"); return false;
     }
     // parecença entre o nome guardado e um ponto da fileira: 1 = igual. Compara o desenho, não o brilho (a aba da frente é branca; as outras, cinza)
     static double Like(double[] g, int w, int h, Tab t, int x0, int dy, int a, int b, int ys = 1) {
@@ -1187,12 +1202,14 @@ static class Macro {
     static bool IsFront(Tab t, double sc) { return SameName(NowTab(new[] { t.S[0], t.S[1], t.S[0] + t.S[2], t.S[1] + t.S[3] }, sc), t); }
     // mesmo nome, mesmo que a aba tenha andado na fileira
     static bool SameName(Tab n, Tab t) {
-        if (t == null || n == null || n.G == null || t.G == null || Math.Abs(n.GW - t.GW) > 3 || n.GH != t.GH) return false;
-        double m = 0; var g = new double[n.GW * n.GH]; Array.Copy(n.G, g, g.Length);
-        for (int dx = -2; dx <= 2; dx++) { int a = Math.Max(0, -dx), b = Math.Min(t.GW, n.GW - dx); var k = new Tab { G = t.G, GW = t.GW, GH = t.GH, GY = 0 }; for (int dy = -1; dy <= 1; dy++) m = Math.Max(m, LikeIn(g, n.GW, n.GH, k, dx, dy, a, b)); }
-        return m >= 0.95;
+        if (t == null || n == null || n.G == null || t.G == null || Math.Abs(n.GW - t.GW) > 4) return false;
+        return NameLike(n, t) >= 0.95;
     }
-    static double LikeIn(double[] g, int w, int h, Tab t, int dx, int dy, int a, int b) { if (dy == 0) return Like(g, w, h, t, dx, 0, a, b); var u = new double[w * h]; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int sy = Math.Max(0, Math.Min(h - 1, y + dy)); u[y * w + x] = g[sy * w + x]; } return Like(u, w, h, t, dx, 0, a, b); }
+    static double NameLike(Tab n, Tab t) {
+        double m = 0; // o recorte pode variar 1 ou 2 pontos conforme o brilho, então compara com a fileira em volta
+        for (int dx = -3; dx <= 3; dx++) for (int dy = -1; dy <= 1; dy++) m = Math.Max(m, Like(n.Row, n.S[2], n.S[3], t, n.GX + dx, dy, 0, t.GW));
+        return m;
+    }
     static bool TryClickTab(Tab t, double sc, string label, Dictionary<string, object> o) {
         int st; var now = Px(t.S[0], t.S[1], t.S[2], t.S[3], out st); double score;
         var f = FindTab(t, Grey(now, st, t.S[2], t.S[3]), t.S[2], t.S[3], sc, out score);
