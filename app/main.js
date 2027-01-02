@@ -924,9 +924,9 @@ helper.on("event", async (m) => {
       let old = false;
       const r = await bridge.call("fd_isText", [], 3000).catch((e) => { old = /EvalScript/i.test(e.message); return null; });
       if (r && r.ok && r.text) break;
-      if (old || (r && ++no >= (m.wait ? 5 : 2))) { text = false; break; } // respondeu que não é texto (ou o painel ainda é o da versão anterior)
-      // sem resposta: o ajudante segue só digitando enquanto espera; se o Premiere não responder mais, libera
-      if (Date.now() - t0 > 10000) { text = false; break; }
+      if (old || (r && r.ok && ++no >= (m.wait ? 5 : 2))) { text = false; break; } // respondeu que não é texto (ou o painel ainda é o da versão anterior)
+      // sem resposta: o ajudante segue só digitando enquanto espera; se não responder mais, trata como texto (Esc ou um clique na timeline libera)
+      if (Date.now() - t0 > 10000) break;
       await new Promise((r2) => setTimeout(r2, r ? 80 : 400));
     }
     if (textAsk !== m.n) return; // já houve outro clique

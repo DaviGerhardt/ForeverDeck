@@ -112,8 +112,8 @@ function previewActive() {
 }
 $("q").addEventListener("input", (e) => { hovOff(); st.q = e.target.value; st.act = 0; st.keep = false; render(true); });
 $("q").addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown") { e.preventDefault(); hovOff(); st.act = Math.min(st.act + 1, st.list.length - 1); render(false); previewActive(); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); hovOff(); st.act = Math.max(st.act - 1, 0); render(false); previewActive(); }
+  if (e.key === "ArrowDown") { e.preventDefault(); hovOff(); HOV.wheel = 0; st.act = Math.min(st.act + 1, st.list.length - 1); render(false); previewActive(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); hovOff(); HOV.wheel = 0; st.act = Math.max(st.act - 1, 0); render(false); previewActive(); }
   else if (e.key === "Enter") { e.preventDefault(); choose(st.act, e.shiftKey); }
   else if (e.key === "Tab") { e.preventDefault(); st.f = ORDER[(ORDER.indexOf(st.f) + (e.shiftKey ? ORDER.length - 1 : 1)) % ORDER.length]; st.act = 0; st.keep = false; render(true); }
   else if (e.key === "Escape") { e.preventDefault(); if (st.q) { st.q = ""; e.target.value = ""; st.act = 0; st.keep = false; render(true); } else close(); }

@@ -43,7 +43,7 @@ function pruneShots(dir, keep) {
     const old = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/.test(d.name)).map((d) => d.name).sort();
     for (const n of old.slice(0, Math.max(0, old.length - keep))) {
       const p = path.join(dir, n);
-      try { for (const f of fs.readdirSync(p)) if (f === "passos.json" || f === "tela.png") fs.unlinkSync(path.join(p, f)); fs.rmdirSync(p); } catch (e) {} // só sai se ficou vazia
+      try { for (const f of fs.readdirSync(p)) if (f === "passos.json" || f === "tela.png" || f === "antes.png") fs.unlinkSync(path.join(p, f)); fs.rmdirSync(p); } catch (e) {} // só sai se ficou vazia
     }
   } catch (e) {}
 }

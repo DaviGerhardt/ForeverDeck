@@ -62,6 +62,7 @@ static class W {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
     public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumThreadWindows(uint tid, EnumProc e, IntPtr l);
     [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc e, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr r);
@@ -298,7 +299,7 @@ static class Field {
     static readonly object L = new object();
     static readonly Queue<Click> Q = new Queue<Click>();
     static readonly Stopwatch Clock = Stopwatch.StartNew();
-    static int mode, open, ask, asked, escN; static long askAt; static bool typeTool, late, started;
+    static int mode, open, ask, asked, escN; static long askAt; static bool typeTool = true, late, started; // typeTool começa em "não sei"
     static int[] Tl; static string Win = "";
     static Click cur; static long lastDown = -100000, lastDbl = -100000; static W.POINT lastPt; static bool down;
 
@@ -307,11 +308,14 @@ static class Field {
         lock (L) { if (tl == null) return; Tl = tl; Win = win ?? ""; }
     }
     public static void Reset() { lock (L) { mode = NONE; ask = 0; late = false; Monitor.PulseAll(L); } }
+    // um texto do vídeo está aberto agora? (um preset por F1 ou Ctrl+número precisa sair dele antes de apertar qualquer coisa)
+    public static bool InText() { lock (L) return (mode == TEXT || ask != 0) && Mon(Focus()); }
     static void Start() { if (started) return; started = true; var t = new Thread(Loop); t.IsBackground = true; t.Start(); }
 
     // ---------- mouse (dentro do hook: só anota) ----------
     public static void Mouse(int msg, W.POINT p, uint time) {
         lock (L) {
+            W.POINT gp; if (W.GetCursorPos(out gp)) p = gp; // o ponto do gancho vem em outra régua quando os monitores têm escalas diferentes
             if (msg == 0x201) {
                 bool near = Math.Abs(p.X - lastPt.X) <= 6 && Math.Abs(p.Y - lastPt.Y) <= 6;
                 if (near && time >= lastDbl && time - lastDbl <= W.GetDoubleClickTime()) { down = false; return; } // 3º clique do mesmo gesto
@@ -335,7 +339,7 @@ static class Field {
     }
     // teclas que escrevem algo num campo (Espaço fica de fora: o Shift+Espaço da busca vale em qualquer painel)
     public static bool Writes(int vk, int mods) {
-        if ((mods & (HotKeys.CTRL | HotKeys.ALT)) != 0) return false;
+        int ca = mods & (HotKeys.CTRL | HotKeys.ALT); if (ca == HotKeys.CTRL || ca == HotKeys.ALT) return false; // os dois juntos são o AltGr (², ³...)
         return (vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5A) || (vk >= 0x60 && vk <= 0x6F) || (vk >= 0xBA && vk <= 0xE2);
     }
     // null: pode aplicar. Só espera se você acabou de clicar e ainda não deu para saber onde foi.
@@ -379,6 +383,10 @@ static class Field {
         try { return W.GetGUIThreadInfo(W.GetWindowThreadProcessId(W.GetForegroundWindow(), out p), ref gi) && (gi.hwndCaret != IntPtr.Zero || (gi.flags & 1) != 0); } catch { return false; }
     }
 
+    static IntPtr CaretWin() {
+        uint p; var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO));
+        return W.GetGUIThreadInfo(W.GetWindowThreadProcessId(W.GetForegroundWindow(), out p), ref gi) ? gi.hwndCaret : IntPtr.Zero;
+    }
     static IntPtr Focus() {
         uint p; var gi = new W.GUITHREADINFO(); gi.cbSize = Marshal.SizeOf(typeof(W.GUITHREADINFO));
         try { return W.GetGUIThreadInfo(W.GetWindowThreadProcessId(W.GetForegroundWindow(), out p), ref gi) ? gi.hwndFocus : IntPtr.Zero; } catch { return IntPtr.Zero; }
@@ -399,7 +407,11 @@ static class Field {
         return ok;
     }
     static bool Mon(IntPtr h) { IntPtr i; return h != IntPtr.Zero && Video(Frame(h, out i)); }
-    static bool AnyMon(IntPtr h) { return Video(W.GetAncestor(h, 2)); }
+    // em qualquer janela do Premiere (o Program pode estar solto)
+    static bool AnyMon(IntPtr h) {
+        bool ok = false; uint p; W.EnumThreadWindows(W.GetWindowThreadProcessId(h, out p), (x, l) => { if (W.IsWindowVisible(x) && Video(x)) { ok = true; return false; } return true; }, IntPtr.Zero); return ok;
+    }
+    public static IntPtr FrameAt(int x, int y, IntPtr main) { IntPtr i, h = W.WindowFromPoint(new W.POINT { X = x, Y = y }); return h == IntPtr.Zero || W.GetAncestor(h, 2) != main ? IntPtr.Zero : Frame(h, out i); }
 
     // ---------- onde foi o clique ----------
     static void Loop() {
@@ -419,7 +431,7 @@ static class Field {
     static void Look(Click c) {
         uint pid; W.GetWindowThreadProcessId(c.win, out pid); if (!Pr(pid)) return; // fora do Premiere: nada muda
         IntPtr root = W.GetAncestor(c.win, 2); W.RECT wr; if (!W.GetWindowRect(root, out wr)) return;
-        int w = wr.R - wr.L, h = wr.B - wr.T; if ((w < 500 || h < 300) && !c.dbl) return; // menu, lista aberta, aviso
+        int w = wr.R - wr.L, h = wr.B - wr.T; if ((w < 500 || h < 300) && !c.dbl && !Mon(c.win)) return; // menu, lista aberta, aviso
         if (!W.IsWindowEnabled(root) || Cls(root) == "#32770") return; // diálogo do Premiere (importar, salvar...)
         double sc = Scale(root); bool arrow = W.Arrow(); IntPtr inner, frame = Frame(c.win, out inner); W.RECT fr, ir;
         bool onTabs = false, isTl = false, tools = false;
@@ -433,24 +445,27 @@ static class Field {
         bool drag = Math.Abs(c.a.X - c.b.X) > 4 * sc || Math.Abs(c.a.Y - c.b.Y) > 4 * sc;
         if (drag && !isTl) { IntPtr x, to = Frame(W.WindowFromPoint(c.b), out x); W.RECT b; int[] tl; lock (L) tl = Win == w + "x" + h ? Tl : null; if (to != frame && tl != null && to != IntPtr.Zero && W.GetWindowRect(to, out b) && Cover(new[] { b.L, b.T, b.R, b.B }, tl)) isTl = true; } // arrastou e soltou na timeline
         // espera o Premiere receber o clique: o campo abre, ou o foco vai para o painel certo
-        bool car = false, mon = false; var t = Stopwatch.StartNew(); IntPtr no;
-        while (!onTabs && !isTl && !tools) {
-            W.SendMessageTimeout(root, 0, IntPtr.Zero, IntPtr.Zero, 2, 300, out no);
-            if (car = Caret()) break;
-            IntPtr f = Focus(), x; mon = Mon(f); long ms = t.ElapsedMilliseconds;
+        bool car = false, mon = false; Stopwatch t = Stopwatch.StartNew(), all = Stopwatch.StartNew(); IntPtr no;
+        while (!onTabs && !tools && (!isTl || c.dbl)) {
+            // Premiere ocupado: o clique ainda nem chegou nele. Espera (enquanto isso a tecla só digita) e recomeça a conta
+            if (W.SendMessageTimeout(root, 0, IntPtr.Zero, IntPtr.Zero, 2, 300, out no) == IntPtr.Zero && all.ElapsedMilliseconds < 5000) { if (!W.GetWindowRect(root, out wr)) break; /* a janela fechou */ Thread.Sleep(20); t.Restart(); continue; }
+            long ms = t.ElapsedMilliseconds; IntPtr x;
+            if (Caret()) { IntPtr cw = CaretWin(); if (ms >= 40 || cw != IntPtr.Zero && Frame(cw, out x) == frame) { car = true; break; } Thread.Sleep(8); continue; } // o cursor de um campo anterior pode ainda não ter sumido
+            IntPtr f = Focus(); mon = Mon(f);
             if (c.dbl ? mon && ms >= 40 : ms >= 50 && frame != IntPtr.Zero && Frame(f, out x) == frame) break;
-            if (ms > (c.dbl ? 400 : 250)) break;
+            if (ms > (c.dbl && !isTl ? 400 : 250)) break;
             Thread.Sleep(8);
         }
-        if (!mon && !car && c.dbl && !AnyMon(root)) mon = true; // não achou nenhum monitor: na dúvida, pergunta
+        if (isTl && mon) isTl = false; // painel largo embaixo que não era a timeline: o duplo clique abriu o texto no vídeo
+        if (!mon && !car && c.dbl && !isTl && !AnyMon(root)) mon = true; // não achou nenhum monitor: na dúvida, pergunta
         int before, now;
         lock (L) {
             if (c.esc != escN) return;                       // Esc depois do clique: já saiu do texto
             late = false; if (tools) { typeTool = true; return; } // barra de ferramentas: pode ter escolhido a de texto
-            before = mode; bool type = typeTool && !arrow;   // com a seta comum do mouse, a ferramenta não é a de texto
+            before = mode; bool type = !arrow && (typeTool || !drag);   // com a seta comum do mouse, a ferramenta não é a de texto
             now = Next(ask != 0 ? TEXT : mode, car, onTabs, isTl, mon, c.dbl, type);
             if (now == -1) Ask(type); else if (now != TEXT || ask == 0) { mode = now; ask = 0; }
-            late = c.dbl && !car && !mon && !onTabs && !isTl;
+            late = (c.dbl || type) && !car && !mon && !onTabs && (!isTl || c.dbl);
         }
         // só nomes técnicos do Windows, para entender um caso que não funcionou (nada do que você escreve)
         if (now != before) HotKeys.Emit(new Dictionary<string, object> { { "ev", "field" }, { "what", now == -1 ? "perguntando se é texto" : now == TEXT ? "texto" : "livre" }, { "why", (onTabs ? "abas" : isTl ? "timeline" : mon ? "monitor" : "outro painel") + (c.dbl ? ", duplo clique" : "") + (car ? ", com cursor" : "") + ", " + t.ElapsedMilliseconds } });
@@ -519,7 +534,7 @@ static class Program {
             case "locate": Locate(r, o); break;
             case "snap": Snap(r); break;
             case "cmp": Cmp(r, o); break;
-            case "macro": Field.Reset(); Macro.Run(r, o); break; // antes: o que você clicar durante a aplicação continua valendo
+            case "macro": Macro.InText = Field.InText(); Field.Reset(); Macro.Run(r, o); break; // antes: o que você clicar durante a aplicação continua valendo
             case "isText": Field.Answer(I(r, "n"), I(r, "text", 1) == 1); break;
             case "wheel": Guarded(r, I(r, "x"), I(r, "y")); Macro.WheelAt(I(r, "x"), I(r, "y"), I(r, "delta", -120)); break;
             default: throw new Exception("comando desconhecido");
@@ -1135,6 +1150,7 @@ static class Macro {
             Wheel(wx, wy, dir); n++;
             var w = Stopwatch.StartNew(); Tab now = cur; bool moved = false;
             while (w.ElapsedMilliseconds < 300 && !moved) { Thread.Sleep(8); now = NowTab(p, sc); moved = now != null && (cur == null || !SameName(now, cur)); }
+            IntPtr na; if (!moved && W.SendMessageTimeout(new IntPtr(Convert.ToInt64(Hw)), 0, IntPtr.Zero, IntPtr.Zero, 2, 300, out na) == IntPtr.Zero) continue; // ocupado: não é a ponta
             if (!moved) { if (++still >= 2) { ends++; still = 0; dir = -dir; } continue; } // parada 2 vezes seguidas: é a ponta (uma só pode ser o Premiere ocupado)
             still = 0; cur = now; o["wheel_" + label] = n;
             if (SameName(now, t)) { St(label + ": aba de volta pela rodinha (" + n + ")"); return true; }
@@ -1248,6 +1264,8 @@ static class Macro {
             W.RECT wr; W.GetWindowRect(main, out wr);
             // 1) painéis: confere os guardados; se o layout mudou, acha de novo
             bool okc = fx != null && (mode != "ec" || ec != null);
+            if (okc && (!Fits(fx, main, sc) || mode == "ec" && !Fits(ec, main, sc))) { okc = false; St("painel mudou de tamanho"); }
+            if (InText) { G("start"); Program.Keys("esc"); Thread.Sleep(80); }
             LeaveField("start");
             // foto de como estava antes de qualquer tecla (abas da frente), usada mesmo se o layout mudou
             int fst0; var full0 = Px(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T, out fst0);
@@ -1272,6 +1290,7 @@ static class Macro {
                 if (fx == null) throw new Stop("fx", "Não achei o painel Effects. Ele está aberto em alguma aba do Premiere?");
                 FxTpl = NowTab(fx, sc);
                 swEc = swFx = true;
+                { int sq; var cF = Strip(fx, sc); tabFx = ActiveTab(Cut(full0, fst0, wr, cF, out sq), sq, cF, sc); } // já aqui: se parar no meio, a aba de antes ainda volta
                 // já estava na timeline: o lugar dela é a borda de antes. O Shift+3 poderia pular para outra timeline e trocar o clipe de destino
                 bool atTl = pre0 != null && !Same(pre0, fx) && pre0[2] - pre0[0] >= (wr.R - wr.L) * 0.35 && pre0[1] > wr.T + (wr.B - wr.T) * 0.3 && Playhead(full0, fst0, wr, pre0);
                 tl = atTl ? pre0 : KeyPanel("shift+3", wr, fx, "tl");
@@ -1279,18 +1298,18 @@ static class Macro {
                 if (mode == "ec") {
                     ec = knownEc != null && !Same(knownEc, fx) && !Same(knownEc, tl) ? knownEc : KeyPanel("shift+5", wr, tl != null ? tl : fx, "ec");
                     if (ec == null && atTl) { ec = pre0; wasTl = false; tl = KeyPanel("shift+3", wr, ec, "tl"); PanelKey("shift+5", "ec"); if (!WaitBorder(ec, 300)) ec = null; } // o painel de antes era o próprio Effect Controls, largo e embaixo
+                    if (ec != null) { int sq; var cE = Strip(ec, sc); tabEc = ActiveTab(Cut(full0, fst0, wr, cE, out sq), sq, cE, sc); }
                     bool overlap = ec != null && !(ec[2] <= fx[0] || ec[0] >= fx[2] || ec[3] <= fx[1] || ec[1] >= fx[3]);
                     if (ec == null || overlap) throw new Stop("ec", "O painel Effect Controls precisa estar aberto numa moldura separada do Effects (Window > Effect Controls). Parei sem aplicar nada.");
                     EcTpl = NowTab(ec, sc);
                     if (!SameName(NowTab(fx, sc), FxTpl)) throw new Stop("fx", "O painel Effects saiu da frente. Parei sem digitar nada.");
-                    int sq; var cE = Strip(ec, sc); tabEc = ActiveTab(Cut(full0, fst0, wr, cE, out sq), sq, cE, sc);
                 }
-                { int sq; var cF = Strip(fx, sc); tabFx = ActiveTab(Cut(full0, fst0, wr, cF, out sq), sq, cF, sc); }
+                if (!Fits(fx, main, sc) || mode == "ec" && !Fits(ec, main, sc)) FitChk = false; // neste PC a conta não bate nem com o lugar recém-achado: não usa
             }
             o["fx"] = fx; if (ec != null) o["ec"] = ec; if (tl != null) o["tl"] = tl;
             St("painéis");
             if (!PreDone) { Pre0 = wasTl ? tl : FindPanelIn(full0, fst0, wr); PreDone = true; }
-            if (wasTl && tl != null) { int sq; var sT = Strip(tl, sc); tabTl = ActiveTab(Cut(full0, fst0, wr, sT, out sq), sq, sT, sc); }
+            if (tl != null) { int sq; var sT = Strip(tl, sc); tabTl = ActiveTab(Cut(full0, fst0, wr, sT, out sq), sq, sT, sc); }
             // 2) busca do painel Effects (a altura guardada primeiro; procura as outras só se precisar)
             // alturas bem separadas uma da outra (nunca vira clique duplo)
             var ys = new List<int>();
@@ -1429,7 +1448,7 @@ static class Macro {
     // deixa como estava: clica na aba que estava na frente de cada moldura (isso também tira o foco da busca)
     // e sempre volta o foco para a timeline, para o Ctrl+Z seguinte desfazer lá (e não no painel Effects).
     // Não depende de saber onde a timeline estava: com o layout mudado, essa conferência errava.
-    static double Sc = 1;
+    static double Sc = 1; public static bool InText;
     static string BeforeFile = "";
     static int Mid(Tab t) { return t.G != null ? t.GX + t.GW / 2 : t.X + t.W / 2; } // meio do nome
     static bool InFrame(int[] p, Tab t) { return p != null && t != null && Math.Abs(p[0] - t.S[0]) <= 6 && Math.Abs(p[1] - t.S[1]) <= 6; }
@@ -1437,6 +1456,10 @@ static class Macro {
         bool b1 = !swEc || ClickTab(tabEc, Sc, "ec", o), b2 = !swFx || ClickTab(tabFx, Sc, "fx", o);
         Back(tabEc, tabFx, tabTl, tl, wasTl, swEc && b1, swFx && b2, o);
         if (b1 && swEc && tabEc != null) b1 = WaitFront(tabEc, Sc, "ec"); if (b2 && swFx && tabFx != null) b2 = WaitFront(tabFx, Sc, "fx");
+        if (!b1 && tabEc != null || !b2 && tabFx != null) { // o Premiere perdeu o clique: tenta mais uma vez
+            if (!b1 && tabEc != null) b1 = ClickTab(tabEc, Sc, "ec", o) && WaitFront(tabEc, Sc, "ec"); if (!b2 && tabFx != null) b2 = ClickTab(tabFx, Sc, "fx", o) && WaitFront(tabFx, Sc, "fx");
+            Back(tabEc, tabFx, tabTl, tl, wasTl, swEc && b1, swFx && b2, o);
+        }
         if (!b1 && tabEc != null || !b2 && tabFx != null) { o["tabMiss"] = (b1 ? "" : "ec ") + (b2 ? "" : "fx"); SaveBefore(); } // não voltou: guarda como a tela estava
     }
     static void Back(Tab tabEc, Tab tabFx, Tab tabTl, int[] tl, bool wasTl, bool okEc, bool okFx, Dictionary<string, object> o) {
@@ -1457,6 +1480,8 @@ static class Macro {
         if (Caret()) { try { LeaveField("fim"); } catch { o["warn"] = "O cursor ficou na busca do painel Effects."; return; } }
         if (wasTl && tl != null && At(tl)) { St("foco na timeline"); return; }
         PanelKey("shift+3", "fim"); St("foco na timeline" + (wasTl ? " (pela tecla)" : " (antes estava em outro painel)"));
+        // a timeline cobriu outro painel que estava na frente na mesma moldura: devolve
+        if (tl != null && tabTl != null && WaitBorder(tl, 250)) { Thread.Sleep(30); if (!IsFront(tabTl, Sc)) ClickTab(tabTl, Sc, "tl", o); }
     }
     // deixa por último, com o foco, a aba que estava em foco antes de aplicar
     static bool Lone(Tab t) {
@@ -1464,6 +1489,13 @@ static class Macro {
         int cx = t.S[0] + Mid(t), cy = t.S[1] + t.Cy; if (!WaitFront(t, Sc, "fim") || Program.Guard(Hw, cx, cy) != null) return false;
         W.SetCursorPos(cx, cy); Thread.Sleep(3); Program.MouseBtn(0x02); Program.MouseBtn(0x04);
         var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < 200) { if (At(p)) return true; Thread.Sleep(8); } return false;
+    }
+    // o lugar guardado ainda é o do painel? (você pode ter puxado a divisória entre os painéis)
+    static bool FitChk = true;
+    static bool Fits(int[] p, IntPtr main, double sc) {
+        W.RECT f; if (!FitChk || p == null) return true; IntPtr h = Field.FrameAt(p[0] + (p[2] - p[0]) / 2, p[1] + (int)Math.Round(14 * sc), main);
+        if (h == IntPtr.Zero || !W.GetWindowRect(h, out f)) return true; double m = 14 * sc;
+        return Math.Abs(f.L - p[0]) <= m && Math.Abs(f.T - p[1]) <= m && Math.Abs(f.R - p[2]) <= m && Math.Abs(f.B - p[3]) <= m;
     }
     static void SaveBefore() {
         if (BeforeFile == "" || Full0 == null) return;
