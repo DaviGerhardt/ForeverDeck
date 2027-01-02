@@ -98,6 +98,7 @@ function choose(i, noSound) {
   close(() => window.fd.paletteRun(x.id, { noSound: !!noSound, query: FD.skQ(st.q) }));
 }
 function close(after) {
+  hovOff();
   if (FD.player) { FD.player.pause(); FD.player = null; }
   $("pal").className = "pal out";
   setTimeout(() => { if (after) after(); else window.fd.paletteClose(); }, 110);
@@ -109,7 +110,7 @@ function previewActive() {
   const t = FD.trimOf(s, S.soundMeta[s.path], S.prefs);
   FD.preview(s.path, t.start, (S.soundMeta[s.path] && S.soundMeta[s.path].volumeDb != null) ? S.soundMeta[s.path].volumeDb : S.prefs.volumeDb, t.end);
 }
-$("q").addEventListener("input", (e) => { st.q = e.target.value; st.act = 0; st.keep = false; render(true); });
+$("q").addEventListener("input", (e) => { hovOff(); st.q = e.target.value; st.act = 0; st.keep = false; render(true); });
 $("q").addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown") { e.preventDefault(); st.act = Math.min(st.act + 1, st.list.length - 1); render(false); previewActive(); }
   else if (e.key === "ArrowUp") { e.preventDefault(); st.act = Math.max(st.act - 1, 0); render(false); previewActive(); }
@@ -129,11 +130,22 @@ $("res").addEventListener("click", (e) => {
   }
   const b = e.target.closest(".it"); if (b) choose(+b.dataset.i, e.shiftKey);
 });
+// passar o mouse num som toca a prévia (com uma pausinha, para não disparar tudo ao cruzar a lista).
+// Só com o mouse andando de verdade: a lista mudar embaixo dele, ao digitar, não toca nada.
+const HOV = { x: null, y: null, id: null, t: 0 };
+function hovOff() { clearTimeout(HOV.t); HOV.id = null; }
+$("res").addEventListener("mousemove", (e) => {
+  const first = HOV.x == null, moved = !first && (e.screenX !== HOV.x || e.screenY !== HOV.y); HOV.x = e.screenX; HOV.y = e.screenY;
+  const b = e.target.closest(".it"), x = b && st.list[+b.dataset.i]; if (!moved || !x || x.id === HOV.id) return;
+  hovOff(); HOV.id = x.id;
+  HOV.t = setTimeout(() => { if (HOV.id === x.id && st.list[st.act] === x) previewActive(); }, 110);
+});
+$("res").addEventListener("mouseleave", () => { const s = HOV.id; hovOff(); if (s && FD.player) { FD.player.pause(); FD.player = null; } });
 $("res").addEventListener("mousemove", (e) => { const b = e.target.closest(".it"); if (b && +b.dataset.i !== st.act) { st.act = +b.dataset.i; document.querySelectorAll(".it.on").forEach((x) => x.classList.remove("on")); b.classList.add("on"); } });
 $("filters").addEventListener("click", (e) => { const b = e.target.closest(".f"); if (b) { st.f = b.dataset.f; st.act = 0; st.keep = false; render(true); $("q").focus(); } });
 window.fd.onState((s) => { S = s; render(false); });
 window.fd.onPalette((what) => {
-  if (what === "show") { st.q = ""; st.act = 0; st.keep = false; $("q").value = ""; $("pal").className = "pal"; render(true); requestAnimationFrame(() => { $("pal").className = "pal show"; $("q").focus(); }); }
+  if (what === "show") { hovOff(); HOV.x = null; st.q = ""; st.act = 0; st.keep = false; $("q").value = ""; $("pal").className = "pal"; render(true); requestAnimationFrame(() => { $("pal").className = "pal show"; $("q").focus(); }); }
   else $("pal").className = "pal out";
 });
 window.fd.state().then((s) => { S = s; render(true); });

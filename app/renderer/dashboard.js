@@ -1204,8 +1204,9 @@ document.addEventListener("pointerdown", (e) => {
   FD.cue(file, frac(e), db, start, end);
   try { wv.setPointerCapture(e.pointerId); } catch (x) {}
   wv.classList.add("scrub"); ui.scrub = true; holdOn();
-  const move = (ev) => { const P = FD.play, f = frac(ev); wv.style.setProperty("--h", (f * 100).toFixed(2) + "%"); if (P.a && P.file === file && P.a.duration) { P.a.currentTime = f * P.a.duration; wv.style.setProperty("--p", (f * 100).toFixed(2) + "%"); } };
-  const up = () => { ui.scrub = false; holdOff(); wv.classList.remove("scrub"); wv.removeEventListener("pointermove", move); wv.removeEventListener("pointerup", up); wv.removeEventListener("pointercancel", up); };
+  let lastX = e.clientX; // arrastando, a agulha toca o som aos poucos, como no Premiere; só clicar continua sem tocar
+  const move = (ev) => { const P = FD.play, f = frac(ev); wv.style.setProperty("--h", (f * 100).toFixed(2) + "%"); if (P.a && P.file === file && P.a.duration) { P.a.currentTime = f * P.a.duration; if (Math.abs(ev.clientX - lastX) >= 1) { lastX = ev.clientX; FD.scrub(file, f * P.a.duration, db); } wv.style.setProperty("--p", (f * 100).toFixed(2) + "%"); } };
+  const up = () => { ui.scrub = false; FD.scrubEnd(); holdOff(); wv.classList.remove("scrub"); wv.removeEventListener("pointermove", move); wv.removeEventListener("pointerup", up); wv.removeEventListener("pointercancel", up); };
   wv.addEventListener("pointermove", move); wv.addEventListener("pointerup", up); wv.addEventListener("pointercancel", up);
 });
 // linha fraquinha mostrando onde vai tocar
