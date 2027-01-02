@@ -622,7 +622,7 @@ static class Program {
         if (k.Length == 1) { char c = k[0]; if (c >= 'a' && c <= 'z') return (ushort)(c - 32); if (c >= '0' && c <= '9') return (ushort)c; return (ushort)(W.VkKeyScan(c) & 0xFF); }
         throw new Exception("tecla desconhecida: " + k);
     }
-    public static void Keys(string combo) {
+    public static void Keys(string combo, int after = 25) {
         // confere a combinação inteira antes de mandar qualquer tecla
         foreach (var step in combo.Split(' ')) foreach (var k in step.Split('+')) {
             if (k.Length == 0) continue;
@@ -644,7 +644,7 @@ static class Program {
             list.Add(Key(main, false)); list.Add(Key(main, true));
             for (int i = mods.Count - 1; i >= 0; i--) list.Add(Key(mods[i], true));
             W.SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(W.INPUT)));
-            Thread.Sleep(25);
+            Thread.Sleep(after);
         }
     }
     public static void TypeText(string s) {
@@ -1030,7 +1030,7 @@ static class Macro {
     static void PanelKey(string combo, string stage) {
         G(stage);
         if (Caret()) throw new Stop(stage, "PAROU: tem um campo de texto do Premiere em foco");
-        Program.Keys(combo);
+        Program.Keys(combo, 4); // quem chama já espera a borda azul do painel
     }
     // sai de um campo de texto (Esc) antes de começar; confere que saiu
     static void LeaveField(string stage) {

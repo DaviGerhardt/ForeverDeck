@@ -29,9 +29,9 @@ function fd_deselectAll(seq) {
 }
 function fd_clipAt(track, t, tol, startOnly) {
     for (var i = 0; i < track.clips.numItems; i++) {
-        var c = track.clips[i]; var s = c.start.seconds, e = c.end.seconds;
+        var c = track.clips[i]; var s = c.start.seconds; // o fim só é lido quando pode ser este clipe (ler cada valor custa tempo em timelines grandes)
         if (startOnly) { if (Math.abs(s - t) <= tol) return c; }
-        else if (s <= t + tol && e > t + tol) return c;
+        else if (s <= t + tol && c.end.seconds > t + tol) return c;
     }
     return null;
 }
@@ -62,7 +62,7 @@ function fd_target(mode, track, kind) {
         fd_deselectAll(seq);
         for (var k = 0; k < picked.length; k++) picked[k].setSelected(true, k === picked.length - 1);
         FD_TARGET = picked[0]; FD_PICKED = picked;
-        if (ti < 0) { for (var x = 0; x < tracks.numTracks && ti < 0; x++) for (var y = 0; y < tracks[x].clips.numItems; y++) if (tracks[x].clips[y].nodeId === FD_TARGET.nodeId) { ti = x; break; } }
+        if (ti < 0) { var id0 = FD_TARGET.nodeId; for (var x = 0; x < tracks.numTracks && ti < 0; x++) for (var y = 0; y < tracks[x].clips.numItems; y++) if (tracks[x].clips[y].nodeId === id0) { ti = x; break; } }
         var sg = fd_sig(FD_TARGET);
         return fd_ok({ name: FD_TARGET.name, count: picked.length, track: (isA ? "A" : "V") + (ti >= 0 ? ti + 1 : "?"), how: how, start: FD_TARGET.start.seconds, comps: sg.comps, keys: sg.keys, sig: sg.sig });
     } catch (e) { return fd_fail(e); }
