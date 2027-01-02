@@ -1,4 +1,11 @@
 {
+  "0.1.67": [
+    "Correção: digitar números num texto ou num campo do Premiere não aplica mais preset por engano.",
+    "Correção: a timeline ou o painel que estava na frente volta depois de aplicar, sem fechar a aba.",
+    "Correção: no Shift+Espaço, todos os sons tocam ao passar o mouse, não só alguns.",
+    "Arrastar a agulha na onda toca o som aos poucos, como no Premiere.",
+    "Aplicar pela tecla ficou mais rápido."
+  ],
   "0.1.66": [
     "Recentes: a aba Sons ganhou uma pasta com os últimos 20 sons que você usou no Premiere.",
     "Presets e sons com o mesmo nome e números diferentes ficam juntos e em ordem, na lista e na busca: \"180 a 220\" vem antes de \"280 a 320\".",
